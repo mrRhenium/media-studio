@@ -37,6 +37,6 @@ Crashes or "out of memory" with large files (especially iPhone Safari), projects
 ## Stages
 
 1. (done) Setup, theme, PWA, storage, autosave, project list, add files, waveforms, trim, reorder, duplicate/remove, merge, export WAV/MP3, finish and low-space popups.
-2. (done) Per-clip volume and fade in/out controls, and undo/redo (50 steps, this session only). Still to do: crossfade, M4A export, ringtone presets, split a clip.
+2. (done) Per-clip volume and fade in/out controls, undo/redo (50 steps, this session only) and splitting a clip into two. Still to do: crossfade, M4A export, ringtone presets.
 3. Driven by feedback: OPFS, partial decoding of long clips, loudness normalising, project backup file.
 # media-studio

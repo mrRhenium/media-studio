@@ -8,6 +8,7 @@ import {
   PauseCircleFilled,
   PlayCircleFilled,
   ScissorOutlined,
+  SplitCellsOutlined,
 } from "@ant-design/icons";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -15,8 +16,12 @@ import { Button, Dropdown } from "antd";
 import { useCallback } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
 import Waveform from "@/components/editor/Waveform";
+import { MIN_CLIP_SECONDS } from "@/constants/limits";
 import { formatTime } from "@/lib/utils/format";
 import type { Clip } from "@/types";
+
+/** Shortest clip that can still be split into two parts of at least the minimum cut each. */
+const MIN_SPLIT_LENGTH = MIN_CLIP_SECONDS * 2 + 0.05;
 
 interface Props {
   clip: Clip;
@@ -29,11 +34,12 @@ interface Props {
   getPosition: () => PlayPosition | null;
   onPlay: () => void;
   onTrim: () => void;
+  onSplit: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
 }
 
-export default function ClipCard({ clip, index, peaks, playing, live, getPosition, onPlay, onTrim, onDuplicate, onRemove }: Props) {
+export default function ClipCard({ clip, index, peaks, playing, live, getPosition, onPlay, onTrim, onSplit, onDuplicate, onRemove }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip.id });
   const getPlayhead = useCallback(() => {
     const pos = getPosition();
@@ -104,10 +110,11 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
           menu={{
             items: [
               { key: "trim", icon: <ScissorOutlined />, label: "Trim, volume & fades" },
+              { key: "split", icon: <SplitCellsOutlined />, label: "Split into two", disabled: length < MIN_SPLIT_LENGTH },
               { key: "dup", icon: <CopyOutlined />, label: "Duplicate" },
               { key: "rm", icon: <DeleteOutlined />, label: "Remove", danger: true },
             ],
-            onClick: ({ key }) => (key === "trim" ? onTrim() : key === "dup" ? onDuplicate() : onRemove()),
+            onClick: ({ key }) => (key === "trim" ? onTrim() : key === "split" ? onSplit() : key === "dup" ? onDuplicate() : onRemove()),
           }}
         >
           <Button type="text" shape="circle" icon={<MoreOutlined />} aria-label={`More options for ${clip.name}`} />

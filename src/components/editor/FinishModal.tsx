@@ -25,7 +25,7 @@ export default function FinishModal({ open, fileName, blob, busy, onYes, onKeep,
       footer={null}
       centered
       destroyOnHidden
-      maskClosable={!busy}
+      mask={{ closable: !busy }}
       closable={!busy}
       title={blob ? "Your file is ready" : "Did your file download?"}
     >

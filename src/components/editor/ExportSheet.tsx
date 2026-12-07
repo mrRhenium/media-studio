@@ -68,7 +68,7 @@ export default function ExportSheet({ open, project, onClose, onExported }: Prop
       placement="bottom"
       size="auto"
       onClose={close}
-      maskClosable={!running}
+      mask={{ closable: !running }}
       title="Export"
       destroyOnHidden
       afterOpenChange={(o) => {

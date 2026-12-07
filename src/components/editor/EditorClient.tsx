@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import ClipCard from "@/components/editor/ClipCard";
 import ExportSheet from "@/components/editor/ExportSheet";
 import FinishModal from "@/components/editor/FinishModal";
+import SplitSheet from "@/components/editor/SplitSheet";
 import TrimSheet, { type ClipEdit } from "@/components/editor/TrimSheet";
 import { useClipHistory } from "@/components/editor/useClipHistory";
 import { useProjectDoc } from "@/components/editor/useProjectDoc";
@@ -77,6 +78,7 @@ export default function EditorClient() {
   const [elapsed, setElapsed] = useState(0);
 
   const [trimId, setTrimId] = useState<string | null>(null);
+  const [splitId, setSplitId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [finish, setFinish] = useState<FinishState | null>(null);
   const [finishBusy, setFinishBusy] = useState(false);
@@ -145,6 +147,7 @@ export default function EditorClient() {
   const clips = useMemo(() => project?.clips ?? [], [project]);
   const totalSeconds = useMemo(() => clips.reduce((s, c) => s + (c.end - c.start), 0), [clips]);
   const trimClip = clips.find((c) => c.id === trimId) ?? null;
+  const splitClip = clips.find((c) => c.id === splitId) ?? null;
 
   /* ------------------------------- playback ------------------------------- */
 
@@ -269,6 +272,32 @@ export default function EditorClient() {
     }, `Duplicated “${clip.name}”`);
   };
 
+  /** Cuts one clip into two at `at` (a time in the audio file). Both parts keep using the same file. */
+  const splitClipAt = (clip: Clip, at: number) => {
+    player.stop();
+    const m = clip.name.match(/^(.*) \(part (\d+)\)$/);
+    const base = m ? m[1] : clip.name;
+    void commit(
+      (p) => {
+        const i = p.clips.findIndex((c) => c.id === clip.id);
+        if (i < 0) return p;
+        const cur = p.clips[i];
+        if (at <= cur.start + 0.05 || at >= cur.end - 0.05) return p;
+        // Part numbers stay unique: the first half keeps its number, the second takes the next free one.
+        const taken = p.clips.map((c) => c.name.match(/^(.*) \(part (\d+)\)$/)).filter((x) => x && x[1] === base).map((x) => +x![2]);
+        const firstNo = m ? +m[2] : 1;
+        const secondNo = Math.max(firstNo, ...taken) + 1;
+        const first: Clip = { ...cur, name: `${base} (part ${firstNo})`, end: at, fadeOut: 0 };
+        const second: Clip = { ...cur, id: uid(), name: `${base} (part ${secondNo})`, start: at, fadeIn: 0 };
+        const next = [...p.clips];
+        next.splice(i, 1, first, second);
+        return { ...p, clips: next };
+      },
+      `Split “${clip.name}”`,
+      { immediate: true },
+    );
+  };
+
   /** Normal removal can be undone. Repairing a damaged project cannot (the audio is already gone). */
   const removeClips = useCallback(
     async (ids: string[], undoable: boolean) => {
@@ -296,7 +325,7 @@ export default function EditorClient() {
 
   /* ------------------------------ undo / redo ----------------------------- */
 
-  const editLocked = !!importing || damaged || !!trimId || exportOpen || !!finish || !!project?.pendingFinish || lowSpace;
+  const editLocked = !!importing || damaged || !!trimId || !!splitId || exportOpen || !!finish || !!project?.pendingFinish || lowSpace;
 
   const doUndo = useCallback(() => {
     player.stop();
@@ -579,6 +608,10 @@ export default function EditorClient() {
                       player.stop();
                       setTrimId(clip.id);
                     }}
+                    onSplit={() => {
+                      player.stop();
+                      setSplitId(clip.id);
+                    }}
                     onDuplicate={() => duplicate(clip)}
                     onRemove={() => confirmRemove(clip)}
                   />
@@ -647,6 +680,27 @@ export default function EditorClient() {
             `Edited “${trimClip?.name ?? "clip"}”`,
             { immediate: true },
           );
+        }}
+      />
+
+      <SplitSheet
+        clip={splitClip}
+        peaks={splitClip ? peaks[splitClip.fileId] : undefined}
+        playing={active?.kind === "trim"}
+        getPosition={getPosition}
+        onPreview={(from, to) => {
+          if (!splitClip) return;
+          startPlayback([toItem({ ...splitClip, start: from, end: to, fadeIn: 0, fadeOut: 0 }, "trim")], { kind: "trim" });
+        }}
+        onStop={() => player.stop()}
+        onCancel={() => {
+          player.stop();
+          setSplitId(null);
+        }}
+        onApply={(at) => {
+          const target = splitClip;
+          setSplitId(null);
+          if (target) splitClipAt(target, at);
         }}
       />
 

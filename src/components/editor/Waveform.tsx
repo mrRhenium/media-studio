@@ -23,9 +23,17 @@ interface Props {
   getPlayhead?: () => number | null;
   playing?: boolean;
   label?: string;
+  /**
+   * Split mode: one marker instead of two handles. Tap or drag anywhere to place it. The part before
+   * it is drawn in the normal colour, the part after it in the accent colour. It stays inside
+   * selStart/selEnd (the clip's own cut points).
+   */
+  marker?: number;
+  onMarker?: (t: number) => void;
 }
 
 const GRAB_PX = 30;
+const SECOND_PART = "#22d3ee";
 
 export default function Waveform({
   peaks,
@@ -41,16 +49,19 @@ export default function Waveform({
   getPlayhead,
   playing,
   label,
+  marker,
+  onMarker,
 }: Props) {
   const { theme } = useTheme();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const head = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ which: "start" | "end"; delta: number } | null>(null);
+  const drag = useRef<{ which: "start" | "end" | "marker"; delta: number } | null>(null);
   const [width, setWidth] = useState(0);
 
   const span = Math.max(0.001, viewEnd - viewStart);
-  const interactive = !!onChange && selStart !== undefined && selEnd !== undefined;
+  const markerMode = marker !== undefined && !!onMarker && selStart !== undefined && selEnd !== undefined;
+  const interactive = markerMode || (!!onChange && selStart !== undefined && selEnd !== undefined);
 
   useEffect(() => {
     const el = wrap.current;
@@ -89,7 +100,7 @@ export default function Waveform({
         for (let i = i0; i < i1; i++) if (peaks[i] > p) p = peaks[i];
         const bh = Math.max(2, (p / max) * (height - 8));
         const inside = selStart === undefined || selEnd === undefined || (t0 >= selStart && t0 < selEnd);
-        g.fillStyle = inside ? wave : dim;
+        g.fillStyle = markerMode && inside ? (t0 < marker! ? wave : SECOND_PART) : inside ? wave : dim;
         g.beginPath();
         g.roundRect(x, mid - bh / 2, 2, bh, 1);
         g.fill();
@@ -99,7 +110,20 @@ export default function Waveform({
       g.fillRect(0, mid - 1, width, 2);
     }
 
-    if (interactive) {
+    if (markerMode) {
+      if (marker! >= viewStart - 0.001 && marker! <= viewEnd + 0.001) {
+        const x = ((marker! - viewStart) / span) * width;
+        g.fillStyle = "#ffffff";
+        g.fillRect(x - 1.5, 0, 3, height);
+        g.fillStyle = "#ffffff";
+        g.beginPath();
+        g.arc(x, 9, 7, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.arc(x, height - 9, 7, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (interactive) {
       for (const t of [selStart!, selEnd!]) {
         if (t < viewStart - 0.001 || t > viewEnd + 0.001) continue;
         const x = ((t - viewStart) / span) * width;
@@ -116,7 +140,7 @@ export default function Waveform({
         g.fillRect(x - 1, mid - 7, 2, 14);
       }
     }
-  }, [peaks, width, height, viewStart, viewEnd, span, selStart, selEnd, interactive, theme]);
+  }, [peaks, width, height, viewStart, viewEnd, span, selStart, selEnd, interactive, markerMode, marker, theme]);
 
   // Moving playhead: updated directly on the element so the waveform isn't redrawn every frame.
   useEffect(() => {
@@ -145,7 +169,11 @@ export default function Waveform({
     return viewStart + Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * span;
   };
 
-  const apply = (which: "start" | "end", t: number) => {
+  const apply = (which: "start" | "end" | "marker", t: number) => {
+    if (which === "marker") {
+      onMarker!(Math.min(Math.max(t, selStart! + minGap), selEnd! - minGap));
+      return;
+    }
     const max = duration ?? viewEnd;
     if (which === "start") onChange!(Math.min(Math.max(0, t), selEnd! - minGap), selEnd!);
     else onChange!(selStart!, Math.max(Math.min(max, t), selStart! + minGap));
@@ -154,6 +182,13 @@ export default function Waveform({
   const onPointerDown = (e: React.PointerEvent) => {
     if (!interactive) return;
     const t = timeAt(e.clientX);
+    if (markerMode) {
+      drag.current = { which: "marker", delta: 0 };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      onDragStart?.();
+      apply("marker", t);
+      return;
+    }
     const rect = wrap.current!.getBoundingClientRect();
     const px = (time: number) => ((time - viewStart) / span) * rect.width;
     const dStart = Math.abs(e.clientX - rect.left - px(selStart!));
