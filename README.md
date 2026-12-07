@@ -1,0 +1,42 @@
+# Media Studio
+
+Cut, arrange and merge audio (music, voice notes, ringtones) in the browser. Phones first. Nothing is uploaded: all processing and storage happen on the user's device.
+
+**Stack:** Next.js 16 (App Router), TypeScript, Ant Design 6, Tailwind v4 (theme + utilities only), dark/light theme, installable PWA. No API routes and no environment variables.
+
+## Run
+
+```bash
+npm install
+npm run dev      # http://localhost:3000
+npm run build && npm start
+```
+
+Deploy to Vercel as-is (no settings needed). Install and offline use need HTTPS (Vercel provides it) or `localhost`. The service worker is registered in production builds only.
+
+## Placeholders to replace
+
+- Name, tagline, "Powered by" line: `src/constants/app.ts`
+- Logo: `public/icons/*.png`, `src/app/icon.png`, `src/app/apple-icon.png` (generated placeholders)
+
+## How it works
+
+- **Storage (IndexedDB, `src/lib/storage/`)**: `projects` (clip order, cut points, volume, fades), `files` (one small record per audio file), `blobs` (the original audio bytes), `peaks` (waveform summary). Edits are saved as instructions; originals are never changed.
+- **File store is swappable**: all audio bytes go through `file-store.ts` (`BlobStore`), every file has a `storage` marker (`"idb"`). OPFS can be added later by implementing `BlobStore`, registering it, and switching `DEFAULT_STORAGE`; old files keep reading from IndexedDB.
+- **Start-up check (`maintenance.ts`)**: finishes interrupted deletes, removes orphaned audio, flags projects with missing audio as damaged.
+- **Autosave (`useProjectDoc.ts`)**: 0.5 s after a change, and when the app goes to the background or closes.
+- **Space guard (`space.ts`)**: before saving a file, compares its size (plus a margin) with the browser's free-space estimate; a failed write with a quota error is handled the same way. The low-space popup lists other projects to finish or delete.
+- **Export (`render.ts`)**: one clip is decoded at a time and turned into the file in ~30 s pieces. MP3 is encoded in a Web Worker (`src/workers/mp3.worker.ts`, lamejs). WAV is written directly.
+- **After export**: "Did it download?" popup. Yes deletes the project; No (or closing the popup) keeps it. If the app is closed with the popup open, it asks again when the project is next opened.
+- **Limits (`src/constants/limits.ts`)**: per-clip and total length caps (tighter on phones), WAV capped lower than MP3. A decoded minute of stereo audio is about 21 MB of memory. Tune after testing on real phones.
+
+## When to consider OPFS
+
+Crashes or "out of memory" with large files (especially iPhone Safari), projects regularly above ~200–300 MB, slow project opening, or a wish to raise the length limits.
+
+## Stages
+
+1. (done) Setup, theme, PWA, storage, autosave, project list, add files, waveforms, trim, reorder, duplicate/remove, merge, export WAV/MP3, finish and low-space popups.
+2. (done) Per-clip volume and fade in/out controls, and undo/redo (50 steps, this session only). Still to do: crossfade, M4A export, ringtone presets, split a clip.
+3. Driven by feedback: OPFS, partial decoding of long clips, loudness normalising, project backup file.
+# media-studio
