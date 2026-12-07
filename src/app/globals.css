@@ -1,0 +1,72 @@
+/* Tailwind: theme + utilities only (no preflight) so it doesn't fight Ant Design's own reset. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c0b16;
+  --fg: #ffffff;
+  --muted: rgba(255, 255, 255, 0.6);
+  --line: rgba(255, 255, 255, 0.1);
+  --soft: rgba(255, 255, 255, 0.05);
+  --header-bg: rgba(12, 11, 22, 0.8);
+  --glow-1: rgba(139, 92, 246, 0.2);
+  --glow-2: rgba(34, 211, 238, 0.12);
+  --wave: #8b5cf6;
+  --wave-dim: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f4fb;
+  --fg: #16142a;
+  --muted: rgba(22, 20, 42, 0.62);
+  --line: rgba(22, 20, 42, 0.1);
+  --soft: rgba(22, 20, 42, 0.04);
+  --header-bg: rgba(245, 244, 251, 0.85);
+  --glow-1: rgba(139, 92, 246, 0.13);
+  --glow-2: rgba(34, 211, 238, 0.09);
+  --wave: #7c3aed;
+  --wave-dim: rgba(22, 20, 42, 0.22);
+}
+
+@theme inline {
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+  --color-header: var(--header-bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(900px 500px at 10% -10%, var(--glow-1), transparent 60%),
+    radial-gradient(800px 500px at 100% 0%, var(--glow-2), transparent 60%),
+    var(--bg);
+  color: var(--fg);
+  background-attachment: fixed;
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+}

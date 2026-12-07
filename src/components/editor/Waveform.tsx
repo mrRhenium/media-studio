@@ -1,0 +1,198 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { PEAKS_PER_SECOND } from "@/constants/limits";
+import { useTheme } from "@/components/providers/Providers";
+
+interface Props {
+  peaks?: Uint8Array;
+  /** The visible part of the file, in seconds. */
+  viewStart: number;
+  viewEnd: number;
+  /** Cut points. Audio outside them is drawn dim. */
+  selStart?: number;
+  selEnd?: number;
+  height?: number;
+  /** Drag handles to move the cut points. */
+  onChange?: (start: number, end: number) => void;
+  /** Called when a drag begins (so playback can stop). */
+  onDragStart?: () => void;
+  minGap?: number;
+  duration?: number;
+  /** Reads the playing position (source seconds), or null when not playing. */
+  getPlayhead?: () => number | null;
+  playing?: boolean;
+  label?: string;
+}
+
+const GRAB_PX = 30;
+
+export default function Waveform({
+  peaks,
+  viewStart,
+  viewEnd,
+  selStart,
+  selEnd,
+  height = 44,
+  onChange,
+  onDragStart,
+  minGap = 0.1,
+  duration,
+  getPlayhead,
+  playing,
+  label,
+}: Props) {
+  const { theme } = useTheme();
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ which: "start" | "end"; delta: number } | null>(null);
+  const [width, setWidth] = useState(0);
+
+  const span = Math.max(0.001, viewEnd - viewStart);
+  const interactive = !!onChange && selStart !== undefined && selEnd !== undefined;
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(Math.floor(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || width === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = width * dpr;
+    c.height = height * dpr;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, width, height);
+
+    const css = getComputedStyle(document.documentElement);
+    const wave = css.getPropertyValue("--wave").trim() || "#8b5cf6";
+    const dim = css.getPropertyValue("--wave-dim").trim() || "rgba(255,255,255,.22)";
+
+    const mid = height / 2;
+    if (peaks && peaks.length > 0) {
+      let max = 1;
+      for (let i = 0; i < peaks.length; i++) if (peaks[i] > max) max = peaks[i];
+      const step = 3;
+      for (let x = 0; x < width; x += step) {
+        const t0 = viewStart + (x / width) * span;
+        const t1 = viewStart + ((x + step) / width) * span;
+        const i0 = Math.max(0, Math.floor(t0 * PEAKS_PER_SECOND));
+        const i1 = Math.min(peaks.length, Math.max(i0 + 1, Math.ceil(t1 * PEAKS_PER_SECOND)));
+        let p = 0;
+        for (let i = i0; i < i1; i++) if (peaks[i] > p) p = peaks[i];
+        const bh = Math.max(2, (p / max) * (height - 8));
+        const inside = selStart === undefined || selEnd === undefined || (t0 >= selStart && t0 < selEnd);
+        g.fillStyle = inside ? wave : dim;
+        g.beginPath();
+        g.roundRect(x, mid - bh / 2, 2, bh, 1);
+        g.fill();
+      }
+    } else {
+      g.fillStyle = dim;
+      g.fillRect(0, mid - 1, width, 2);
+    }
+
+    if (interactive) {
+      for (const t of [selStart!, selEnd!]) {
+        if (t < viewStart - 0.001 || t > viewEnd + 0.001) continue;
+        const x = ((t - viewStart) / span) * width;
+        g.fillStyle = "#ffffff";
+        g.fillRect(x - 1, 0, 2, height);
+        g.fillStyle = wave;
+        g.strokeStyle = "#ffffff";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.roundRect(x - 8, mid - 16, 16, 32, 7);
+        g.fill();
+        g.stroke();
+        g.fillStyle = "#ffffff";
+        g.fillRect(x - 1, mid - 7, 2, 14);
+      }
+    }
+  }, [peaks, width, height, viewStart, viewEnd, span, selStart, selEnd, interactive, theme]);
+
+  // Moving playhead: updated directly on the element so the waveform isn't redrawn every frame.
+  useEffect(() => {
+    const el = head.current;
+    if (!el) return;
+    if (!playing || !getPlayhead) {
+      el.style.display = "none";
+      return;
+    }
+    let raf = 0;
+    const loop = () => {
+      const t = getPlayhead();
+      if (t === null || t < viewStart || t > viewEnd) el.style.display = "none";
+      else {
+        el.style.display = "block";
+        el.style.transform = `translateX(${((t - viewStart) / span) * width}px)`;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, getPlayhead, viewStart, viewEnd, span, width]);
+
+  const timeAt = (clientX: number) => {
+    const rect = wrap.current!.getBoundingClientRect();
+    return viewStart + Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * span;
+  };
+
+  const apply = (which: "start" | "end", t: number) => {
+    const max = duration ?? viewEnd;
+    if (which === "start") onChange!(Math.min(Math.max(0, t), selEnd! - minGap), selEnd!);
+    else onChange!(selStart!, Math.max(Math.min(max, t), selStart! + minGap));
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!interactive) return;
+    const t = timeAt(e.clientX);
+    const rect = wrap.current!.getBoundingClientRect();
+    const px = (time: number) => ((time - viewStart) / span) * rect.width;
+    const dStart = Math.abs(e.clientX - rect.left - px(selStart!));
+    const dEnd = Math.abs(e.clientX - rect.left - px(selEnd!));
+    const which: "start" | "end" = dStart <= dEnd ? "start" : "end";
+    const near = Math.min(dStart, dEnd) <= GRAB_PX;
+    drag.current = { which, delta: near ? (which === "start" ? selStart! : selEnd!) - t : 0 };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    onDragStart?.();
+    apply(which, t + drag.current.delta);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!drag.current) return;
+    apply(drag.current.which, timeAt(e.clientX) + drag.current.delta);
+  };
+
+  const end = () => {
+    drag.current = null;
+  };
+
+  return (
+    <div
+      ref={wrap}
+      className="relative w-full select-none overflow-hidden rounded-xl bg-soft"
+      style={{ height, touchAction: interactive ? "none" : "auto", cursor: interactive ? "ew-resize" : undefined }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={end}
+      onPointerCancel={end}
+      role={interactive ? "group" : "img"}
+      aria-label={label ?? "Audio waveform"}
+    >
+      <canvas ref={canvas} style={{ width: "100%", height }} className="block" />
+      <div
+        ref={head}
+        className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-white"
+        style={{ display: "none", boxShadow: "0 0 6px rgba(0,0,0,.6)" }}
+      />
+    </div>
+  );
+}
