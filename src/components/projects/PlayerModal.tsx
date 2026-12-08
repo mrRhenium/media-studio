@@ -123,8 +123,7 @@ function PlayerBody({
       <div
         className="grid aspect-square w-full place-items-center rounded-2xl"
         style={{
-          background:
-            "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+          background: "var(--brand-grad)",
           boxShadow:
             "0 14px 30px color-mix(in srgb, var(--brand) 30%, transparent)",
         }}
@@ -193,8 +192,7 @@ function PlayerBody({
           aria-label={playing ? "Pause" : "Play"}
           className="grid h-16 w-16 cursor-pointer place-items-center rounded-full border-0 text-[26px] text-brand-contrast active:scale-95"
           style={{
-            background:
-              "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+            background: "var(--brand-grad)",
             boxShadow:
               "0 8px 20px color-mix(in srgb, var(--brand) 40%, transparent)",
             transition: "transform .12s",

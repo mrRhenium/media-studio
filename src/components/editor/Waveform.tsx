@@ -30,6 +30,11 @@ interface Props {
    */
   marker?: number;
   onMarker?: (t: number) => void;
+  /**
+   * Seek mode (read-only waveforms): tap or drag to pick a spot. A line follows the finger and
+   * `onSeek` is called with the time (source seconds) when it's let go.
+   */
+  onSeek?: (t: number) => void;
 }
 
 const GRAB_PX = 30;
@@ -50,6 +55,7 @@ export default function Waveform({
   label,
   marker,
   onMarker,
+  onSeek,
 }: Props) {
   const { theme } = useTheme();
   const wrap = useRef<HTMLDivElement>(null);
@@ -60,6 +66,9 @@ export default function Waveform({
     delta: number;
   } | null>(null);
   const [width, setWidth] = useState(0);
+  // Seek mode: where the finger is (source seconds) while it's down.
+  const scrub = useRef<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
 
   const span = Math.max(0.001, viewEnd - viewStart);
   const markerMode =
@@ -185,13 +194,14 @@ export default function Waveform({
   useEffect(() => {
     const el = head.current;
     if (!el) return;
-    if (!playing || !getPlayhead) {
+    if (!scrubbing && (!playing || !getPlayhead)) {
       el.style.display = "none";
       return;
     }
     let raf = 0;
     const loop = () => {
-      const t = getPlayhead();
+      const t =
+        scrub.current ?? (playing && getPlayhead ? getPlayhead() : null);
       if (t === null || t < viewStart || t > viewEnd) el.style.display = "none";
       else {
         el.style.display = "block";
@@ -201,7 +211,7 @@ export default function Waveform({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [playing, getPlayhead, viewStart, viewEnd, span, width]);
+  }, [playing, scrubbing, getPlayhead, viewStart, viewEnd, span, width]);
 
   const timeAt = (clientX: number) => {
     const rect = wrap.current!.getBoundingClientRect();
@@ -223,7 +233,13 @@ export default function Waveform({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!interactive) return;
+    if (!interactive) {
+      if (!onSeek) return;
+      scrub.current = timeAt(e.clientX);
+      setScrubbing(true);
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      return;
+    }
     const t = timeAt(e.clientX);
     if (markerMode) {
       drag.current = { which: "marker", delta: 0 };
@@ -248,12 +264,23 @@ export default function Waveform({
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (scrub.current !== null) {
+      scrub.current = timeAt(e.clientX);
+      return;
+    }
     if (!drag.current) return;
     apply(drag.current.which, timeAt(e.clientX) + drag.current.delta);
   };
 
-  const end = () => {
+  const end = (e?: React.PointerEvent) => {
     drag.current = null;
+    if (scrub.current !== null) {
+      const t = timeAt(e ? e.clientX : 0);
+      const cancelled = !e;
+      scrub.current = null;
+      setScrubbing(false);
+      if (!cancelled) onSeek?.(t);
+    }
   };
 
   return (
@@ -262,13 +289,14 @@ export default function Waveform({
       className="relative w-full select-none overflow-hidden rounded-xl bg-soft"
       style={{
         height,
-        touchAction: interactive ? "none" : "auto",
-        cursor: interactive ? "ew-resize" : undefined,
+        // Seekable waveforms still let the page scroll up and down.
+        touchAction: interactive ? "none" : onSeek ? "pan-y" : "auto",
+        cursor: interactive ? "ew-resize" : onSeek ? "pointer" : undefined,
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}
-      onPointerCancel={end}
+      onPointerCancel={() => end()}
       role={interactive ? "group" : "img"}
       aria-label={label ?? "Audio waveform"}
     >

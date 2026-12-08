@@ -12,6 +12,7 @@
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
+  --brand-grad: linear-gradient(135deg, color-mix(in srgb, var(--brand) 78%, white) 0%, var(--brand) 100%); /* fill of every main button */
   /*
    * Corner size, in ONE place. Everything (cards, buttons, inputs, popups, menus) is derived from it:
    * rounded-lg = 0.75x, rounded-xl = 1x, rounded-2xl = 1.25x, rounded-3xl = 1.5x, bottom sheets = 1.75x.
@@ -293,3 +294,31 @@ img {
 .dialog-modal .ant-modal-close { top: 14px !important; }
 .dialog-modal:has(.ant-modal-close) .ant-modal-header { padding-right: 48px !important; }
 .dialog-flush .ant-modal-body { padding: 0 !important; }
+
+/*
+ * BUTTON THEME (whole portal): a main action is a filled brand gradient, a secondary action is an
+ * outline in the brand color. Quiet text buttons, icon-only buttons, danger and disabled ones keep
+ * Ant Design's own look. Both follow --brand, so changing the brand color changes every button.
+ */
+.ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):not(:disabled) {
+  background: var(--brand-grad) !important;
+  border-color: transparent !important;
+  color: var(--brand-contrast) !important;
+}
+.ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):not(:disabled):hover {
+  filter: brightness(1.06);
+}
+.ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):not(:disabled):active {
+  filter: brightness(0.94);
+}
+.ant-btn.ant-btn-default:not(.ant-btn-icon-only):not(.ant-btn-dangerous):not(:disabled) {
+  background: var(--surface) !important;
+  border: 1px solid var(--brand) !important;
+  color: var(--brand) !important;
+}
+.ant-btn.ant-btn-default:not(.ant-btn-icon-only):not(.ant-btn-dangerous):not(:disabled):hover {
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface)) !important;
+}
+.ant-btn.ant-btn-default:not(.ant-btn-icon-only):not(.ant-btn-dangerous):not(:disabled):active {
+  background: color-mix(in srgb, var(--brand) 14%, var(--surface)) !important;
+}

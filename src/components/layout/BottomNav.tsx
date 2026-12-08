@@ -62,8 +62,7 @@ export default function BottomNav() {
             className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-2xl text-brand-contrast active:scale-95"
             style={{
               borderColor: "var(--nav-bg)",
-              background:
-                "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+              background: "var(--brand-grad)",
               boxShadow:
                 "0 8px 20px color-mix(in srgb, var(--brand) 45%, transparent)",
               transition: "transform .12s",

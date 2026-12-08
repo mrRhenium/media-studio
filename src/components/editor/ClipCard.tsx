@@ -3,7 +3,6 @@
 import {
   CopyOutlined,
   DeleteOutlined,
-  HolderOutlined,
   MoreOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
@@ -13,7 +12,7 @@ import {
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Button, Dropdown } from "antd";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
 import Waveform from "@/components/editor/Waveform";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
@@ -29,10 +28,14 @@ interface Props {
   peaks?: Uint8Array;
   /** This clip is the one being previewed on its own (shows the stop icon). */
   playing: boolean;
+  /** This clip is the one being heard right now (highlighted). */
+  current: boolean;
   /** Something is playing, so the moving playhead should be active. */
   live: boolean;
   getPosition: () => PlayPosition | null;
   onPlay: () => void;
+  /** The waveform was tapped or dragged to a spot (seconds in the source file). */
+  onSeek: (t: number) => void;
   onTrim: () => void;
   onSplit: () => void;
   onDuplicate: () => void;
@@ -44,9 +47,11 @@ export default function ClipCard({
   index,
   peaks,
   playing,
+  current,
   live,
   getPosition,
   onPlay,
+  onSeek,
   onTrim,
   onSplit,
   onDuplicate,
@@ -64,6 +69,15 @@ export default function ClipCard({
     const pos = getPosition();
     return pos && pos.key === clip.id ? pos.sourceTime : null;
   }, [getPosition, clip.id]);
+  const box = useRef<HTMLDivElement | null>(null);
+  // When playback moves on to this clip, bring it into view if it's hidden behind the bars.
+  useEffect(() => {
+    const el = box.current;
+    if (!current || !el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 130 || r.bottom > window.innerHeight - 150)
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [current]);
   const length = clip.end - clip.start;
   const trimmed = clip.start > 0.05 || clip.end < clip.sourceDuration - 0.05;
   const effects = [
@@ -76,57 +90,60 @@ export default function ClipCard({
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        box.current = node;
+      }}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 10 : undefined,
         boxShadow: isDragging ? "0 10px 30px rgba(0,0,0,.35)" : undefined,
       }}
-      className="rounded-xl border border-line bg-surface p-2.5 shadow-sm"
+      className={`rounded-xl border p-2 transition-colors ${
+        current
+          ? "border-brand bg-brand/[0.07] shadow-md ring-1 ring-brand"
+          : "border-line/60 bg-surface shadow-[0_2px_10px_rgba(30,30,70,0.07)]"
+      }`}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2.5 px-0.5">
+        {/* The number tile is also the handle for dragging the clip to a new place. */}
         <button
           type="button"
           aria-label={`Drag to reorder ${clip.name}`}
-          className="grid h-9 w-5 shrink-0 cursor-grab touch-none place-items-center border-0 bg-transparent text-base text-muted active:cursor-grabbing"
+          className="grid h-9 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-0 bg-brand/[0.12] p-0 text-[16px] font-bold text-brand-text active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >
-          <HolderOutlined />
+          {index + 1}
         </button>
         <button
           type="button"
           onClick={onTrim}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-fg"
+          className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg"
           aria-label={`Edit ${clip.name}`}
         >
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/15 text-[13px] font-bold text-brand-text">
-            {index + 1}
+          <span className="block truncate text-[16px] font-bold leading-tight">
+            {clip.name}
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px] font-semibold leading-tight">
-              {clip.name}
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted">
+            <span className="font-semibold tabular-nums text-fg">
+              {formatTime(length, true)}
             </span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
-              <span className="font-semibold tabular-nums text-fg">
-                {formatTime(length, true)}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {trimmed
-                  ? `cut ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
-                  : "full length"}
-              </span>
-              {effects.map((e) => (
-                <span
-                  key={e}
-                  className="rounded-md bg-brand/10 px-1.5 py-px text-[11px] font-medium text-brand-text"
-                >
-                  {e}
-                </span>
-              ))}
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              {trimmed
+                ? `cut ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
+                : "full length"}
             </span>
+            {effects.map((e) => (
+              <span
+                key={e}
+                className="rounded-md bg-brand/10 px-1.5 py-px text-[11px] font-medium text-brand-text"
+              >
+                {e}
+              </span>
+            ))}
           </span>
         </button>
         <button
@@ -137,10 +154,10 @@ export default function ClipCard({
         >
           {playing ? (
             <PauseCircleFilled
-              style={{ fontSize: 34, color: "var(--brand)" }}
+              style={{ fontSize: 36, color: "var(--brand)" }}
             />
           ) : (
-            <PlayCircleFilled style={{ fontSize: 34, color: "var(--brand)" }} />
+            <PlayCircleFilled style={{ fontSize: 36, color: "var(--brand)" }} />
           )}
         </button>
         <Dropdown
@@ -185,7 +202,7 @@ export default function ClipCard({
           />
         </Dropdown>
       </div>
-      <div className="mt-2 cursor-pointer" onClick={onTrim}>
+      <div className="mt-2">
         <Waveform
           peaks={peaks}
           viewStart={clip.start}
@@ -193,6 +210,7 @@ export default function ClipCard({
           height={40}
           playing={live}
           getPlayhead={getPlayhead}
+          onSeek={onSeek}
           label={`Waveform of ${clip.name}`}
         />
       </div>

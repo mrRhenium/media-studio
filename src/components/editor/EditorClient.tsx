@@ -2,7 +2,6 @@
 
 import {
   ArrowLeftOutlined,
-  ClockCircleOutlined,
   CustomerServiceOutlined,
   EditOutlined,
   LoadingOutlined,
@@ -28,7 +27,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Alert, App, Button, Popconfirm, Result, Spin } from "antd";
+import { Alert, App, Button, Popconfirm, Result, Slider, Spin } from "antd";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -106,6 +105,8 @@ export default function EditorClient() {
   const [scope, setScope] = useState<Scope>(null);
   const active = playing ? scope : null;
   const [elapsed, setElapsed] = useState(0);
+  // Which clip the whole-mix playback is on right now (for the highlight).
+  const [nowId, setNowId] = useState<string | null>(null);
 
   const [trimId, setTrimId] = useState<string | null>(null);
   const [splitId, setSplitId] = useState<string | null>(null);
@@ -260,10 +261,11 @@ export default function EditorClient() {
   // Elapsed time shown while the whole mix plays.
   useEffect(() => {
     if (!playing || scope?.kind !== "all") return;
-    const t = setInterval(
-      () => setElapsed(player.getPosition()?.elapsed ?? 0),
-      250,
-    );
+    const t = setInterval(() => {
+      const pos = player.getPosition();
+      setElapsed(pos?.elapsed ?? 0);
+      setNowId(pos?.key ?? null);
+    }, 250);
     return () => clearInterval(t);
   }, [playing, scope, player]);
 
@@ -298,28 +300,92 @@ export default function EditorClient() {
 
   /* ------------------------------- playback ------------------------------- */
 
+  // Where "Play all" was paused, and which clips/edits it was paused on. Any change to the
+  // clips makes the saved spot useless, so the next play starts from the beginning.
+  const [paused, setPaused] = useState<{ at: number; sig: string } | null>(
+    null,
+  );
+  const mixSig = useMemo(
+    () =>
+      JSON.stringify(
+        clips.map((c) => [
+          c.id,
+          c.fileId,
+          c.start,
+          c.end,
+          c.volume,
+          c.fadeIn,
+          c.fadeOut,
+        ]),
+      ),
+    [clips],
+  );
+  const resumeAt =
+    paused && paused.sig === mixSig && paused.at < totalSeconds - 0.1
+      ? paused.at
+      : null;
+
+  // Dragging the bottom slider: where the dot is before it's let go.
+  const [scrubTo, setScrubTo] = useState<number | null>(null);
+  const shownSeconds =
+    scrubTo ?? (active?.kind === "all" ? elapsed : (resumeAt ?? 0));
+
   const startPlayback = useCallback(
-    (items: PlayItem[], next: Scope) => {
+    (items: PlayItem[], next: Scope, from = 0) => {
       setScope(next);
-      setElapsed(0);
+      setElapsed(from);
+      setNowId(null);
+      setPaused(null);
       player
-        .play(items)
+        .play(items, from)
         .catch(() => message.error("Couldn't play this audio on this device."));
     },
     [player, message],
   );
 
   const playAll = () => {
-    if (active?.kind === "all") return player.stop();
+    if (active?.kind === "all") {
+      setPaused({ at: player.getPosition()?.elapsed ?? elapsed, sig: mixSig });
+      return player.stop();
+    }
     startPlayback(
       clips.map((c) => toItem(c)),
       { kind: "all" },
+      resumeAt ?? 0,
     );
   };
+
+  const seekAll = (t: number) =>
+    startPlayback(
+      clips.map((c) => toItem(c)),
+      { kind: "all" },
+      Math.min(Math.max(0, t), Math.max(0, totalSeconds - 0.1)),
+    );
 
   const playClip = (clip: Clip) => {
     if (active?.kind === "clip" && active.id === clip.id) return player.stop();
     startPlayback([toItem(clip)], { kind: "clip", id: clip.id });
+  };
+
+  // Tap or drag on a clip's waveform: jump to that spot and play from there.
+  const seekClip = (clip: Clip, t: number) => {
+    const length = clip.end - clip.start;
+    const into = Math.min(
+      Math.max(0, t - clip.start),
+      Math.max(0, length - 0.1),
+    );
+    if (active?.kind === "all") {
+      let before = 0;
+      for (const c of clips) {
+        if (c.id === clip.id) break;
+        before += c.end - c.start;
+      }
+      startPlayback(
+        clips.map((c) => toItem(c)),
+        { kind: "all" },
+        before + into,
+      );
+    } else startPlayback([toItem(clip)], { kind: "clip", id: clip.id }, into);
   };
 
   /* -------------------------------- adding -------------------------------- */
@@ -684,6 +750,8 @@ export default function EditorClient() {
             icon={<ArrowLeftOutlined />}
             onClick={onBack}
             aria-label="Back to projects"
+            className="!h-10 !w-10 !shrink-0 !border-0 !bg-surface"
+            style={{ boxShadow: "var(--shadow-card)" }}
           />
           <button
             type="button"
@@ -692,10 +760,10 @@ export default function EditorClient() {
             aria-label={`Project name: ${project.name}. Tap to rename.`}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent px-1 py-1 text-left text-fg"
           >
-            <span className="min-w-0 truncate text-base font-bold">
+            <span className="min-w-0 truncate text-[17px] font-bold">
               {project.name}
             </span>
-            <EditOutlined className="shrink-0 text-[13px] text-muted" />
+            <EditOutlined className="shrink-0 text-[15px] text-muted" />
           </button>
           <RenameModal
             name={renameOpen ? project.name : null}
@@ -718,10 +786,12 @@ export default function EditorClient() {
             onClick={() => fileInput.current?.click()}
             disabled={!!importing || editLocked}
             aria-label="Add audio"
-            className="!shrink-0"
-          >
-            Add
-          </Button>
+            className="!h-10 !w-10 !shrink-0 !p-0 !text-[18px]"
+            style={{
+              boxShadow:
+                "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
+            }}
+          />
         </div>
       </header>
 
@@ -808,16 +878,12 @@ export default function EditorClient() {
         )}
 
         {(clips.length > 0 || history.undoLabel || history.redoLabel) && (
-          // One bordered bar, two equal halves split by a thin line.
-          // Stays under the header while the clip list scrolls.
+          // Two separate soft cards side by side. Stays under the header while the clip list scrolls.
           <div
             className="sticky top-14 z-10 -mx-3 -mt-3 bg-header px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6"
             style={{ borderBottom: "1px solid var(--line)" }}
           >
-            <div
-              className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface"
-              style={{ boxShadow: "var(--shadow-card)" }}
-            >
+            <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
                   [
@@ -835,7 +901,7 @@ export default function EditorClient() {
                     history.redoCount,
                   ],
                 ] as const
-              ).map(([word, label, run, icon, count], i) => {
+              ).map(([word, label, run, icon, count]) => {
                 const off = !label || editLocked;
                 return (
                   <button
@@ -844,19 +910,14 @@ export default function EditorClient() {
                     onClick={run}
                     disabled={off}
                     aria-label={label ? `${word} (${count}): ${label}` : word}
-                    className="flex min-w-0 items-center justify-center gap-2 border-0 bg-transparent px-3 py-2.5 text-fg"
+                    className="flex min-w-0 items-center justify-center gap-2 rounded-xl border-0 bg-surface px-3 py-3 text-fg"
                     style={{
                       cursor: off ? "not-allowed" : "pointer",
-                      opacity: off ? 0.45 : 1,
-                      borderLeft: i === 1 ? "1px solid var(--line)" : undefined,
+                      opacity: off ? 0.5 : 1,
+                      boxShadow: "var(--shadow-card)",
                     }}
                   >
-                    <span
-                      className="text-[17px]"
-                      style={{ color: off ? undefined : "var(--brand-text)" }}
-                    >
-                      {icon}
-                    </span>
+                    <span className="text-[18px] opacity-80">{icon}</span>
                     <span className="text-[15px] font-bold">{word}</span>
                     {count > 0 && (
                       <span
@@ -913,9 +974,15 @@ export default function EditorClient() {
                     index={i}
                     peaks={peaks[clip.fileId]}
                     playing={active?.kind === "clip" && active.id === clip.id}
+                    current={
+                      active?.kind === "clip"
+                        ? active.id === clip.id
+                        : active?.kind === "all" && nowId === clip.id
+                    }
                     live={playing}
                     getPosition={getPosition}
                     onPlay={() => playClip(clip)}
+                    onSeek={(t) => seekClip(clip, t)}
                     onTrim={() => {
                       player.stop();
                       setTrimId(clip.id);
@@ -938,33 +1005,28 @@ export default function EditorClient() {
         className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        {/* Thin progress line along the top edge while "Play all" is running */}
-        {active?.kind === "all" && totalSeconds > 0 && (
-          <div
-            className="absolute inset-x-0 -top-px h-[2px]"
-            style={{ background: "var(--line)" }}
-            aria-hidden="true"
-          >
-            <div
-              className="h-full"
-              style={{
-                width: `${Math.min(100, (elapsed / totalSeconds) * 100)}%`,
-                background: "var(--brand)",
-              }}
-            />
-          </div>
-        )}
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pb-2.5 pt-2 sm:px-6">
-          {/* Length above the button: label on the left, time on the right */}
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
-              <ClockCircleOutlined className="text-brand-text" />
-              {active?.kind === "all" ? "Playing" : "Total length"}
-            </span>
-            <span className="text-[16px] font-bold tabular-nums">
-              {active?.kind === "all" ? `${formatTime(elapsed)} / ` : ""}
-              {formatTime(totalSeconds)}
-            </span>
+          {/* Seek slider for the whole mix: drag the dot, the song jumps there when you let go */}
+          <div className="px-1">
+            <Slider
+              className="player-slider !my-1"
+              min={0}
+              max={Math.max(totalSeconds, 0.1)}
+              step={0.1}
+              value={Math.min(shownSeconds, totalSeconds)}
+              disabled={clips.length === 0 || damaged}
+              tooltip={{ formatter: (v) => formatTime(v ?? 0) }}
+              onChange={(v) => setScrubTo(v)}
+              onChangeComplete={(v) => {
+                setScrubTo(null);
+                seekAll(v);
+              }}
+              aria-label="Playback position"
+            />
+            <div className="flex justify-between text-[12px] tabular-nums text-muted">
+              <span>{formatTime(shownSeconds)}</span>
+              <span>{formatTime(totalSeconds)}</span>
+            </div>
           </div>
           <div className="flex gap-2">
             <Button
@@ -981,34 +1043,27 @@ export default function EditorClient() {
               disabled={clips.length === 0 || damaged}
               className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
               style={{
-                background:
-                  "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
-                color: "var(--brand-contrast)",
                 boxShadow:
-                  "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
-                opacity: clips.length === 0 || damaged ? 0.5 : 1,
+                  clips.length === 0 || damaged
+                    ? undefined
+                    : "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
               }}
             >
-              {active?.kind === "all" ? "Stop" : "Play all"}
+              {active?.kind === "all"
+                ? "Pause"
+                : resumeAt !== null
+                  ? "Resume"
+                  : "Play all"}
             </Button>
             <Button
               size="large"
-              type="primary"
               icon={<DownloadOutlined />}
               onClick={() => {
                 player.stop();
                 setExportOpen(true);
               }}
               disabled={clips.length === 0 || damaged}
-              className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
-              style={{
-                background:
-                  "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
-                color: "var(--brand-contrast)",
-                boxShadow:
-                  "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
-                opacity: clips.length === 0 || damaged ? 0.5 : 1,
-              }}
+              className="!h-11 !min-w-0 !flex-1 !px-3 !font-bold"
             >
               Download
             </Button>

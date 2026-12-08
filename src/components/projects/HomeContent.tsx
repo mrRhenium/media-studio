@@ -113,8 +113,7 @@ export default function HomeContent() {
           onClick={newProject}
           className="!h-11 !border-0 !text-sm !font-bold"
           style={{
-            background:
-              "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+            background: "var(--brand-grad)",
             color: "var(--brand-contrast)",
             boxShadow:
               "0 8px 20px color-mix(in srgb, var(--brand) 35%, transparent)",
