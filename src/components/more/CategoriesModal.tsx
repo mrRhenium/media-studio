@@ -8,13 +8,14 @@ import {
   FolderOpenOutlined,
 } from "@ant-design/icons";
 import { App, Button, Input, Modal } from "antd";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import { BIN_DAYS, moveCategoryToBin } from "@/lib/storage/bin";
 import { useCallback, useEffect, useState } from "react";
 import {
   DuplicateCategoryError,
   MAX_CATEGORY_NAME,
   countByCategory,
   createCategory,
-  deleteCategory,
   listCategories,
   renameCategory,
 } from "@/lib/storage/categories";
@@ -51,7 +52,9 @@ export default function CategoriesModal({ open, onClose }: Props) {
 }
 
 function Body({ onClose }: { onClose: () => void }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
+  const [deleting, setDeleting] = useState<Category | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [items, setItems] = useState<Category[] | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [version, setVersion] = useState(0);
@@ -112,27 +115,20 @@ function Body({ onClose }: { onClose: () => void }) {
     }
   }
 
-  function confirmDelete(c: Category) {
-    const n = counts.get(c.id) ?? 0;
-    modal.confirm({
-      title: `Delete “${c.name}”?`,
-      content:
-        n > 0
-          ? `Its ${n} project${n === 1 ? "" : "s"} will stay in your list, with no category.`
-          : "No projects are in this category.",
-      okText: "Delete",
-      okButtonProps: { danger: true },
-      centered: true,
-      onOk: async () => {
-        try {
-          await deleteCategory(c.id);
-          message.success("Category deleted.");
-          refresh();
-        } catch {
-          message.error("Couldn't delete the category. Please try again.");
-        }
-      },
-    });
+  const confirmDelete = (c: Category) => setDeleting(c);
+  async function doDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await moveCategoryToBin(deleting.id);
+      message.success("Moved to Recycle Bin.");
+      setDeleting(null);
+      refresh();
+    } catch {
+      message.error("Couldn't delete the category. Please try again.");
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   return (
@@ -259,6 +255,22 @@ function Body({ onClose }: { onClose: () => void }) {
       )}
 
       <Button onClick={onClose}>Done</Button>
+      <ConfirmModal
+        open={!!deleting}
+        danger
+        icon={<DeleteOutlined />}
+        title="Move to Recycle Bin?"
+        subject={deleting ? `“${deleting.name}”` : undefined}
+        description={
+          deleting
+            ? `${(counts.get(deleting.id) ?? 0) > 0 ? `Its ${counts.get(deleting.id)} project${counts.get(deleting.id) === 1 ? "" : "s"} will stay in your list, with no category. ` : ""}You can restore it for ${BIN_DAYS} days.`
+            : null
+        }
+        confirmLabel="Move to bin"
+        busy={deleteBusy}
+        onConfirm={() => void doDelete()}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 }

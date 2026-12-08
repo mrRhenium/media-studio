@@ -14,6 +14,7 @@ interface Props {
   subject?: string;
   description: React.ReactNode;
   confirmLabel: string;
+  confirmIcon?: React.ReactNode;
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -31,6 +32,7 @@ export default function ConfirmModal({
   subject,
   description,
   confirmLabel,
+  confirmIcon,
   busy,
   onConfirm,
   onCancel,
@@ -79,6 +81,7 @@ export default function ConfirmModal({
           size="large"
           type="primary"
           danger={danger}
+          icon={confirmIcon}
           loading={busy}
           onClick={onConfirm}
         >

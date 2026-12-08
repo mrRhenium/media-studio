@@ -24,7 +24,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
   const p = await withTx([STORES.projects], "readonly", (tx) =>
     req<Project | undefined>(tx.objectStore(STORES.projects).get(id)),
   );
-  return p && p.status !== "deleting" ? p : undefined;
+  return p && p.status !== "deleting" && !p.deletedAt ? p : undefined;
 }
 
 /**
@@ -37,7 +37,13 @@ export async function saveProject(project: Project): Promise<boolean> {
     const existing = await req<Project | undefined>(store.get(project.id));
     if (!existing || existing.status === "deleting") return false;
     await req(
-      store.put({ ...project, updatedAt: Date.now(), status: "draft" }),
+      store.put({
+        ...project,
+        updatedAt: Date.now(),
+        status: "draft",
+        // A late save must never take a project out of the Recycle Bin.
+        deletedAt: existing.deletedAt ?? null,
+      }),
     );
     return true;
   });
@@ -68,7 +74,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     sizes.set(m.projectId, s);
   }
   return projects
-    .filter((p) => p.status !== "deleting")
+    .filter((p) => p.status !== "deleting" && !p.deletedAt)
     .map((project) => ({
       project,
       sizeBytes: sizes.get(project.id)?.bytes ?? 0,

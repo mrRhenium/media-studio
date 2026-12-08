@@ -24,6 +24,7 @@ import PlayerModal from "@/components/projects/PlayerModal";
 import RenameModal from "@/components/projects/RenameModal";
 import { PreviewPlayer, clipToPlayItem } from "@/lib/audio/player";
 import { renderMix } from "@/lib/audio/render";
+import { BIN_DAYS, moveProjectToBin } from "@/lib/storage/bin";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { matchesFilters, type ProjectFilters } from "@/lib/projects/filters";
 import { createCategory, setProjectCategory } from "@/lib/storage/categories";
@@ -72,7 +73,7 @@ export default function ProjectList({
   onCount?: (count: number) => void;
 }) {
   const router = useRouter();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const [items, setItems] = useState<ProjectSummary[] | null>(null);
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
@@ -101,6 +102,11 @@ export default function ProjectList({
   };
   // Share: makes an MP3 of the project, then opens the phone's share sheet with the file.
   const [sharing, setSharing] = useState<string | null>(null);
+  // Set when the browser wants one more tap before it will open the share sheet.
+  const [shareReady, setShareReady] = useState<{
+    blob: Blob;
+    fileName: string;
+  } | null>(null);
   const shareProject = async (s: ProjectSummary) => {
     if (sharing) return;
     const { project } = s;
@@ -138,13 +144,7 @@ export default function ProjectList({
       } catch (err) {
         // Some browsers only allow sharing right after a tap; ask for one more tap.
         if ((err as Error).name === "NotAllowedError") {
-          modal.confirm({
-            title: "Ready to share",
-            content: fileName,
-            okText: "Share",
-            cancelText: "Cancel",
-            onOk: () => shareFile(blob, fileName).catch(() => {}),
-          });
+          setShareReady({ blob, fileName });
         }
       }
     } catch {
@@ -292,12 +292,12 @@ export default function ProjectList({
     if (!deleting) return;
     setDeleteBusy(true);
     try {
-      await deleteProject(deleting.project.id);
-      message.success("Project deleted.");
+      await moveProjectToBin(deleting.project.id);
+      message.success("Moved to Recycle Bin.");
       setDeleting(null);
       setVersion((v) => v + 1);
     } catch {
-      message.error("Couldn't delete the project. Please try again.");
+      message.error("Couldn't move the project. Please try again.");
     } finally {
       setDeleteBusy(false);
     }
@@ -554,17 +554,29 @@ export default function ProjectList({
         onClose={closePlayer}
       />
       <ConfirmModal
+        open={!!shareReady}
+        icon={<ShareAltOutlined />}
+        title="Ready to share"
+        subject={shareReady?.fileName}
+        description="Your audio is ready. Tap Share to send it to another app."
+        confirmLabel="Share"
+        confirmIcon={<ShareAltOutlined />}
+        onConfirm={() => {
+          if (!shareReady) return;
+          // Called straight from the tap, so the browser allows the share sheet.
+          void shareFile(shareReady.blob, shareReady.fileName).catch(() => {});
+          setShareReady(null);
+        }}
+        onCancel={() => setShareReady(null)}
+      />
+      <ConfirmModal
         open={!!deleting}
         danger
         icon={<DeleteOutlined />}
-        title="Delete project?"
+        title="Move to Recycle Bin?"
         subject={deleting ? `“${deleting.project.name}”` : undefined}
-        description={
-          deleting
-            ? `This removes its audio (${formatBytes(deleting.sizeBytes)}) from this phone for good. It can't be undone.`
-            : null
-        }
-        confirmLabel="Delete"
+        description={`You can restore it from More › Recycle Bin for ${BIN_DAYS} days. After that it is deleted for good and its audio${deleting ? ` (${formatBytes(deleting.sizeBytes)})` : ""} is removed from this phone.`}
+        confirmLabel="Move to bin"
         busy={deleteBusy}
         onConfirm={() => void doDelete()}
         onCancel={() => setDeleting(null)}

@@ -13,7 +13,9 @@ export async function listCategories(): Promise<Category[]> {
   const all = await withTx([STORES.categories], "readonly", (tx) =>
     req<Category[]>(tx.objectStore(STORES.categories).getAll()),
   );
-  return all.sort((a, b) => a.createdAt - b.createdAt);
+  return all
+    .filter((c) => !c.deletedAt)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export class DuplicateCategoryError extends Error {
@@ -55,22 +57,6 @@ export async function renameCategory(
   });
 }
 
-/** Removes the category. Its projects stay, and simply have no category any more. */
-export async function deleteCategory(id: string): Promise<void> {
-  await withTx(
-    [STORES.categories, STORES.projects],
-    "readwrite",
-    async (tx) => {
-      const projects = tx.objectStore(STORES.projects);
-      const all = await req<Project[]>(projects.getAll());
-      for (const p of all)
-        if (p.categoryId === id)
-          await req(projects.put({ ...p, categoryId: null }));
-      await req(tx.objectStore(STORES.categories).delete(id));
-    },
-  );
-}
-
 /** Moves a project into a category (null = no category). The "edited" time does not change. */
 export async function setProjectCategory(
   projectId: string,
@@ -83,11 +69,12 @@ export async function setProjectCategory(
       const store = tx.objectStore(STORES.projects);
       const p = await req<Project | undefined>(store.get(projectId));
       if (!p || p.status === "deleting") return false;
-      if (
-        categoryId &&
-        !(await req(tx.objectStore(STORES.categories).get(categoryId)))
-      )
-        return false;
+      if (categoryId) {
+        const c = await req<Category | undefined>(
+          tx.objectStore(STORES.categories).get(categoryId),
+        );
+        if (!c || c.deletedAt) return false;
+      }
       await req(store.put({ ...p, categoryId }));
       return true;
     },
@@ -101,7 +88,7 @@ export async function countByCategory(): Promise<Map<string, number>> {
   );
   const counts = new Map<string, number>();
   for (const p of all)
-    if (p.status !== "deleting" && p.categoryId)
+    if (p.status !== "deleting" && !p.deletedAt && p.categoryId)
       counts.set(p.categoryId, (counts.get(p.categoryId) ?? 0) + 1);
   return counts;
 }

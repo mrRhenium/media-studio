@@ -7,6 +7,7 @@ import {
   removeFiles,
   removePeaksOnly,
 } from "@/lib/storage/file-store";
+import { purgeExpired } from "@/lib/storage/bin";
 import type { Project } from "@/types";
 
 const FRESH_MS = 10 * 60_000; // anything newer than this might belong to a tab that is mid-save
@@ -84,4 +85,7 @@ async function check(): Promise<void> {
         await req(tx.objectStore(STORES.projects).put(p));
     });
   }
+
+  // 4. the Recycle Bin: remove what has been there for 7 days
+  await purgeExpired();
 }

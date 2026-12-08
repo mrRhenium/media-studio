@@ -2,18 +2,21 @@
 
 import {
   BgColorsOutlined,
+  DeleteOutlined,
   FolderOpenOutlined,
   RightOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
 import { Input } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MoreIcon } from "@/components/layout/icons";
 import CategoriesModal from "@/components/more/CategoriesModal";
+import BinModal from "@/components/more/BinModal";
 import ThemeModal from "@/components/more/ThemeModal";
+import { listBin } from "@/lib/storage/bin";
 
 interface Item {
-  key: "theme" | "categories";
+  key: "theme" | "categories" | "bin";
   title: string;
   description: string;
   icon: React.ReactNode;
@@ -28,6 +31,12 @@ const ITEMS: Item[] = [
     icon: <FolderOpenOutlined />,
   },
   {
+    key: "bin",
+    title: "Recycle Bin",
+    description: "Restore deleted items · cleared after 7 days",
+    icon: <DeleteOutlined />,
+  },
+  {
     key: "theme",
     title: "App Theme",
     description: "App theme & appearance",
@@ -38,6 +47,18 @@ const ITEMS: Item[] = [
 export default function MoreContent() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Item["key"] | null>(null);
+  // How many things are in the Recycle Bin, shown as a badge on its row.
+  const [binCount, setBinCount] = useState(0);
+  const [binVersion, setBinVersion] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    listBin()
+      .then((list) => !cancelled && setBinCount(list.length))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [binVersion]);
 
   const q = query.trim().toLowerCase();
   const shown = ITEMS.filter(
@@ -90,6 +111,11 @@ export default function MoreContent() {
                   {item.description}
                 </span>
               </span>
+              {item.key === "bin" && binCount > 0 && (
+                <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[12px] font-bold tabular-nums text-brand-text">
+                  {binCount}
+                </span>
+              )}
               <RightOutlined className="text-xs text-muted" />
             </button>
           ))}
@@ -106,6 +132,11 @@ export default function MoreContent() {
         onClose={() => setOpen(null)}
       />
       <ThemeModal open={open === "theme"} onClose={() => setOpen(null)} />
+      <BinModal
+        open={open === "bin"}
+        onClose={() => setOpen(null)}
+        onChanged={() => setBinVersion((v) => v + 1)}
+      />
     </>
   );
 }

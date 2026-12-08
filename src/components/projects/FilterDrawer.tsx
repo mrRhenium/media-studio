@@ -96,7 +96,11 @@ export default function FilterDrawer({
           )}
         </section>
 
-        <section>
+        {/* Thin line between the filters, edge to edge like the header and footer lines. */}
+        <section
+          className="-mx-[14px] px-[14px] pt-3.5"
+          style={{ borderTop: "1px solid var(--line)" }}
+        >
           <div className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted">
             Created
           </div>

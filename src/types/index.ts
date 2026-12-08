@@ -34,6 +34,8 @@ export interface Project {
   pendingFinish?: PendingFinish | null;
   /** The category this project was moved into. Missing or null means "no category". */
   categoryId?: string | null;
+  /** When the user deleted it. It sits in the Recycle Bin until restored or 7 days pass. */
+  deletedAt?: number | null;
 }
 
 /** A group of projects, made by the user. */
@@ -41,6 +43,10 @@ export interface Category {
   id: string;
   name: string;
   createdAt: number;
+  /** When the user deleted it. It sits in the Recycle Bin until restored or 7 days pass. */
+  deletedAt?: number | null;
+  /** The projects that were in it when it was deleted, so restoring can put them back. */
+  deletedProjectIds?: string[];
 }
 
 export type StorageKind = "idb" | "opfs";
