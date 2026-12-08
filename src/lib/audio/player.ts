@@ -1,4 +1,5 @@
 import { getAudioBlob } from "@/lib/storage/file-store";
+import type { Clip } from "@/types";
 
 export interface PlayItem {
   key: string;
@@ -8,6 +9,19 @@ export interface PlayItem {
   volume: number;
   fadeIn: number;
   fadeOut: number;
+}
+
+/** What the player needs from a clip. */
+export function clipToPlayItem(c: Clip, key = c.id): PlayItem {
+  return {
+    key,
+    fileId: c.fileId,
+    start: c.start,
+    end: c.end,
+    volume: c.volume,
+    fadeIn: c.fadeIn,
+    fadeOut: c.fadeOut,
+  };
 }
 
 export interface PlayPosition {
@@ -57,7 +71,10 @@ export class PreviewPlayer {
 
   private context(): AudioContext {
     if (!this.ctx) {
-      const w = window as unknown as { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
+      const w = window as unknown as {
+        AudioContext?: AudioCtor;
+        webkitAudioContext?: AudioCtor;
+      };
       const Ctor = w.AudioContext ?? w.webkitAudioContext;
       if (!Ctor) throw new Error("This browser can't play audio.");
       this.ctx = new Ctor();
@@ -79,7 +96,8 @@ export class PreviewPlayer {
   }
 
   private keepOnly(fileIds: string[]) {
-    for (const id of [...this.buffers.keys()]) if (!fileIds.includes(id)) this.buffers.delete(id);
+    for (const id of [...this.buffers.keys()])
+      if (!fileIds.includes(id)) this.buffers.delete(id);
   }
 
   /** Drops decoded audio for a file (call after its clip is removed or replaced). */
@@ -87,10 +105,25 @@ export class PreviewPlayer {
     this.buffers.delete(fileId);
   }
 
-  async play(items: PlayItem[]): Promise<void> {
+  /** Plays from the start, or from `from` seconds into the whole mix (used to resume and to seek). */
+  async play(items: PlayItem[], from = 0): Promise<void> {
     this.stop();
     const run = ++this.run;
-    const list = items.filter((i) => i.end - i.start > 0.01);
+    const list: PlayItem[] = [];
+    let skip = Math.max(0, from);
+    for (const item of items) {
+      const length = item.end - item.start;
+      if (length <= 0.01) continue;
+      if (skip >= length) {
+        skip -= length;
+        continue;
+      }
+      // The clip we land in starts part-way, so its fade-in is already over.
+      list.push(
+        skip > 0 ? { ...item, start: item.start + skip, fadeIn: 0 } : item,
+      );
+      skip = 0;
+    }
     if (list.length === 0) return;
 
     const ctx = this.context();
@@ -99,7 +132,7 @@ export class PreviewPlayer {
     this.emit();
 
     let cursor = ctx.currentTime + 0.08;
-    let before = 0;
+    let before = Math.max(0, from);
     let lastEnd = cursor;
 
     try {
@@ -108,10 +141,15 @@ export class PreviewPlayer {
         const buffer = await this.buffer(item.fileId);
         if (run !== this.run) return;
         if (list[i + 1]) void this.buffer(list[i + 1].fileId).catch(() => {});
-        this.keepOnly([item.fileId, list[i + 1]?.fileId].filter((x): x is string => !!x));
+        this.keepOnly(
+          [item.fileId, list[i + 1]?.fileId].filter((x): x is string => !!x),
+        );
 
         const offset = Math.min(item.start, buffer.duration);
-        const duration = Math.max(0, Math.min(item.end, buffer.duration) - offset);
+        const duration = Math.max(
+          0,
+          Math.min(item.end, buffer.duration) - offset,
+        );
         if (duration <= 0) continue;
         const at = Math.max(cursor, ctx.currentTime + 0.02);
 
@@ -121,7 +159,8 @@ export class PreviewPlayer {
         const fadeIn = Math.min(item.fadeIn, duration / 2);
         const fadeOut = Math.min(item.fadeOut, duration / 2);
         gain.gain.setValueAtTime(fadeIn > 0 ? 0 : item.volume, at);
-        if (fadeIn > 0) gain.gain.linearRampToValueAtTime(item.volume, at + fadeIn);
+        if (fadeIn > 0)
+          gain.gain.linearRampToValueAtTime(item.volume, at + fadeIn);
         if (fadeOut > 0) {
           gain.gain.setValueAtTime(item.volume, at + duration - fadeOut);
           gain.gain.linearRampToValueAtTime(0, at + duration);
@@ -129,14 +168,25 @@ export class PreviewPlayer {
         source.connect(gain).connect(ctx.destination);
         source.start(at, offset, duration);
         this.nodes.push(source);
-        this.schedule.push({ key: item.key, at, duration, start: offset, before });
+        this.schedule.push({
+          key: item.key,
+          at,
+          duration,
+          start: offset,
+          before,
+        });
 
         cursor = at + duration;
         lastEnd = cursor;
         before += duration;
 
         // Wait until this clip is nearly over before preparing the next one.
-        while (run === this.run && list[i + 1] && ctx.currentTime < cursor - 1.2) await sleep(150);
+        while (
+          run === this.run &&
+          list[i + 1] &&
+          ctx.currentTime < cursor - 1.2
+        )
+          await sleep(150);
         if (run !== this.run) return;
       }
 
@@ -172,7 +222,11 @@ export class PreviewPlayer {
     let current = this.schedule[0];
     for (const s of this.schedule) if (t >= s.at) current = s;
     const into = Math.min(Math.max(0, t - current.at), current.duration);
-    return { key: current.key, sourceTime: current.start + into, elapsed: current.before + into };
+    return {
+      key: current.key,
+      sourceTime: current.start + into,
+      elapsed: current.before + into,
+    };
   }
 
   dispose() {

@@ -46,7 +46,8 @@ export async function requestPersistence(): Promise<void> {
   if (persistAsked) return;
   persistAsked = true;
   try {
-    if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+    if (navigator.storage?.persist && !(await navigator.storage.persisted()))
+      await navigator.storage.persist();
   } catch {
     /* the browser decides; nothing to do */
   }

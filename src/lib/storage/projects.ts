@@ -5,7 +5,15 @@ import type { Project, ProjectSummary } from "@/types";
 
 export async function createProject(name = "Untitled mix"): Promise<Project> {
   const now = Date.now();
-  const project: Project = { id: uid(), name, createdAt: now, updatedAt: now, clips: [], status: "draft", pendingFinish: null };
+  const project: Project = {
+    id: uid(),
+    name,
+    createdAt: now,
+    updatedAt: now,
+    clips: [],
+    status: "draft",
+    pendingFinish: null,
+  };
   await withTx([STORES.projects], "readwrite", async (tx) => {
     await req(tx.objectStore(STORES.projects).put(project));
   });
@@ -13,7 +21,9 @@ export async function createProject(name = "Untitled mix"): Promise<Project> {
 }
 
 export async function getProject(id: string): Promise<Project | undefined> {
-  const p = await withTx([STORES.projects], "readonly", (tx) => req<Project | undefined>(tx.objectStore(STORES.projects).get(id)));
+  const p = await withTx([STORES.projects], "readonly", (tx) =>
+    req<Project | undefined>(tx.objectStore(STORES.projects).get(id)),
+  );
   return p && p.status !== "deleting" ? p : undefined;
 }
 
@@ -26,14 +36,28 @@ export async function saveProject(project: Project): Promise<boolean> {
     const store = tx.objectStore(STORES.projects);
     const existing = await req<Project | undefined>(store.get(project.id));
     if (!existing || existing.status === "deleting") return false;
-    await req(store.put({ ...project, updatedAt: Date.now(), status: "draft" }));
+    await req(
+      store.put({ ...project, updatedAt: Date.now(), status: "draft" }),
+    );
     return true;
   });
 }
 
+/** Changes only the name. Returns false when the project no longer exists. */
+export async function renameProject(
+  id: string,
+  name: string,
+): Promise<boolean> {
+  const existing = await getProject(id);
+  if (!existing) return false;
+  return saveProject({ ...existing, name });
+}
+
 export async function listProjects(): Promise<ProjectSummary[]> {
   const [projects, metas] = await Promise.all([
-    withTx([STORES.projects], "readonly", (tx) => req<Project[]>(tx.objectStore(STORES.projects).getAll())),
+    withTx([STORES.projects], "readonly", (tx) =>
+      req<Project[]>(tx.objectStore(STORES.projects).getAll()),
+    ),
     listFileMetas(),
   ]);
   const sizes = new Map<string, { bytes: number; count: number }>();
@@ -45,7 +69,11 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   }
   return projects
     .filter((p) => p.status !== "deleting")
-    .map((project) => ({ project, sizeBytes: sizes.get(project.id)?.bytes ?? 0, fileCount: sizes.get(project.id)?.count ?? 0 }))
+    .map((project) => ({
+      project,
+      sizeBytes: sizes.get(project.id)?.bytes ?? 0,
+      fileCount: sizes.get(project.id)?.count ?? 0,
+    }))
     .sort((a, b) => b.project.updatedAt - a.project.updatedAt);
 }
 

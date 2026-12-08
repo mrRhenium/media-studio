@@ -1,0 +1,92 @@
+"use client";
+
+import { EditOutlined } from "@ant-design/icons";
+import { Button, Input, Modal } from "antd";
+import { useState } from "react";
+
+export const MAX_NAME_LENGTH = 60;
+
+interface Props {
+  /** The current name. The popup is open while this is not null. */
+  name: string | null;
+  busy: boolean;
+  onSave: (name: string) => void;
+  onCancel: () => void;
+}
+
+export default function RenameModal({ name, busy, onSave, onCancel }: Props) {
+  return (
+    <Modal
+      rootClassName="dialog-modal"
+      open={name !== null}
+      onCancel={onCancel}
+      footer={null}
+      centered
+      destroyOnHidden
+      width={400}
+      mask={{ closable: !busy }}
+      closable={false}
+      title={
+        <span className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+            <EditOutlined />
+          </span>
+          Rename project
+        </span>
+      }
+    >
+      {name !== null && (
+        <RenameBody initial={name} busy={busy} onSave={onSave} />
+      )}
+    </Modal>
+  );
+}
+
+function RenameBody({
+  initial,
+  busy,
+  onSave,
+}: {
+  initial: string;
+  busy: boolean;
+  onSave: (name: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const clean = value.trim().replace(/\s+/g, " ");
+  const canSave = clean.length > 0 && clean !== initial && !busy;
+  const submit = () => canSave && onSave(clean);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <div className="mb-1.5 text-[14px] text-muted">Project name</div>
+        <Input
+          autoFocus
+          size="large"
+          value={value}
+          maxLength={MAX_NAME_LENGTH}
+          placeholder="e.g. Wedding ringtone"
+          aria-label="Project name"
+          onChange={(e) => setValue(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onPressEnter={submit}
+          disabled={busy}
+        />
+        <div className="mt-1 text-right text-xs tabular-nums text-muted">
+          {value.length} / {MAX_NAME_LENGTH}
+        </div>
+      </div>
+      {/* The only button, full width with space around it (like Export in the player). */}
+      <Button
+        block
+        size="large"
+        type="primary"
+        onClick={submit}
+        disabled={!canSave}
+        loading={busy}
+      >
+        Save
+      </Button>
+    </div>
+  );
+}

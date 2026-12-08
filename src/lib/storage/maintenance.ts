@@ -39,35 +39,49 @@ async function check(): Promise<void> {
   const deleting = projects.filter((p) => p.status === "deleting");
   if (deleting.length > 0) {
     const ids = new Set(deleting.map((p) => p.id));
-    await removeFiles(metas.filter((m) => ids.has(m.projectId)).map((m) => m.id));
+    await removeFiles(
+      metas.filter((m) => ids.has(m.projectId)).map((m) => m.id),
+    );
     await withTx([STORES.projects], "readwrite", async (tx) => {
-      for (const p of deleting) await req(tx.objectStore(STORES.projects).delete(p.id));
+      for (const p of deleting)
+        await req(tx.objectStore(STORES.projects).delete(p.id));
     });
   }
   const live = projects.filter((p) => p.status !== "deleting");
 
   // 2. leftovers
   const referenced = new Set(live.flatMap((p) => p.clips.map((c) => c.fileId)));
-  const remainingMetas = (await listFileMetas()).filter((m) => !deleting.some((p) => p.id === m.projectId));
-  await removeFiles(remainingMetas.filter((m) => !referenced.has(m.id) && now - m.createdAt > FRESH_MS).map((m) => m.id));
+  const remainingMetas = (await listFileMetas()).filter(
+    (m) => !deleting.some((p) => p.id === m.projectId),
+  );
+  await removeFiles(
+    remainingMetas
+      .filter((m) => !referenced.has(m.id) && now - m.createdAt > FRESH_MS)
+      .map((m) => m.id),
+  );
 
   const finalMetas = await listFileMetas();
   const metaIds = new Set(finalMetas.map((m) => m.id));
   const blobs = await listAllBlobEntries();
-  await deleteBlobEntries(blobs.filter((b) => !metaIds.has(b.id) && now - b.at > FRESH_MS));
+  await deleteBlobEntries(
+    blobs.filter((b) => !metaIds.has(b.id) && now - b.at > FRESH_MS),
+  );
   await removePeaksOnly((await listPeakIds()).filter((id) => !metaIds.has(id)));
 
   // 3. damaged projects
   const blobIds = new Set((await listAllBlobEntries()).map((b) => b.id));
   const changed = live.filter((p) => {
-    const damaged = p.clips.some((c) => !metaIds.has(c.fileId) || !blobIds.has(c.fileId));
+    const damaged = p.clips.some(
+      (c) => !metaIds.has(c.fileId) || !blobIds.has(c.fileId),
+    );
     if (damaged === !!p.damaged) return false;
     p.damaged = damaged;
     return true;
   });
   if (changed.length > 0) {
     await withTx([STORES.projects], "readwrite", async (tx) => {
-      for (const p of changed) await req(tx.objectStore(STORES.projects).put(p));
+      for (const p of changed)
+        await req(tx.objectStore(STORES.projects).put(p));
     });
   }
 }

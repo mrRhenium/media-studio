@@ -14,7 +14,7 @@ export default function OfflinePage() {
         This page hasn&apos;t been saved for offline use yet. Open the app once while online, then it works without
         internet.
       </p>
-      <Link href="/" className="mt-2 rounded-full bg-brand px-6 py-3 font-semibold !text-brand-contrast no-underline">
+      <Link href="/" className="mt-2 rounded-xl bg-brand px-6 py-3 font-semibold !text-brand-contrast no-underline">
         Try again
       </Link>
     </div>

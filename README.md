@@ -22,8 +22,10 @@ Deploy to Vercel as-is (no settings needed). Install and offline use need HTTPS 
 
 ## How it works
 
-- **Storage (IndexedDB, `src/lib/storage/`)**: `projects` (clip order, cut points, volume, fades), `files` (one small record per audio file), `blobs` (the original audio bytes), `peaks` (waveform summary). Edits are saved as instructions; originals are never changed.
+- **Storage (IndexedDB, `src/lib/storage/`)**: `projects` (clip order, cut points, volume, fades), `files` (one small record per audio file), `blobs` (the original audio bytes), `peaks` (waveform summary), `categories` (groups the user makes; added in database version 2, older databases upgrade on open). A project points to its category with `categoryId`. Edits are saved as instructions; originals are never changed.
 - **File store is swappable**: all audio bytes go through `file-store.ts` (`BlobStore`), every file has a `storage` marker (`"idb"`). OPFS can be added later by implementing `BlobStore`, registering it, and switching `DEFAULT_STORAGE`; old files keep reading from IndexedDB.
+- **Home page**: sticky New project button and search, a filter drawer (created date, category), and a ⋮ menu per project (Rename, Move to category, Delete). Filter logic is in `src/lib/projects/filters.ts`.
+- **More page (`/more`, was Settings)**: App Theme and Categories (add, rename, delete). Add a new item in `src/components/more/MoreContent.tsx`. `/settings` redirects here.
 - **Start-up check (`maintenance.ts`)**: finishes interrupted deletes, removes orphaned audio, flags projects with missing audio as damaged.
 - **Autosave (`useProjectDoc.ts`)**: 0.5 s after a change, and when the app goes to the background or closes.
 - **Space guard (`space.ts`)**: before saving a file, compares its size (plus a margin) with the browser's free-space estimate; a failed write with a quota error is handled the same way. The low-space popup lists other projects to finish or delete.

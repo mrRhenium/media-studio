@@ -20,7 +20,13 @@ interface Props {
   onFreed: () => void;
 }
 
-export default function LowSpaceModal({ open, currentProjectId, neededBytes, onClose, onFreed }: Props) {
+export default function LowSpaceModal({
+  open,
+  currentProjectId,
+  neededBytes,
+  onClose,
+  onFreed,
+}: Props) {
   const { message } = App.useApp();
   const router = useRouter();
   const [items, setItems] = useState<ProjectSummary[] | null>(null);
@@ -33,7 +39,10 @@ export default function LowSpaceModal({ open, currentProjectId, neededBytes, onC
     if (!open) return;
     let cancelled = false;
     (async () => {
-      const [list, est] = await Promise.all([listProjects(), storageEstimate()]);
+      const [list, est] = await Promise.all([
+        listProjects(),
+        storageEstimate(),
+      ]);
       if (cancelled) return;
       setItems(list.filter((s) => s.project.id !== currentProjectId));
       setFree(est?.free ?? null);
@@ -64,14 +73,23 @@ export default function LowSpaceModal({ open, currentProjectId, neededBytes, onC
   }
 
   return (
-    <Modal open={open} onCancel={onClose} footer={null} centered title="Not enough space on your phone" destroyOnHidden>
+    <Modal
+      open={open}
+      onCancel={onClose}
+      footer={null}
+      centered
+      title="Not enough space on your phone"
+      destroyOnHidden
+    >
       <div className="flex flex-col gap-3">
         <p className="m-0 text-muted">
-          There isn&apos;t enough space on your phone for this project. Finish or delete an older project to make room.
+          There isn&apos;t enough space on your phone for this project. Finish
+          or delete an older project to make room.
           {free !== null && (
             <>
               {" "}
-              (About {formatBytes(free)} free, {formatBytes(neededBytes)} needed.)
+              (About {formatBytes(free)} free, {formatBytes(neededBytes)}{" "}
+              needed.)
             </>
           )}
         </p>
@@ -88,11 +106,15 @@ export default function LowSpaceModal({ open, currentProjectId, neededBytes, onC
         ) : (
           <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
             {items.map(({ project, sizeBytes }) => (
-              <div key={project.id} className="flex items-center gap-2 rounded-2xl border border-line bg-soft p-3">
+              <div
+                key={project.id}
+                className="flex items-center gap-2 rounded-2xl border border-line bg-soft p-3"
+              >
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{project.name}</div>
                   <div className="text-xs text-muted">
-                    {formatBytes(sizeBytes)} · edited {timeAgo(project.updatedAt)}
+                    {formatBytes(sizeBytes)} · edited{" "}
+                    {timeAgo(project.updatedAt)}
                   </div>
                 </div>
                 <Button
@@ -109,7 +131,12 @@ export default function LowSpaceModal({ open, currentProjectId, neededBytes, onC
                   okButtonProps={{ danger: true }}
                   onConfirm={() => remove(project.id)}
                 >
-                  <Button danger icon={<DeleteOutlined />} loading={busyId === project.id} aria-label={`Delete ${project.name}`} />
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    loading={busyId === project.id}
+                    aria-label={`Delete ${project.name}`}
+                  />
                 </Popconfirm>
               </div>
             ))}

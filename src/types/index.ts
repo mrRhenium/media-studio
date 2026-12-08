@@ -32,6 +32,15 @@ export interface Project {
   damaged?: boolean;
   /** Set after an export until the user answers "Did it download?". */
   pendingFinish?: PendingFinish | null;
+  /** The category this project was moved into. Missing or null means "no category". */
+  categoryId?: string | null;
+}
+
+/** A group of projects, made by the user. */
+export interface Category {
+  id: string;
+  name: string;
+  createdAt: number;
 }
 
 export type StorageKind = "idb" | "opfs";

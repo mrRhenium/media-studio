@@ -1,18 +1,226 @@
 "use client";
 
-import { DeleteOutlined, MoreOutlined, WarningFilled } from "@ant-design/icons";
+import {
+  CustomerServiceFilled,
+  DeleteOutlined,
+  EditOutlined,
+  DownloadOutlined,
+  FolderOpenOutlined,
+  MoreOutlined,
+  PlayCircleOutlined,
+  ScissorOutlined,
+  ShareAltOutlined,
+  WarningFilled,
+} from "@ant-design/icons";
 import { App, Button, Dropdown, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { runStartupCheck } from "@/lib/storage/maintenance";
-import { deleteProject, listProjects } from "@/lib/storage/projects";
-import { formatBytes, formatTime, timeAgo } from "@/lib/utils/format";
-import type { ProjectSummary } from "@/types";
+import CategoryPicker from "@/components/projects/CategoryPicker";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import ExportSheet from "@/components/editor/ExportSheet";
+import FinishModal from "@/components/editor/FinishModal";
+import PlayerModal from "@/components/projects/PlayerModal";
+import RenameModal from "@/components/projects/RenameModal";
+import { PreviewPlayer, clipToPlayItem } from "@/lib/audio/player";
+import { renderMix } from "@/lib/audio/render";
+import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
+import { matchesFilters, type ProjectFilters } from "@/lib/projects/filters";
+import { createCategory, setProjectCategory } from "@/lib/storage/categories";
+import {
+  deleteProject,
+  listProjects,
+  renameProject,
+  saveProject,
+} from "@/lib/storage/projects";
+import {
+  formatBytes,
+  formatDate,
+  formatTime,
+  safeFileName,
+  timeAgo,
+} from "@/lib/utils/format";
+import type { Category, Project, ProjectSummary } from "@/types";
 
-export default function ProjectList({ refreshKey, onError }: { refreshKey: number; onError: () => void }) {
+/** The note kept on a project after it was exported, until the user answers "did it download?". */
+function markExported(fileName: string) {
+  return { fileName, at: Date.now() };
+}
+
+export default function ProjectList({
+  refreshKey,
+  onError,
+  query = "",
+  filters,
+  categories = [],
+  onCategoriesChange,
+  onReset,
+  onCount,
+}: {
+  refreshKey: number;
+  onError: () => void;
+  /** Only projects whose name contains this text are shown. */
+  query?: string;
+  /** Only projects that pass these filters (created date, category) are shown. */
+  filters?: ProjectFilters;
+  categories?: Category[];
+  /** Called after a category is made, so the page can reload its list. */
+  onCategoriesChange?: () => void;
+  /** "Clear search and filters", offered when nothing matches. */
+  onReset?: () => void;
+  /** Tells the page how many projects exist (so it can show the search bar only when useful). */
+  onCount?: (count: number) => void;
+}) {
   const router = useRouter();
   const { message, modal } = App.useApp();
   const [items, setItems] = useState<ProjectSummary[] | null>(null);
+  const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  // Play from the list: one shared player, and the id of the project it is playing.
+  const [player] = useState(() => new PreviewPlayer());
+  const isPlaying = useSyncExternalStore(
+    player.subscribe,
+    () => player.playing,
+    () => false,
+  );
+  const [playerFor, setPlayerFor] = useState<ProjectSummary | null>(null);
+  useEffect(() => () => player.dispose(), [player]);
+
+  const startPlayer = (s: ProjectSummary, from = 0) => {
+    player
+      .play(
+        s.project.clips.map((c) => clipToPlayItem(c)),
+        from,
+      )
+      .catch(() => message.error("Couldn't play this audio on this device."));
+  };
+  const openPlayer = (s: ProjectSummary) => {
+    // Opens paused: the user starts it with the play button.
+    player.stop();
+    setPlayerFor(s);
+  };
+  // Share: makes an MP3 of the project, then opens the phone's share sheet with the file.
+  const [sharing, setSharing] = useState<string | null>(null);
+  const shareProject = async (s: ProjectSummary) => {
+    if (sharing) return;
+    const { project } = s;
+    const fileName = `${safeFileName(project.name)}.mp3`;
+    const key = "share";
+    player.stop();
+    setSharing(project.id);
+    message.loading({
+      key,
+      content: "Getting your audio ready to share…",
+      duration: 0,
+    });
+    try {
+      const blob = await renderMix({
+        clips: project.clips,
+        format: "mp3",
+        kbps: 192,
+        onProgress: (p) =>
+          message.loading({
+            key,
+            content: `Getting your audio ready… ${Math.round(p * 100)}%`,
+            duration: 0,
+          }),
+      });
+      message.destroy(key);
+      if (!canShareFile(blob, fileName)) {
+        downloadBlob(blob, fileName);
+        message.info(
+          "Sharing isn't available here, so the file was saved instead.",
+        );
+        return;
+      }
+      try {
+        await shareFile(blob, fileName);
+      } catch (err) {
+        // Some browsers only allow sharing right after a tap; ask for one more tap.
+        if ((err as Error).name === "NotAllowedError") {
+          modal.confirm({
+            title: "Ready to share",
+            content: fileName,
+            okText: "Share",
+            cancelText: "Cancel",
+            onOk: () => shareFile(blob, fileName).catch(() => {}),
+          });
+        }
+      }
+    } catch {
+      message.destroy(key);
+      message.error("Couldn't prepare this audio for sharing.");
+    } finally {
+      setSharing(null);
+    }
+  };
+  // Export: opens the export sheet right here (no editor), then asks whether to free the space.
+  const [exportProject, setExportProject] = useState<Project | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [finish, setFinish] = useState<{
+    project: Project;
+    fileName: string;
+    blob: Blob;
+    canShare: boolean;
+  } | null>(null);
+  const [finishBusy, setFinishBusy] = useState(false);
+  const openExport = (s: ProjectSummary) => {
+    player.stop();
+    setExportProject(s.project);
+    setExportOpen(true);
+  };
+  const onExported = async (blob: Blob, fileName: string) => {
+    const project = exportProject;
+    setExportOpen(false);
+    if (!project) return;
+    await saveProject({
+      ...project,
+      pendingFinish: markExported(fileName),
+    }).catch(() => false);
+    setFinish({
+      project,
+      fileName,
+      blob,
+      canShare: canShareFile(blob, fileName),
+    });
+    downloadBlob(blob, fileName);
+    setVersion((v) => v + 1);
+  };
+  const keepExported = async () => {
+    const f = finish;
+    setFinish(null);
+    if (f) {
+      await saveProject({ ...f.project, pendingFinish: null }).catch(
+        () => false,
+      );
+      setVersion((v) => v + 1);
+    }
+  };
+  const removeExported = async () => {
+    if (!finish) return;
+    setFinishBusy(true);
+    try {
+      await deleteProject(finish.project.id);
+      setFinish(null);
+      message.success("Project removed. Space freed.");
+      setVersion((v) => v + 1);
+    } catch {
+      message.error("Couldn't remove the project. Please try again.");
+    } finally {
+      setFinishBusy(false);
+    }
+  };
+  const closePlayer = () => {
+    player.stop();
+    setPlayerFor(null);
+  };
+
+  const [moving, setMoving] = useState<ProjectSummary | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+
+  useEffect(() => {
+    if (items) onCount?.(items.length);
+  }, [items, onCount]);
 
   const [version, setVersion] = useState(0);
 
@@ -35,23 +243,64 @@ export default function ProjectList({ refreshKey, onError }: { refreshKey: numbe
     };
   }, [version, refreshKey, onError]);
 
-  const confirmDelete = (s: ProjectSummary) => {
-    modal.confirm({
-      title: `Delete "${s.project.name}"?`,
-      content: `This removes its audio (${formatBytes(s.sizeBytes)}) from this phone for good.`,
-      okText: "Delete",
-      okButtonProps: { danger: true },
-      centered: true,
-      onOk: async () => {
-        try {
-          await deleteProject(s.project.id);
-          message.success("Project deleted.");
-          setVersion((v) => v + 1);
-        } catch {
-          message.error("Couldn't delete the project. Please try again.");
-        }
-      },
-    });
+  const saveName = async (name: string) => {
+    if (!renaming) return;
+    setRenameBusy(true);
+    try {
+      const done = await renameProject(renaming.project.id, name);
+      if (done) message.success("Project renamed.");
+      else message.error("That project no longer exists.");
+      setRenaming(null);
+      setVersion((v) => v + 1);
+    } catch {
+      message.error("Couldn't rename the project. Please try again.");
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const moveTo = async (categoryId: string | null) => {
+    if (!moving) return;
+    setMoveBusy(true);
+    try {
+      const done = await setProjectCategory(moving.project.id, categoryId);
+      if (done)
+        message.success(
+          categoryId ? "Moved to category." : "Removed from its category.",
+        );
+      else message.error("Couldn't move the project.");
+      setMoving(null);
+      setVersion((v) => v + 1);
+    } catch {
+      message.error("Couldn't move the project. Please try again.");
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+
+  // Makes the category only; the project moves when the user presses Save in the picker.
+  const createOnly = async (name: string) => {
+    const c = await createCategory(name);
+    onCategoriesChange?.();
+    return c;
+  };
+
+  const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const confirmDelete = (s: ProjectSummary) => setDeleting(s);
+  const doDelete = async () => {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await deleteProject(deleting.project.id);
+      message.success("Project deleted.");
+      setDeleting(null);
+      setVersion((v) => v + 1);
+    } catch {
+      message.error("Couldn't delete the project. Please try again.");
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   if (items === null) {
@@ -64,53 +313,276 @@ export default function ProjectList({ refreshKey, onError }: { refreshKey: numbe
   }
 
   if (items.length === 0) {
+    const steps = [
+      ["Add audio", "Songs or recordings from your phone"],
+      ["Trim and arrange", "Cut each clip and drag it into order"],
+      ["Save", "Get one MP3 or WAV file"],
+    ];
     return (
-      <div className="rounded-2xl border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
-        No projects yet. Tap <b className="text-fg">New project</b> to start.
+      <div
+        className="rounded-3xl border border-line bg-surface px-5 py-4"
+        style={{ boxShadow: "var(--shadow-card)" }}
+      >
+        <div className="mb-3 text-[14px] font-semibold uppercase tracking-wider text-muted">
+          How it works
+        </div>
+        <ol className="m-0 flex list-none flex-col p-0">
+          {steps.map(([title, text], i) => (
+            <li key={title} className="flex gap-3.5">
+              <div className="flex flex-col items-center">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-brand-contrast">
+                  {i + 1}
+                </span>
+                {i < steps.length - 1 && (
+                  <span className="my-1 w-0.5 flex-1 rounded bg-brand/25" />
+                )}
+              </div>
+              <div
+                className={`min-w-0 pt-0.5 ${i < steps.length - 1 ? "pb-4" : ""}`}
+              >
+                <div className="text-[16px] font-semibold leading-tight">
+                  {title}
+                </div>
+                <div className="mt-0.5 text-[14px] leading-snug text-muted">
+                  {text}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
       </div>
     );
   }
 
+  const needle = query.trim().toLowerCase();
+  const shown = items.filter(
+    (s) =>
+      (!needle || s.project.name.toLowerCase().includes(needle)) &&
+      (!filters || matchesFilters(s.project, filters)),
+  );
+  const categoryName = (id?: string | null) =>
+    categories.find((c) => c.id === id)?.name;
+
   return (
     <div className="flex flex-col gap-2.5">
-      {items.map((s) => {
+      {shown.length === 0 && (
+        <div className="rounded-2xl border border-line bg-surface px-4 py-8 text-center text-sm text-muted">
+          <div>
+            No project matches
+            {needle ? (
+              <>
+                {" "}
+                <b className="text-fg">&ldquo;{query.trim()}&rdquo;</b>
+              </>
+            ) : (
+              " these filters"
+            )}
+            .
+          </div>
+          {onReset && (
+            <Button type="link" onClick={onReset} className="!mt-1">
+              Clear search and filters
+            </Button>
+          )}
+        </div>
+      )}
+      {shown.map((s) => {
         const { project } = s;
-        const length = project.clips.reduce((sum, c) => sum + (c.end - c.start), 0);
+        const length = project.clips.reduce(
+          (sum, c) => sum + (c.end - c.start),
+          0,
+        );
         return (
-          <div key={project.id} className="flex items-center gap-1 rounded-2xl border border-line bg-soft pr-1">
-            <button
-              type="button"
-              onClick={() => router.push(`/editor?id=${project.id}`)}
-              className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 border-0 bg-transparent p-4 text-left text-fg"
-              aria-label={`Open ${project.name}`}
+          <div
+            key={project.id}
+            className="relative rounded-2xl border border-line bg-surface"
+            style={{ boxShadow: "var(--shadow-card)" }}
+          >
+            {/* Not clickable: the ⋮ menu (Edit, Play, ...) is the way in. */}
+            <div
+              role="group"
+              aria-label={project.name}
+              className="flex w-full flex-col gap-1.5 p-2.5 text-left text-fg"
             >
-              <div className="flex items-center gap-2">
-                <span className="truncate text-base font-semibold">{project.name}</span>
-                {project.pendingFinish && <Tag color="gold">Exported?</Tag>}
-                {project.damaged && (
-                  <Tag color="error" icon={<WarningFilled />}>
-                    Damaged
-                  </Tag>
+              <span
+                className={`flex min-w-0 items-center gap-2.5 ${categoryName(project.categoryId) ? "" : "pr-8"}`}
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-lg text-brand-text">
+                  <CustomerServiceFilled />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-base font-semibold">
+                      {project.name}
+                    </span>
+                    {project.pendingFinish && (
+                      <Tag color="gold">Downloaded?</Tag>
+                    )}
+                    {project.damaged && (
+                      <Tag color="error" icon={<WarningFilled />}>
+                        Damaged
+                      </Tag>
+                    )}
+                  </span>
+                  <span className="text-xs text-muted">
+                    {project.clips.length} clip
+                    {project.clips.length === 1 ? "" : "s"} ·{" "}
+                    {formatTime(length)} · {formatBytes(s.sizeBytes)}
+                  </span>
+                </span>
+                {/* Category badge: right side, under the ⋮ button. */}
+                {categoryName(project.categoryId) && (
+                  <span className="flex max-w-[40%] shrink-0 self-stretch items-end pl-1 pt-[34px]">
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-[12px] font-semibold text-brand-text">
+                      <FolderOpenOutlined className="shrink-0" />
+                      <span className="truncate">
+                        {categoryName(project.categoryId)}
+                      </span>
+                    </span>
+                  </span>
                 )}
-              </div>
-              <div className="text-xs text-muted">
-                {project.clips.length} clip{project.clips.length === 1 ? "" : "s"} · {formatTime(length)} ·{" "}
-                {formatBytes(s.sizeBytes)} · edited {timeAgo(project.updatedAt)}
-              </div>
-            </button>
-            <Dropdown
-              trigger={["click"]}
-              placement="bottomRight"
-              menu={{
-                items: [{ key: "del", icon: <DeleteOutlined />, label: "Delete", danger: true }],
-                onClick: () => confirmDelete(s),
-              }}
-            >
-              <Button type="text" shape="circle" icon={<MoreOutlined />} aria-label={`More options for ${project.name}`} />
-            </Dropdown>
+              </span>
+              <span
+                className="flex items-center justify-between gap-3 pt-1.5 text-xs text-muted"
+                style={{ borderTop: "1px solid var(--line)" }}
+              >
+                <span>Created {formatDate(project.createdAt)}</span>
+                <span>Edited {timeAgo(project.updatedAt)}</span>
+              </span>
+            </div>
+            <div className="absolute right-1 top-1">
+              <Dropdown
+                trigger={["click"]}
+                placement="bottomRight"
+                menu={{
+                  items: [
+                    {
+                      key: "play",
+                      icon: <PlayCircleOutlined />,
+                      label: "Play",
+                      disabled: project.clips.length === 0 || !!project.damaged,
+                    },
+                    { key: "edit", icon: <ScissorOutlined />, label: "Edit" },
+                    {
+                      key: "export",
+                      icon: <DownloadOutlined />,
+                      label: "Download",
+                      disabled: project.clips.length === 0 || !!project.damaged,
+                    },
+                    {
+                      key: "share",
+                      icon: <ShareAltOutlined />,
+                      label: "Share",
+                      disabled:
+                        project.clips.length === 0 ||
+                        !!project.damaged ||
+                        sharing !== null,
+                    },
+                    { key: "rename", icon: <EditOutlined />, label: "Rename" },
+                    {
+                      key: "move",
+                      icon: <FolderOpenOutlined />,
+                      label: "Move to category",
+                    },
+                    {
+                      key: "del",
+                      icon: <DeleteOutlined />,
+                      label: "Delete",
+                      danger: true,
+                    },
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === "play") openPlayer(s);
+                    else if (key === "edit") {
+                      player.stop();
+                      router.push(`/editor?id=${project.id}`);
+                    } else if (key === "export") openExport(s);
+                    else if (key === "share") void shareProject(s);
+                    else if (key === "rename") setRenaming(s);
+                    else if (key === "move") setMoving(s);
+                    else confirmDelete(s);
+                  },
+                }}
+              >
+                <Button
+                  type="text"
+                  shape="circle"
+                  icon={<MoreOutlined />}
+                  aria-label={`More options for ${project.name}`}
+                />
+              </Dropdown>
+            </div>
           </div>
         );
       })}
+      {exportProject && (
+        <ExportSheet
+          open={exportOpen}
+          project={exportProject}
+          onClose={() => setExportOpen(false)}
+          onExported={onExported}
+        />
+      )}
+      <FinishModal
+        open={!!finish}
+        fileName={finish?.fileName ?? ""}
+        blob={finish?.blob ?? null}
+        busy={finishBusy}
+        canShare={finish?.canShare ?? false}
+        onYes={() => void removeExported()}
+        onKeep={() => void keepExported()}
+        onDownloadAgain={() =>
+          finish && downloadBlob(finish.blob, finish.fileName)
+        }
+        onShare={() => {
+          if (finish)
+            void shareFile(finish.blob, finish.fileName).catch(() => {});
+        }}
+      />
+      <PlayerModal
+        project={playerFor ? playerFor.project : null}
+        player={player}
+        playing={isPlaying}
+        onPlay={(from) => playerFor && startPlayer(playerFor, from)}
+        onPause={() => player.stop()}
+        onExport={() => {
+          if (!playerFor) return;
+          const s = playerFor;
+          closePlayer();
+          openExport(s);
+        }}
+        onClose={closePlayer}
+      />
+      <ConfirmModal
+        open={!!deleting}
+        danger
+        icon={<DeleteOutlined />}
+        title="Delete project?"
+        subject={deleting ? `“${deleting.project.name}”` : undefined}
+        description={
+          deleting
+            ? `This removes its audio (${formatBytes(deleting.sizeBytes)}) from this phone for good. It can't be undone.`
+            : null
+        }
+        confirmLabel="Delete"
+        busy={deleteBusy}
+        onConfirm={() => void doDelete()}
+        onCancel={() => setDeleting(null)}
+      />
+      <CategoryPicker
+        project={moving ? moving.project : null}
+        categories={categories}
+        busy={moveBusy}
+        onPick={(id) => void moveTo(id)}
+        onCreate={createOnly}
+        onCancel={() => setMoving(null)}
+      />
+      <RenameModal
+        name={renaming ? renaming.project.name : null}
+        busy={renameBusy}
+        onSave={(n) => void saveName(n)}
+        onCancel={() => setRenaming(null)}
+      />
     </div>
   );
 }

@@ -14,9 +14,14 @@ export default function StorageNote({ refreshKey }: { refreshKey: number }) {
     let cancelled = false;
     (async () => {
       try {
-        const [used, est] = await Promise.all([totalUsedBytes(), storageEstimate()]);
+        const [used, est] = await Promise.all([
+          totalUsedBytes(),
+          storageEstimate(),
+        ]);
         if (cancelled) return;
-        setText(`Using ${formatBytes(used)} on this phone${est ? ` · about ${formatBytes(est.free)} free` : ""}`);
+        setText(
+          `Using ${formatBytes(used)} on this phone${est ? ` · about ${formatBytes(est.free)} free` : ""}`,
+        );
       } catch {
         if (!cancelled) setText(null);
       }
@@ -27,7 +32,7 @@ export default function StorageNote({ refreshKey }: { refreshKey: number }) {
   }, [refreshKey]);
 
   return (
-    <div className="flex flex-col items-center gap-1 text-center text-xs text-muted">
+    <div className="flex flex-col items-center gap-1 px-4 text-center text-xs text-muted">
       {text && <div>{text}</div>}
       <div>
         <LockOutlined /> Your audio never leaves this phone.

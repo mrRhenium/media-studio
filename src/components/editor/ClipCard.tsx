@@ -39,8 +39,27 @@ interface Props {
   onRemove: () => void;
 }
 
-export default function ClipCard({ clip, index, peaks, playing, live, getPosition, onPlay, onTrim, onSplit, onDuplicate, onRemove }: Props) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip.id });
+export default function ClipCard({
+  clip,
+  index,
+  peaks,
+  playing,
+  live,
+  getPosition,
+  onPlay,
+  onTrim,
+  onSplit,
+  onDuplicate,
+  onRemove,
+}: Props) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: clip.id });
   const getPlayhead = useCallback(() => {
     const pos = getPosition();
     return pos && pos.key === clip.id ? pos.sourceTime : null;
@@ -48,7 +67,9 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
   const length = clip.end - clip.start;
   const trimmed = clip.start > 0.05 || clip.end < clip.sourceDuration - 0.05;
   const effects = [
-    Math.abs(clip.volume - 1) > 0.01 ? `volume ${Math.round(clip.volume * 100)}%` : "",
+    Math.abs(clip.volume - 1) > 0.01
+      ? `volume ${Math.round(clip.volume * 100)}%`
+      : "",
     clip.fadeIn > 0 ? `fade in ${clip.fadeIn.toFixed(1)}s` : "",
     clip.fadeOut > 0 ? `fade out ${clip.fadeOut.toFixed(1)}s` : "",
   ].filter(Boolean);
@@ -86,9 +107,15 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
           <div className="truncate text-base font-semibold">{clip.name}</div>
           <div className="text-xs text-muted">
             {formatTime(length, true)}
-            {trimmed ? ` · cut from ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}` : " · full length"}
+            {trimmed
+              ? ` · cut from ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
+              : " · full length"}
           </div>
-          {effects.length > 0 && <div className="truncate text-xs text-brand-text">{effects.join(" · ")}</div>}
+          {effects.length > 0 && (
+            <div className="truncate text-xs text-brand-text">
+              {effects.join(" · ")}
+            </div>
+          )}
         </button>
         <Button
           type="text"
@@ -98,9 +125,13 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
           aria-label={playing ? `Stop ${clip.name}` : `Play ${clip.name}`}
           icon={
             playing ? (
-              <PauseCircleFilled style={{ fontSize: 30, color: "var(--brand)" }} />
+              <PauseCircleFilled
+                style={{ fontSize: 30, color: "var(--brand)" }}
+              />
             ) : (
-              <PlayCircleFilled style={{ fontSize: 30, color: "var(--brand)" }} />
+              <PlayCircleFilled
+                style={{ fontSize: 30, color: "var(--brand)" }}
+              />
             )
           }
         />
@@ -109,15 +140,41 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
           placement="bottomRight"
           menu={{
             items: [
-              { key: "trim", icon: <ScissorOutlined />, label: "Trim, volume & fades" },
-              { key: "split", icon: <SplitCellsOutlined />, label: "Split into two", disabled: length < MIN_SPLIT_LENGTH },
+              {
+                key: "trim",
+                icon: <ScissorOutlined />,
+                label: "Trim, volume & fades",
+              },
+              {
+                key: "split",
+                icon: <SplitCellsOutlined />,
+                label: "Split into two",
+                disabled: length < MIN_SPLIT_LENGTH,
+              },
               { key: "dup", icon: <CopyOutlined />, label: "Duplicate" },
-              { key: "rm", icon: <DeleteOutlined />, label: "Remove", danger: true },
+              {
+                key: "rm",
+                icon: <DeleteOutlined />,
+                label: "Remove",
+                danger: true,
+              },
             ],
-            onClick: ({ key }) => (key === "trim" ? onTrim() : key === "split" ? onSplit() : key === "dup" ? onDuplicate() : onRemove()),
+            onClick: ({ key }) =>
+              key === "trim"
+                ? onTrim()
+                : key === "split"
+                  ? onSplit()
+                  : key === "dup"
+                    ? onDuplicate()
+                    : onRemove(),
           }}
         >
-          <Button type="text" shape="circle" icon={<MoreOutlined />} aria-label={`More options for ${clip.name}`} />
+          <Button
+            type="text"
+            shape="circle"
+            icon={<MoreOutlined />}
+            aria-label={`More options for ${clip.name}`}
+          />
         </Dropdown>
       </div>
       <div className="mt-2.5 cursor-pointer" onClick={onTrim}>

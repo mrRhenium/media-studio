@@ -1,10 +1,19 @@
 "use client";
 
-import { PauseCircleFilled, PlayCircleFilled, UndoOutlined } from "@ant-design/icons";
+import {
+  PauseCircleFilled,
+  PlayCircleFilled,
+  UndoOutlined,
+} from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useState } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
 import Waveform from "@/components/editor/Waveform";
+import {
+  SheetFooter,
+  sheetProps,
+  useSheetFooterSlot,
+} from "@/components/ui/sheet";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
 import { formatTime } from "@/lib/utils/format";
 import type { Clip } from "@/types";
@@ -36,27 +45,37 @@ const MIN_SPAN = 4; // closest zoom: 4 seconds across the screen
 
 export default function TrimSheet(props: Props) {
   const { clip, onCancel } = props;
+  const { slot, mount } = useSheetFooterSlot();
   return (
     <Drawer
+      {...sheetProps}
       open={!!clip}
-      placement="bottom"
-      size="auto"
       onClose={onCancel}
       title={
-        <div className="truncate" style={{ maxWidth: "calc(100vw - 112px)" }}>
+        <div
+          className="truncate text-[16px]"
+          style={{ maxWidth: "calc(100vw - 80px)" }}
+        >
           {clip ? `Edit · ${clip.name}` : "Edit clip"}
         </div>
       }
-      destroyOnHidden
-      styles={{ body: { paddingBottom: "calc(16px + env(safe-area-inset-bottom))" } }}
-      style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
+      footer={slot}
     >
-      {clip && <TrimBody key={clip.id} {...props} clip={clip} />}
+      {clip && <TrimBody key={clip.id} {...props} clip={clip} mount={mount} />}
     </Drawer>
   );
 }
 
-function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, onCancel, onApply }: Props & { clip: Clip }) {
+function TrimBody({
+  clip,
+  peaks,
+  playing,
+  getPosition,
+  onPlaySelection,
+  onStop,
+  onApply,
+  mount,
+}: Props & { clip: Clip; mount: (node: React.ReactNode) => React.ReactNode }) {
   const duration = clip.sourceDuration;
   const getPlayhead = useCallback(() => {
     const pos = getPosition();
@@ -72,7 +91,8 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
 
   const maxZoom = Math.max(1, duration / Math.min(duration, MIN_SPAN));
   const span = duration / zoom;
-  const clampView = (v: number, s = span) => Math.min(Math.max(0, v), Math.max(0, duration - s));
+  const clampView = (v: number, s = span) =>
+    Math.min(Math.max(0, v), Math.max(0, duration - s));
   const viewFrom = clampView(viewStart);
   const length = end - start;
   // A fade can take at most half of the kept part, so both fades always fit.
@@ -81,14 +101,31 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
   const fadeOutShown = Math.min(fadeOut, fadeMax);
   const cutChanged = !near(start, clip.start) || !near(end, clip.end);
   const soundChanged =
-    !near(volume, clip.volume) || !near(fadeInShown, Math.min(clip.fadeIn, fadeMax)) || !near(fadeOutShown, Math.min(clip.fadeOut, fadeMax));
+    !near(volume, clip.volume) ||
+    !near(fadeInShown, Math.min(clip.fadeIn, fadeMax)) ||
+    !near(fadeOutShown, Math.min(clip.fadeOut, fadeMax));
   const changed = cutChanged || soundChanged;
-  const edit: ClipEdit = { start, end, volume, fadeIn: fadeInShown, fadeOut: fadeOutShown };
+  const edit: ClipEdit = {
+    start,
+    end,
+    volume,
+    fadeIn: fadeInShown,
+    fadeOut: fadeOutShown,
+  };
 
   const nudge = (which: "start" | "end", delta: number) => {
     onStop();
-    if (which === "start") setStart((s) => Math.min(Math.max(0, +(s + delta).toFixed(3)), end - MIN_CLIP_SECONDS));
-    else setEnd((e) => Math.max(Math.min(duration, +(e + delta).toFixed(3)), start + MIN_CLIP_SECONDS));
+    if (which === "start")
+      setStart((s) =>
+        Math.min(Math.max(0, +(s + delta).toFixed(3)), end - MIN_CLIP_SECONDS),
+      );
+    else
+      setEnd((e) =>
+        Math.max(
+          Math.min(duration, +(e + delta).toFixed(3)),
+          start + MIN_CLIP_SECONDS,
+        ),
+      );
   };
 
   const changeZoom = (z: number) => {
@@ -127,21 +164,36 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
         {(["start", "end"] as const).map((which) => {
           const value = which === "start" ? start : end;
           return (
-            <div key={which} className="min-w-0 rounded-2xl border border-line bg-soft p-2.5 text-center">
+            <div
+              key={which}
+              className="min-w-0 rounded-2xl border border-line bg-soft p-2.5 text-center"
+            >
               <button
                 type="button"
                 onClick={() => focus(value)}
                 className="mb-1.5 w-full cursor-pointer border-0 bg-transparent p-0 text-fg"
                 aria-label={`Show the ${which} handle`}
               >
-                <div className="text-xs uppercase tracking-wider text-muted">{which === "start" ? "Start" : "End"}</div>
-                <div className="text-xl font-bold tabular-nums">{formatTime(value, true)}</div>
+                <div className="text-xs uppercase tracking-wider text-muted">
+                  {which === "start" ? "Start" : "End"}
+                </div>
+                <div className="text-xl font-bold tabular-nums">
+                  {formatTime(value, true)}
+                </div>
               </button>
               <div className="grid grid-cols-2 gap-1.5">
-                <Button className="!min-w-0 !px-0" onClick={() => nudge(which, -0.1)} aria-label={`${which} 0.1 seconds earlier`}>
+                <Button
+                  className="!min-w-0 !px-0"
+                  onClick={() => nudge(which, -0.1)}
+                  aria-label={`${which} 0.1 seconds earlier`}
+                >
                   −0.1s
                 </Button>
-                <Button className="!min-w-0 !px-0" onClick={() => nudge(which, 0.1)} aria-label={`${which} 0.1 seconds later`}>
+                <Button
+                  className="!min-w-0 !px-0"
+                  onClick={() => nudge(which, 0.1)}
+                  aria-label={`${which} 0.1 seconds later`}
+                >
                   +0.1s
                 </Button>
               </div>
@@ -218,12 +270,17 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
             setFadeOut(v);
           }}
         />
-        {volume > 1 && <div className="pb-1 text-xs text-muted">Above 100% can sound distorted on loud audio.</div>}
+        {volume > 1 && (
+          <div className="pb-1 text-xs text-muted">
+            Above 100% can sound distorted on loud audio.
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm text-muted">
-          Keeping <b className="text-fg">{formatTime(length, true)}</b> of {formatTime(duration, true)}
+          Keeping <b className="text-fg">{formatTime(length, true)}</b> of{" "}
+          {formatTime(duration, true)}
         </div>
         <Button
           icon={<UndoOutlined />}
@@ -235,35 +292,35 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
             setFadeIn(0);
             setFadeOut(0);
           }}
-          disabled={start === 0 && end === duration && volume === 1 && fadeIn === 0 && fadeOut === 0}
+          disabled={
+            start === 0 &&
+            end === duration &&
+            volume === 1 &&
+            fadeIn === 0 &&
+            fadeOut === 0
+          }
         >
           Reset
         </Button>
       </div>
 
-      <div className="grid grid-cols-[auto_1fr] gap-3">
-        <Button
-          size="large"
-          onClick={() => (playing ? onStop() : onPlaySelection(edit))}
-          icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
-        >
-          {playing ? "Stop" : "Play"}
-        </Button>
-        <Button
-          size="large"
-          type="primary"
-          onClick={() => {
-            onStop();
-            onApply(edit);
+      {mount(
+        <SheetFooter
+          left={{
+            label: playing ? "Stop" : "Play",
+            icon: playing ? <PauseCircleFilled /> : <PlayCircleFilled />,
+            onClick: () => (playing ? onStop() : onPlaySelection(edit)),
           }}
-          disabled={!changed}
-        >
-          Apply
-        </Button>
-      </div>
-      <Button type="text" onClick={onCancel} className="!text-muted">
-        Cancel
-      </Button>
+          right={{
+            label: "Apply",
+            disabled: !changed,
+            onClick: () => {
+              onStop();
+              onApply(edit);
+            },
+          }}
+        />,
+      )}
     </div>
   );
 }
@@ -298,7 +355,9 @@ function SoundSlider({
         tooltip={{ formatter: (v) => format(v ?? 0) }}
         aria-label={label}
       />
-      <span className="w-12 shrink-0 text-right text-xs font-semibold tabular-nums">{format(value)}</span>
+      <span className="w-12 shrink-0 text-right text-xs font-semibold tabular-nums">
+        {format(value)}
+      </span>
     </div>
   );
 }

@@ -14,14 +14,43 @@ export function getBrandColor(): string {
   if (cached) return cached;
   let color = FALLBACK;
   try {
-    const css = readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
+    const css = readFileSync(
+      path.join(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
     const found = css.match(/--brand:\s*(#[0-9a-fA-F]{3,8})\s*;/);
     if (found) color = found[1];
-    else console.warn("[media-studio] no `--brand: #rrggbb;` line in globals.css, using the fallback color");
+    else
+      console.warn(
+        "[media-studio] no `--brand: #rrggbb;` line in globals.css, using the fallback color",
+      );
   } catch {
-    console.warn("[media-studio] couldn't read globals.css, using the fallback brand color");
+    console.warn(
+      "[media-studio] couldn't read globals.css, using the fallback brand color",
+    );
   }
   // Re-read on every request while developing so a change shows up without a restart.
   if (process.env.NODE_ENV === "production") cached = color;
   return color;
+}
+
+/** The corner size (`--radius: Npx;` in globals.css), as a number for Ant Design. Server code only. */
+const RADIUS_FALLBACK = 8;
+let cachedRadius: number | null = null;
+
+export function getRadius(): number {
+  if (cachedRadius !== null) return cachedRadius;
+  let radius = RADIUS_FALLBACK;
+  try {
+    const css = readFileSync(
+      path.join(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
+    const found = css.match(/--radius:\s*(\d+(?:\.\d+)?)px\s*;/);
+    if (found) radius = Number(found[1]);
+  } catch {
+    /* use the fallback */
+  }
+  if (process.env.NODE_ENV === "production") cachedRadius = radius;
+  return radius;
 }

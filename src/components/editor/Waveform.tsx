@@ -55,12 +55,21 @@ export default function Waveform({
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const head = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ which: "start" | "end" | "marker"; delta: number } | null>(null);
+  const drag = useRef<{
+    which: "start" | "end" | "marker";
+    delta: number;
+  } | null>(null);
   const [width, setWidth] = useState(0);
 
   const span = Math.max(0.001, viewEnd - viewStart);
-  const markerMode = marker !== undefined && !!onMarker && selStart !== undefined && selEnd !== undefined;
-  const interactive = markerMode || (!!onChange && selStart !== undefined && selEnd !== undefined);
+  const markerMode =
+    marker !== undefined &&
+    !!onMarker &&
+    selStart !== undefined &&
+    selEnd !== undefined;
+  const interactive =
+    markerMode ||
+    (!!onChange && selStart !== undefined && selEnd !== undefined);
 
   useEffect(() => {
     const el = wrap.current;
@@ -83,7 +92,8 @@ export default function Waveform({
 
     const css = getComputedStyle(document.documentElement);
     // Colors come from the CSS variables in globals.css (the canvas can't use classes).
-    const read = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    const read = (name: string, fallback: string) =>
+      css.getPropertyValue(name).trim() || fallback;
     const wave = read("--wave", "currentColor");
     const dim = read("--wave-dim", "currentColor");
     const second = read("--brand-alt", "currentColor");
@@ -98,12 +108,25 @@ export default function Waveform({
         const t0 = viewStart + (x / width) * span;
         const t1 = viewStart + ((x + step) / width) * span;
         const i0 = Math.max(0, Math.floor(t0 * PEAKS_PER_SECOND));
-        const i1 = Math.min(peaks.length, Math.max(i0 + 1, Math.ceil(t1 * PEAKS_PER_SECOND)));
+        const i1 = Math.min(
+          peaks.length,
+          Math.max(i0 + 1, Math.ceil(t1 * PEAKS_PER_SECOND)),
+        );
         let p = 0;
         for (let i = i0; i < i1; i++) if (peaks[i] > p) p = peaks[i];
         const bh = Math.max(2, (p / max) * (height - 8));
-        const inside = selStart === undefined || selEnd === undefined || (t0 >= selStart && t0 < selEnd);
-        g.fillStyle = markerMode && inside ? (t0 < marker! ? wave : second) : inside ? wave : dim;
+        const inside =
+          selStart === undefined ||
+          selEnd === undefined ||
+          (t0 >= selStart && t0 < selEnd);
+        g.fillStyle =
+          markerMode && inside
+            ? t0 < marker!
+              ? wave
+              : second
+            : inside
+              ? wave
+              : dim;
         g.beginPath();
         g.roundRect(x, mid - bh / 2, 2, bh, 1);
         g.fill();
@@ -136,14 +159,27 @@ export default function Waveform({
         g.strokeStyle = onBrand;
         g.lineWidth = 2;
         g.beginPath();
-        g.roundRect(x - 8, mid - 16, 16, 32, 7);
+        g.roundRect(x - 8, mid - 16, 16, 32, 4);
         g.fill();
         g.stroke();
         g.fillStyle = onBrand;
         g.fillRect(x - 1, mid - 7, 2, 14);
       }
     }
-  }, [peaks, width, height, viewStart, viewEnd, span, selStart, selEnd, interactive, markerMode, marker, theme]);
+  }, [
+    peaks,
+    width,
+    height,
+    viewStart,
+    viewEnd,
+    span,
+    selStart,
+    selEnd,
+    interactive,
+    markerMode,
+    marker,
+    theme,
+  ]);
 
   // Moving playhead: updated directly on the element so the waveform isn't redrawn every frame.
   useEffect(() => {
@@ -169,7 +205,10 @@ export default function Waveform({
 
   const timeAt = (clientX: number) => {
     const rect = wrap.current!.getBoundingClientRect();
-    return viewStart + Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * span;
+    return (
+      viewStart +
+      Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * span
+    );
   };
 
   const apply = (which: "start" | "end" | "marker", t: number) => {
@@ -178,7 +217,8 @@ export default function Waveform({
       return;
     }
     const max = duration ?? viewEnd;
-    if (which === "start") onChange!(Math.min(Math.max(0, t), selEnd! - minGap), selEnd!);
+    if (which === "start")
+      onChange!(Math.min(Math.max(0, t), selEnd! - minGap), selEnd!);
     else onChange!(selStart!, Math.max(Math.min(max, t), selStart! + minGap));
   };
 
@@ -198,7 +238,10 @@ export default function Waveform({
     const dEnd = Math.abs(e.clientX - rect.left - px(selEnd!));
     const which: "start" | "end" = dStart <= dEnd ? "start" : "end";
     const near = Math.min(dStart, dEnd) <= GRAB_PX;
-    drag.current = { which, delta: near ? (which === "start" ? selStart! : selEnd!) - t : 0 };
+    drag.current = {
+      which,
+      delta: near ? (which === "start" ? selStart! : selEnd!) - t : 0,
+    };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     onDragStart?.();
     apply(which, t + drag.current.delta);
@@ -217,7 +260,11 @@ export default function Waveform({
     <div
       ref={wrap}
       className="relative w-full select-none overflow-hidden rounded-xl bg-soft"
-      style={{ height, touchAction: interactive ? "none" : "auto", cursor: interactive ? "ew-resize" : undefined }}
+      style={{
+        height,
+        touchAction: interactive ? "none" : "auto",
+        cursor: interactive ? "ew-resize" : undefined,
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}
@@ -225,7 +272,11 @@ export default function Waveform({
       role={interactive ? "group" : "img"}
       aria-label={label ?? "Audio waveform"}
     >
-      <canvas ref={canvas} style={{ width: "100%", height }} className="block" />
+      <canvas
+        ref={canvas}
+        style={{ width: "100%", height }}
+        className="block"
+      />
       <div
         ref={head}
         className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-white"

@@ -1,0 +1,295 @@
+"use client";
+
+import {
+  CheckOutlined,
+  FolderAddOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  MinusCircleOutlined,
+  PlusOutlined,
+} from "@ant-design/icons";
+import { Button, Input, Modal } from "antd";
+import { useState } from "react";
+import {
+  DuplicateCategoryError,
+  MAX_CATEGORY_NAME,
+} from "@/lib/storage/categories";
+import type { Category, Project } from "@/types";
+
+interface Props {
+  /** The project being moved. The popup is open while this is set. */
+  project: Project | null;
+  categories: Category[];
+  busy: boolean;
+  /** Called by Save. null = take the project out of its category. */
+  onPick: (categoryId: string | null) => void;
+  /** Makes a new category (does not move the project). Throws if the name can't be used. */
+  onCreate: (name: string) => Promise<Category>;
+  onCancel: () => void;
+}
+
+export default function CategoryPicker({
+  project,
+  categories,
+  busy,
+  onPick,
+  onCreate,
+  onCancel,
+}: Props) {
+  return (
+    <Modal
+      rootClassName="dialog-modal dialog-flush"
+      open={!!project}
+      onCancel={onCancel}
+      footer={null}
+      centered
+      destroyOnHidden
+      width={400}
+      mask={{ closable: !busy }}
+      closable={false}
+      title={null}
+    >
+      {project && (
+        <PickerBody
+          project={project}
+          categories={categories}
+          busy={busy}
+          onPick={onPick}
+          onCreate={onCreate}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function PickerBody({
+  project,
+  categories,
+  busy,
+  onPick,
+  onCreate,
+}: Omit<Props, "onCancel" | "project"> & { project: Project }) {
+  const current = project.categoryId ?? null;
+  const [selected, setSelected] = useState<string | null>(current);
+  const [adding, setAdding] = useState(false);
+  // Categories made in this popup, in case the page's list hasn't refreshed yet.
+  const [made, setMade] = useState<Category[]>([]);
+
+  const all = [
+    ...categories,
+    ...made.filter((m) => !categories.some((c) => c.id === m.id)),
+  ];
+  const rows: { id: string | null; label: string }[] = [
+    { id: null, label: "No category" },
+    ...all.map((c) => ({ id: c.id, label: c.name })),
+  ];
+
+  return (
+    <div className="flex flex-col">
+      {/* Header: title on the left, "New" on the right */}
+      <div
+        className="flex items-center gap-2.5 px-3.5 py-2.5"
+        style={{ borderBottom: "1px solid var(--line)" }}
+      >
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+          <FolderOpenOutlined />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">
+          Move to category
+        </span>
+        <Button
+          size="small"
+          type="text"
+          icon={<PlusOutlined />}
+          onClick={() => setAdding(true)}
+          disabled={busy}
+          aria-label="New category"
+          className="!font-semibold !text-brand-text"
+        >
+          New
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-3 p-3.5">
+        <div className="truncate text-[14px] text-muted">
+          Move <b className="font-semibold text-fg">{project.name}</b> to:
+        </div>
+
+        <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-line">
+          {rows.map((row, i) => {
+            const isSelected = row.id === selected;
+            return (
+              <button
+                key={row.id ?? "none"}
+                type="button"
+                disabled={busy}
+                onClick={() => setSelected(row.id)}
+                aria-pressed={isSelected}
+                className="flex w-full cursor-pointer items-center gap-2.5 border-0 px-3 py-2.5 text-left text-[16px] text-fg"
+                style={{
+                  borderTop: i > 0 ? "1px solid var(--line)" : undefined,
+                  background: isSelected
+                    ? "color-mix(in srgb, var(--brand) 10%, transparent)"
+                    : "transparent",
+                }}
+              >
+                <span
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[14px] ${
+                    isSelected
+                      ? "bg-brand/20 text-brand-text"
+                      : "bg-soft text-muted"
+                  }`}
+                >
+                  {row.id === null ? (
+                    <MinusCircleOutlined />
+                  ) : (
+                    <FolderOutlined />
+                  )}
+                </span>
+                <span
+                  className={`min-w-0 flex-1 truncate ${isSelected ? "font-semibold" : ""} ${row.id === null && !isSelected ? "text-muted" : ""}`}
+                >
+                  {row.label}
+                </span>
+                <span
+                  className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-[10px]"
+                  style={
+                    isSelected
+                      ? {
+                          background: "var(--brand)",
+                          color: "var(--brand-contrast)",
+                        }
+                      : { border: "1.5px solid var(--line)" }
+                  }
+                  aria-hidden="true"
+                >
+                  {isSelected && <CheckOutlined />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* The only action: full width, with space around it. */}
+        <Button
+          block
+          size="large"
+          type="primary"
+          loading={busy}
+          disabled={selected === current}
+          onClick={() => onPick(selected)}
+        >
+          Save
+        </Button>
+      </div>
+
+      <NewCategoryModal
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreate={async (name) => {
+          const c = await onCreate(name);
+          setMade((m) => [...m, c]);
+          setSelected(c.id); // picked, but only moved when Save is pressed
+          setAdding(false);
+        }}
+      />
+    </div>
+  );
+}
+
+function NewCategoryModal({
+  open,
+  onClose,
+  onCreate,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => Promise<void>;
+}) {
+  return (
+    <Modal
+      rootClassName="dialog-modal"
+      open={open}
+      onCancel={onClose}
+      footer={null}
+      centered
+      destroyOnHidden
+      width={360}
+      closable={false}
+      title={
+        <span className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+            <FolderAddOutlined />
+          </span>
+          New category
+        </span>
+      }
+    >
+      <NewCategoryBody onCreate={onCreate} />
+    </Modal>
+  );
+}
+
+function NewCategoryBody({
+  onCreate,
+}: {
+  onCreate: (name: string) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      await onCreate(name);
+    } catch (err) {
+      setError(
+        err instanceof DuplicateCategoryError
+          ? "You already have a category with this name."
+          : "Couldn't make the category. Please try again.",
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <div className="mb-1.5 text-[14px] text-muted">Category name</div>
+        <Input
+          autoFocus
+          size="large"
+          value={name}
+          maxLength={MAX_CATEGORY_NAME}
+          placeholder="e.g. Ringtones"
+          aria-label="Category name"
+          status={error ? "error" : undefined}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError("");
+          }}
+          onPressEnter={() => void save()}
+          disabled={busy}
+        />
+        <div className="mt-1 flex justify-between gap-2 text-xs tabular-nums text-muted">
+          <span className="text-[#ff4d4f]">{error}</span>
+          <span>
+            {name.length} / {MAX_CATEGORY_NAME}
+          </span>
+        </div>
+      </div>
+      <Button
+        block
+        size="large"
+        type="primary"
+        loading={busy}
+        disabled={!name.trim()}
+        onClick={() => void save()}
+      >
+        Save
+      </Button>
+    </div>
+  );
+}

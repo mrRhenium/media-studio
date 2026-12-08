@@ -1,8 +1,15 @@
 "use client";
 
+import MenuOutsideClickGuard from "@/components/providers/MenuOutsideClickGuard";
 import { App, ConfigProvider, theme as antdTheme } from "antd";
 import type { MapToken, SeedToken } from "antd/es/theme/interface";
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 
 export type ThemeMode = "dark" | "light";
 
@@ -17,11 +24,14 @@ export default function Providers({
   children,
   initialTheme,
   brand,
+  radius,
 }: {
   children: React.ReactNode;
   initialTheme: ThemeMode;
   /** The brand color, read from globals.css on the server (Ant Design needs a real color value). */
   brand: string;
+  /** The corner size, read from globals.css on the server. */
+  radius: number;
 }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
 
@@ -47,22 +57,35 @@ export default function Providers({
           // The dark algorithm darkens the primary color on purpose. Pin it back to the exact brand color so
           // buttons and sliders match the rest of the app in both themes.
           algorithm: dark
-            ? [antdTheme.darkAlgorithm, (seed: SeedToken, map?: MapToken) => ({ ...(map as MapToken), colorPrimary: seed.colorPrimary })]
+            ? [
+                antdTheme.darkAlgorithm,
+                (seed: SeedToken, map?: MapToken) => ({
+                  ...(map as MapToken),
+                  colorPrimary: seed.colorPrimary,
+                }),
+              ]
             : antdTheme.defaultAlgorithm,
           token: {
             colorPrimary: brand,
             colorBgBase: dark ? "#0c0b16" : "#ffffff",
-            borderRadius: 14,
-            fontSize: 15,
+            borderRadius: radius,
+            fontSize: 16,
             fontFamily:
               "var(--font-geist-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           },
           components: {
-            Button: { controlHeight: 40, controlHeightLG: 48, fontWeight: 600 },
-            Input: { controlHeightLG: 48 },
+            Button: {
+              controlHeight: 38,
+              controlHeightLG: 44,
+              fontWeight: 600,
+              contentFontSize: 15,
+              contentFontSizeLG: 15,
+            },
+            Input: { controlHeightLG: 44 },
           },
         }}
       >
+        <MenuOutsideClickGuard />
         <App message={{ top: 12, maxCount: 3, duration: 4 }}>{children}</App>
       </ConfigProvider>
     </ThemeContext.Provider>

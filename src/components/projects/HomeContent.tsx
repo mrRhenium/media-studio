@@ -1,16 +1,26 @@
 "use client";
 
-import { PlusOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Tag, Typography } from "antd";
+import {
+  CheckCircleFilled,
+  FilterOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from "@ant-design/icons";
+import { Alert, App, Badge, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import FilterDrawer from "@/components/projects/FilterDrawer";
 import ProjectList from "@/components/projects/ProjectList";
+import { useCategories } from "@/components/projects/useCategories";
+import {
+  NO_FILTERS,
+  activeFilterCount,
+  type ProjectFilters,
+} from "@/lib/projects/filters";
 import StorageNote from "@/components/projects/StorageNote";
 import { APP_NAME } from "@/constants/app";
 import { createProject } from "@/lib/storage/projects";
 import { looksLikePrivateMode } from "@/lib/storage/space";
-
-const { Title, Paragraph } = Typography;
 
 export default function HomeContent() {
   const router = useRouter();
@@ -18,12 +28,23 @@ export default function HomeContent() {
   const [creating, setCreating] = useState(false);
   const [broken, setBroken] = useState(false);
   const [privateMode, setPrivateMode] = useState(false);
+  const [query, setQuery] = useState("");
+  const [count, setCount] = useState(0);
+  const [filters, setFilters] = useState<ProjectFilters>(NO_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const { categories, reload: reloadCategories } = useCategories();
+  const activeFilters = activeFilterCount(filters);
+  const resetAll = useCallback(() => {
+    setQuery("");
+    setFilters(NO_FILTERS);
+  }, []);
 
   const onError = useCallback(() => setBroken(true), []);
 
   useEffect(() => {
     void looksLikePrivateMode().then((limited) => {
-      if (limited && !sessionStorage.getItem("media-studio-private-dismissed")) setPrivateMode(true);
+      if (limited && !sessionStorage.getItem("media-studio-private-dismissed"))
+        setPrivateMode(true);
     });
   }, []);
 
@@ -35,29 +56,104 @@ export default function HomeContent() {
     } catch {
       setBroken(true);
       setCreating(false);
-      message.error("Couldn't create a project. Saving may not be available here.");
+      message.error(
+        "Couldn't create a project. Saving may not be available here.",
+      );
     }
   }
 
   return (
-    <div className="flex flex-col gap-6 pt-4 sm:pt-8">
-      <div className="text-center">
-        <Title level={1} className="!mb-2 !text-[1.7rem] !leading-tight sm:!text-4xl">
+    <div className="flex flex-col gap-3 pt-2">
+      <section
+        className="rounded-3xl border border-line bg-surface p-5 text-center"
+        style={{
+          boxShadow: "var(--shadow-card)",
+          backgroundImage:
+            "linear-gradient(180deg, color-mix(in srgb, var(--brand) 9%, transparent) 0%, transparent 60%)",
+        }}
+      >
+        <h1 className="m-0 text-[1.65rem] max-[381px]:text-[1.4rem] font-bold leading-tight tracking-tight text-fg sm:text-4xl">
           Cut &amp;{" "}
-          <span className="bg-clip-text text-transparent" style={{ backgroundImage: "var(--brand-grad-text)" }}>
+          <span
+            className="bg-clip-text text-transparent"
+            style={{ backgroundImage: "var(--brand-grad-text)" }}
+          >
             merge audio
           </span>
-        </Title>
-        <Paragraph type="secondary" className="!mb-3 text-base">
-          Add songs, voice notes or ringtones, trim them, put them in order and join them into one file.
-        </Paragraph>
-        <div className="flex flex-wrap justify-center gap-2">
-          {["Free", "No sign-up", "Works offline", "MP3 / WAV"].map((t) => (
-            <Tag key={t} variant="filled" className="!m-0">
+        </h1>
+        <p className="mx-auto mb-0 mt-2 max-w-sm text-[16px] max-[381px]:text-[13px] leading-snug text-muted">
+          Trim songs, voice notes and ringtones, put them in order and save them
+          as one file.
+        </p>
+
+        <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 text-left text-[14px] max-[381px]:gap-x-2 max-[381px]:text-[12px] max-[340px]:text-[11px] text-fg">
+          {[
+            "Free, no sign-up",
+            "Works offline",
+            "MP3 and WAV",
+            "Stays on your phone",
+          ].map((t) => (
+            <li key={t} className="flex items-center gap-2">
+              <CheckCircleFilled style={{ color: "var(--brand)" }} />
               {t}
-            </Tag>
+            </li>
           ))}
-        </div>
+        </ul>
+      </section>
+
+      {/* Stays at the top of the screen under the header while the page scrolls. */}
+      <div className="sticky top-14 z-10 -mx-4 -my-2 bg-header px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6">
+        <Button
+          type="primary"
+          size="large"
+          block
+          icon={<PlusOutlined />}
+          loading={creating}
+          disabled={broken}
+          onClick={newProject}
+          className="!h-11 !border-0 !text-sm !font-bold"
+          style={{
+            background:
+              "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+            color: "var(--brand-contrast)",
+            boxShadow:
+              "0 8px 20px color-mix(in srgb, var(--brand) 35%, transparent)",
+          }}
+        >
+          New project
+        </Button>
+        {count > 0 && (
+          <div className="mt-2 flex items-center gap-2">
+            <Input
+              allowClear
+              size="large"
+              prefix={<SearchOutlined className="text-muted" />}
+              placeholder="Search your projects"
+              aria-label="Search your projects"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="!h-11 !min-w-0 !flex-1 !rounded-xl !bg-surface !text-[16px]"
+              style={{ boxShadow: "var(--shadow-card)" }}
+            />
+            <Badge
+              count={activeFilters}
+              color="var(--brand)"
+              size="small"
+              offset={[-4, 4]}
+            >
+              <Button
+                size="large"
+                icon={<FilterOutlined />}
+                aria-label={
+                  activeFilters ? `Filters, ${activeFilters} active` : "Filters"
+                }
+                onClick={() => setFilterOpen(true)}
+                className="!h-11 !w-11 !rounded-xl !bg-surface"
+                style={{ boxShadow: "var(--shadow-card)" }}
+              />
+            </Badge>
+          </div>
+        )}
       </div>
 
       {broken && (
@@ -83,24 +179,26 @@ export default function HomeContent() {
         />
       )}
 
-      <Button
-        type="primary"
-        size="large"
-        block
-        icon={<PlusOutlined />}
-        loading={creating}
-        disabled={broken}
-        onClick={newProject}
-        className="!h-14 !border-0 !text-lg !font-bold !shadow-lg"
-        style={{ background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)", color: "var(--brand-contrast)" }}
-      >
-        New project
-      </Button>
-
       <section className="flex flex-col gap-3">
-        <h2 className="m-0 text-sm font-semibold uppercase tracking-wider text-muted">Your projects</h2>
-        <ProjectList refreshKey={0} onError={onError} />
+        <ProjectList
+          refreshKey={0}
+          onError={onError}
+          query={query}
+          filters={filters}
+          categories={categories}
+          onCategoriesChange={reloadCategories}
+          onReset={resetAll}
+          onCount={setCount}
+        />
       </section>
+
+      <FilterDrawer
+        open={filterOpen}
+        filters={filters}
+        categories={categories}
+        onApply={setFilters}
+        onClose={() => setFilterOpen(false)}
+      />
 
       <StorageNote refreshKey={0} />
     </div>

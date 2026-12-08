@@ -1,0 +1,264 @@
+"use client";
+
+import {
+  CheckOutlined,
+  CloseOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FolderOpenOutlined,
+} from "@ant-design/icons";
+import { App, Button, Input, Modal } from "antd";
+import { useCallback, useEffect, useState } from "react";
+import {
+  DuplicateCategoryError,
+  MAX_CATEGORY_NAME,
+  countByCategory,
+  createCategory,
+  deleteCategory,
+  listCategories,
+  renameCategory,
+} from "@/lib/storage/categories";
+import type { Category } from "@/types";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+}
+
+export default function CategoriesModal({ open, onClose }: Props) {
+  return (
+    <Modal
+      rootClassName="dialog-modal"
+      open={open}
+      onCancel={onClose}
+      footer={null}
+      centered
+      destroyOnHidden
+      width={420}
+      closable={false}
+      title={
+        <span className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+            <FolderOpenOutlined />
+          </span>
+          Categories
+        </span>
+      }
+    >
+      <Body onClose={onClose} />
+    </Modal>
+  );
+}
+
+function Body({ onClose }: { onClose: () => void }) {
+  const { message, modal } = App.useApp();
+  const [items, setItems] = useState<Category[] | null>(null);
+  const [counts, setCounts] = useState<Map<string, number>>(new Map());
+  const [version, setVersion] = useState(0);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([listCategories(), countByCategory()])
+      .then(([list, c]) => {
+        if (cancelled) return;
+        setItems(list);
+        setCounts(c);
+      })
+      .catch(() => !cancelled && setItems([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  const explain = (err: unknown) =>
+    err instanceof DuplicateCategoryError
+      ? "You already have a category with this name."
+      : "Something went wrong. Please try again.";
+
+  async function add() {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      await createCategory(name);
+      setName("");
+      setError("");
+      refresh();
+    } catch (err) {
+      setError(explain(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEdit(c: Category) {
+    if (!draft.trim() || busy) return;
+    setBusy(true);
+    try {
+      await renameCategory(c.id, draft);
+      setEditing(null);
+      setError("");
+      refresh();
+    } catch (err) {
+      setError(explain(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmDelete(c: Category) {
+    const n = counts.get(c.id) ?? 0;
+    modal.confirm({
+      title: `Delete “${c.name}”?`,
+      content:
+        n > 0
+          ? `Its ${n} project${n === 1 ? "" : "s"} will stay in your list, with no category.`
+          : "No projects are in this category.",
+      okText: "Delete",
+      okButtonProps: { danger: true },
+      centered: true,
+      onOk: async () => {
+        try {
+          await deleteCategory(c.id);
+          message.success("Category deleted.");
+          refresh();
+        } catch {
+          message.error("Couldn't delete the category. Please try again.");
+        }
+      },
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-3 pt-1">
+      <p className="m-0 text-[13px] text-muted">
+        Group your projects, then filter by category on the home page.
+      </p>
+
+      <div>
+        <div className="flex gap-2">
+          <Input
+            value={name}
+            maxLength={MAX_CATEGORY_NAME}
+            placeholder="New category name"
+            aria-label="New category name"
+            onChange={(e) => {
+              setName(e.target.value);
+              setError("");
+            }}
+            onPressEnter={() => void add()}
+            className="!text-[14px]"
+          />
+          <Button
+            type="primary"
+            disabled={!name.trim()}
+            loading={busy && editing === null}
+            onClick={() => void add()}
+          >
+            Add
+          </Button>
+        </div>
+        {error && editing === null && (
+          <div className="mt-1.5 text-[12px] text-[#ff4d4f]">{error}</div>
+        )}
+      </div>
+
+      {items === null ? null : items.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[13px] text-muted">
+          No categories yet. Add your first one above.
+        </div>
+      ) : (
+        <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-line">
+          {items.map((c, i) => (
+            <div
+              key={c.id}
+              className="flex items-center gap-2 px-3.5 py-2.5"
+              style={i > 0 ? { borderTop: "1px solid var(--line)" } : undefined}
+            >
+              {/* Sr. no. */}
+              <span
+                className="grid h-6 min-w-6 shrink-0 place-items-center rounded-md bg-soft px-1 text-[12px] font-semibold tabular-nums text-muted"
+                aria-label={`Number ${i + 1}`}
+              >
+                {i + 1}
+              </span>
+              {editing === c.id ? (
+                <>
+                  <Input
+                    autoFocus
+                    value={draft}
+                    maxLength={MAX_CATEGORY_NAME}
+                    aria-label="Category name"
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      setError("");
+                    }}
+                    onPressEnter={() => void saveEdit(c)}
+                    className="!min-w-0 !flex-1 !text-[14px]"
+                  />
+                  <Button
+                    type="text"
+                    shape="circle"
+                    aria-label="Save name"
+                    icon={<CheckOutlined />}
+                    disabled={!draft.trim()}
+                    onClick={() => void saveEdit(c)}
+                  />
+                  <Button
+                    type="text"
+                    shape="circle"
+                    aria-label="Cancel"
+                    icon={<CloseOutlined />}
+                    onClick={() => setEditing(null)}
+                  />
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate text-[15px] font-semibold">
+                      {c.name}
+                    </span>
+                    <span className="block text-[12px] text-muted">
+                      {counts.get(c.id) ?? 0} project
+                      {(counts.get(c.id) ?? 0) === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                  <Button
+                    type="text"
+                    shape="circle"
+                    aria-label={`Rename ${c.name}`}
+                    icon={<EditOutlined />}
+                    onClick={() => {
+                      setEditing(c.id);
+                      setDraft(c.name);
+                      setError("");
+                    }}
+                  />
+                  <Button
+                    type="text"
+                    shape="circle"
+                    danger
+                    aria-label={`Delete ${c.name}`}
+                    icon={<DeleteOutlined />}
+                    onClick={() => confirmDelete(c)}
+                  />
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {error && editing !== null && (
+        <div className="text-xs text-[#ff4d4f]">{error}</div>
+      )}
+
+      <Button onClick={onClose}>Done</Button>
+    </div>
+  );
+}

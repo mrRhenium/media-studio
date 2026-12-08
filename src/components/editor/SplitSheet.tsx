@@ -4,6 +4,11 @@ import { PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useState } from "react";
 import Waveform from "@/components/editor/Waveform";
+import {
+  SheetFooter,
+  sheetProps,
+  useSheetFooterSlot,
+} from "@/components/ui/sheet";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
 import type { PlayPosition } from "@/lib/audio/player";
 import { formatTime } from "@/lib/utils/format";
@@ -26,27 +31,38 @@ const HEAR_SECONDS = 2.5; // how much is played before / after the cut point
 
 export default function SplitSheet(props: Props) {
   const { clip, onCancel } = props;
+  const { slot, mount } = useSheetFooterSlot();
   return (
     <Drawer
+      {...sheetProps}
       open={!!clip}
-      placement="bottom"
-      size="auto"
       onClose={onCancel}
       title={
-        <div className="truncate" style={{ maxWidth: "calc(100vw - 112px)" }}>
+        <div
+          className="truncate text-[16px]"
+          style={{ maxWidth: "calc(100vw - 80px)" }}
+        >
           {clip ? `Split · ${clip.name}` : "Split clip"}
         </div>
       }
-      destroyOnHidden
-      styles={{ body: { paddingBottom: "calc(16px + env(safe-area-inset-bottom))" } }}
-      style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
+      footer={slot}
     >
-      {clip && <SplitBody key={clip.id} {...props} clip={clip} />}
+      {clip && <SplitBody key={clip.id} {...props} clip={clip} mount={mount} />}
     </Drawer>
   );
 }
 
-function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCancel, onApply }: Props & { clip: Clip }) {
+function SplitBody({
+  clip,
+  peaks,
+  playing,
+  getPosition,
+  onPreview,
+  onStop,
+  onCancel,
+  onApply,
+  mount,
+}: Props & { clip: Clip; mount: (node: React.ReactNode) => React.ReactNode }) {
   const { start, end } = clip;
   const length = end - start;
   const getPlayhead = useCallback(() => {
@@ -54,19 +70,29 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
     return pos && pos.key === "trim" ? pos.sourceTime : null;
   }, [getPosition]);
 
-  const [at, setAt] = useState(Math.min(Math.max(start + MIN_CLIP_SECONDS, Math.round((start + length / 2) * 10) / 10), end - MIN_CLIP_SECONDS));
+  const [at, setAt] = useState(
+    Math.min(
+      Math.max(
+        start + MIN_CLIP_SECONDS,
+        Math.round((start + length / 2) * 10) / 10,
+      ),
+      end - MIN_CLIP_SECONDS,
+    ),
+  );
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(start);
 
   const maxZoom = Math.max(1, length / Math.min(length, MIN_SPAN));
   const span = length / zoom;
-  const clampView = (v: number, s = span) => Math.min(Math.max(start, v), Math.max(start, end - s));
+  const clampView = (v: number, s = span) =>
+    Math.min(Math.max(start, v), Math.max(start, end - s));
   const viewFrom = clampView(viewStart);
 
   const lo = start + MIN_CLIP_SECONDS;
   const hi = end - MIN_CLIP_SECONDS;
   // The marker snaps to tenths of a second, the same steps as the nudge buttons and the time shown.
-  const place = (t: number) => setAt(Math.min(Math.max(lo, Math.round(t * 10) / 10), hi));
+  const place = (t: number) =>
+    setAt(Math.min(Math.max(lo, Math.round(t * 10) / 10), hi));
   const nudge = (delta: number) => {
     onStop();
     place(at + delta);
@@ -79,7 +105,8 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
     setViewStart(clampView(centre - nextSpan / 2, nextSpan));
   };
 
-  const hear = (from: number, to: number) => (playing ? onStop() : onPreview(from, to));
+  const hear = (from: number, to: number) =>
+    playing ? onStop() : onPreview(from, to);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -101,8 +128,12 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
       />
 
       <div className="rounded-2xl border border-line bg-soft p-2.5 text-center">
-        <div className="text-xs uppercase tracking-wider text-muted">Split at</div>
-        <div className="mb-1.5 text-xl font-bold tabular-nums">{formatTime(at, true)}</div>
+        <div className="text-xs uppercase tracking-wider text-muted">
+          Split at
+        </div>
+        <div className="mb-1.5 text-xl font-bold tabular-nums">
+          {formatTime(at, true)}
+        </div>
         <div className="grid grid-cols-4 gap-1.5">
           {(
             [
@@ -112,7 +143,12 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
               ["+1s", 1, "1 second later"],
             ] as const
           ).map(([label, delta, words]) => (
-            <Button key={label} className="!min-w-0 !px-0" onClick={() => nudge(delta)} aria-label={`Split point ${words}`}>
+            <Button
+              key={label}
+              className="!min-w-0 !px-0"
+              onClick={() => nudge(delta)}
+              aria-label={`Split point ${words}`}
+            >
               {label}
             </Button>
           ))}
@@ -156,7 +192,9 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
             <span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand" />
             Part 1
           </div>
-          <b className="text-base tabular-nums">{formatTime(at - start, true)}</b>
+          <b className="text-base tabular-nums">
+            {formatTime(at - start, true)}
+          </b>
         </div>
         <div className="rounded-2xl border border-line bg-soft p-2.5">
           <div className="text-xs text-muted">
@@ -184,19 +222,18 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
         </Button>
       </div>
 
-      <Button
-        size="large"
-        type="primary"
-        onClick={() => {
-          onStop();
-          onApply(at);
-        }}
-      >
-        Split into two clips
-      </Button>
-      <Button type="text" onClick={onCancel} className="!text-muted">
-        Cancel
-      </Button>
+      {mount(
+        <SheetFooter
+          left={{ label: "Cancel", onClick: onCancel }}
+          right={{
+            label: "Split into two clips",
+            onClick: () => {
+              onStop();
+              onApply(at);
+            },
+          }}
+        />,
+      )}
     </div>
   );
 }

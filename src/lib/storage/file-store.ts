@@ -44,18 +44,23 @@ const idbBlobStore: BlobStore = {
     // Only the small id/time fields are used, but IndexedDB hands back whole rows; blobs are
     // lazy handles, so this does not read the audio itself.
     const rows = await withTx([STORES.blobs], "readonly", (tx) =>
-      req<Array<{ id: string; at: number }>>(tx.objectStore(STORES.blobs).getAll()),
+      req<Array<{ id: string; at: number }>>(
+        tx.objectStore(STORES.blobs).getAll(),
+      ),
     );
     return rows.map((r) => ({ id: r.id, at: r.at ?? 0 }));
   },
 };
 
-export const blobStores: Partial<Record<StorageKind, BlobStore>> = { idb: idbBlobStore };
+export const blobStores: Partial<Record<StorageKind, BlobStore>> = {
+  idb: idbBlobStore,
+};
 export const DEFAULT_STORAGE: StorageKind = "idb";
 
 function storeFor(kind: StorageKind): BlobStore {
   const store = blobStores[kind];
-  if (!store) throw new Error(`Storage "${kind}" is not available in this version.`);
+  if (!store)
+    throw new Error(`Storage "${kind}" is not available in this version.`);
   return store;
 }
 
@@ -68,7 +73,11 @@ export async function saveAudioFile(
   blob: Blob,
   peaks: Uint8Array,
 ): Promise<FileMeta> {
-  const full: FileMeta = { ...meta, storage: DEFAULT_STORAGE, createdAt: Date.now() };
+  const full: FileMeta = {
+    ...meta,
+    storage: DEFAULT_STORAGE,
+    createdAt: Date.now(),
+  };
   const store = storeFor(full.storage);
   await store.put(full.id, blob);
   try {
@@ -83,12 +92,18 @@ export async function saveAudioFile(
   return full;
 }
 
-export async function getFileMeta(fileId: string): Promise<FileMeta | undefined> {
-  return withTx([STORES.files], "readonly", (tx) => req<FileMeta | undefined>(tx.objectStore(STORES.files).get(fileId)));
+export async function getFileMeta(
+  fileId: string,
+): Promise<FileMeta | undefined> {
+  return withTx([STORES.files], "readonly", (tx) =>
+    req<FileMeta | undefined>(tx.objectStore(STORES.files).get(fileId)),
+  );
 }
 
 export async function listFileMetas(): Promise<FileMeta[]> {
-  return withTx([STORES.files], "readonly", (tx) => req<FileMeta[]>(tx.objectStore(STORES.files).getAll()));
+  return withTx([STORES.files], "readonly", (tx) =>
+    req<FileMeta[]>(tx.objectStore(STORES.files).getAll()),
+  );
 }
 
 export async function getAudioBlob(fileId: string): Promise<Blob> {
@@ -99,9 +114,13 @@ export async function getAudioBlob(fileId: string): Promise<Blob> {
   return blob;
 }
 
-export async function getPeaks(fileId: string): Promise<Uint8Array | undefined> {
+export async function getPeaks(
+  fileId: string,
+): Promise<Uint8Array | undefined> {
   const row = await withTx([STORES.peaks], "readonly", (tx) =>
-    req<{ data: Uint8Array } | undefined>(tx.objectStore(STORES.peaks).get(fileId)),
+    req<{ data: Uint8Array } | undefined>(
+      tx.objectStore(STORES.peaks).get(fileId),
+    ),
   );
   return row?.data;
 }
@@ -109,9 +128,12 @@ export async function getPeaks(fileId: string): Promise<Uint8Array | undefined> 
 /** Removes files completely: bytes, record and waveform. */
 export async function removeFiles(fileIds: string[]): Promise<void> {
   if (fileIds.length === 0) return;
-  const metas = (await Promise.all(fileIds.map((id) => getFileMeta(id)))).filter((m): m is FileMeta => !!m);
+  const metas = (
+    await Promise.all(fileIds.map((id) => getFileMeta(id)))
+  ).filter((m): m is FileMeta => !!m);
   const byStorage = new Map<StorageKind, string[]>();
-  for (const m of metas) byStorage.set(m.storage, [...(byStorage.get(m.storage) ?? []), m.id]);
+  for (const m of metas)
+    byStorage.set(m.storage, [...(byStorage.get(m.storage) ?? []), m.id]);
   for (const [kind, ids] of byStorage) await storeFor(kind).delete(ids);
 
   await withTx([STORES.files, STORES.peaks], "readwrite", async (tx) => {
@@ -137,16 +159,24 @@ export async function removePeaksOnly(ids: string[]): Promise<void> {
 }
 
 /** Bytes written for files not (yet) described by a record. Used by the start-up check. */
-export async function listAllBlobEntries(): Promise<Array<BlobEntry & { storage: StorageKind }>> {
+export async function listAllBlobEntries(): Promise<
+  Array<BlobEntry & { storage: StorageKind }>
+> {
   const out: Array<BlobEntry & { storage: StorageKind }> = [];
-  for (const [kind, store] of Object.entries(blobStores) as Array<[StorageKind, BlobStore]>) {
-    for (const entry of await store.list()) out.push({ ...entry, storage: kind });
+  for (const [kind, store] of Object.entries(blobStores) as Array<
+    [StorageKind, BlobStore]
+  >) {
+    for (const entry of await store.list())
+      out.push({ ...entry, storage: kind });
   }
   return out;
 }
 
-export async function deleteBlobEntries(entries: Array<{ id: string; storage: StorageKind }>): Promise<void> {
+export async function deleteBlobEntries(
+  entries: Array<{ id: string; storage: StorageKind }>,
+): Promise<void> {
   const byStorage = new Map<StorageKind, string[]>();
-  for (const e of entries) byStorage.set(e.storage, [...(byStorage.get(e.storage) ?? []), e.id]);
+  for (const e of entries)
+    byStorage.set(e.storage, [...(byStorage.get(e.storage) ?? []), e.id]);
   for (const [kind, ids] of byStorage) await storeFor(kind).delete(ids);
 }

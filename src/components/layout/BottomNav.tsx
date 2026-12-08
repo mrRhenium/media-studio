@@ -1,13 +1,14 @@
 "use client";
 
-import { LoadingOutlined, PlusOutlined, SettingFilled, SettingOutlined } from "@ant-design/icons";
+import { LoadingOutlined, PlusOutlined } from "@ant-design/icons";
 import { App } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { MoreIcon } from "@/components/layout/icons";
 import { createProject } from "@/lib/storage/projects";
 
-/** Bottom navigation for the main pages (Projects, Settings). The raised middle button starts a new project. */
+/** Bottom navigation for the main pages (Projects, More). The raised middle button starts a new project. */
 export default function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
@@ -22,13 +23,25 @@ export default function BottomNav() {
       router.push(`/editor?id=${p.id}`);
     } catch {
       setCreating(false);
-      message.error("Couldn't create a project. Saving may not be available here.");
+      message.error(
+        "Couldn't create a project. Saving may not be available here.",
+      );
     }
   }
 
   const tabs = [
-    { href: "/", label: "Projects", icon: <DashboardIcon />, active: <DashboardIcon filled /> },
-    { href: "/settings", label: "Settings", icon: <SettingOutlined />, active: <SettingFilled /> },
+    {
+      href: "/",
+      label: "Projects",
+      icon: <DashboardIcon />,
+      active: <DashboardIcon filled />,
+    },
+    {
+      href: "/more",
+      label: "More",
+      icon: <MoreIcon />,
+      active: <MoreIcon filled />,
+    },
   ];
 
   return (
@@ -49,8 +62,10 @@ export default function BottomNav() {
             className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-2xl text-brand-contrast active:scale-95"
             style={{
               borderColor: "var(--nav-bg)",
-              background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
-              boxShadow: "0 8px 20px color-mix(in srgb, var(--brand) 45%, transparent)",
+              background:
+                "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+              boxShadow:
+                "0 8px 20px color-mix(in srgb, var(--brand) 45%, transparent)",
               transition: "transform .12s",
             }}
           >
@@ -64,7 +79,19 @@ export default function BottomNav() {
   );
 }
 
-function NavTab({ href, label, icon, active, current }: { href: string; label: string; icon: React.ReactNode; active: React.ReactNode; current: boolean }) {
+function NavTab({
+  href,
+  label,
+  icon,
+  active,
+  current,
+}: {
+  href: string;
+  label: string;
+  icon: React.ReactNode;
+  active: React.ReactNode;
+  current: boolean;
+}) {
   return (
     <Link
       href={href}
@@ -75,7 +102,9 @@ function NavTab({ href, label, icon, active, current }: { href: string; label: s
         current ? "font-bold" : "font-medium"
       }`}
     >
-      <span className="text-[22px] leading-none">{current ? active : icon}</span>
+      <span className="text-[22px] leading-none">
+        {current ? active : icon}
+      </span>
       <span>{label}</span>
     </Link>
   );

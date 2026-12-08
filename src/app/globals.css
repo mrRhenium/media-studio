@@ -12,6 +12,13 @@
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
+  /*
+   * Corner size, in ONE place. Everything (cards, buttons, inputs, popups, menus) is derived from it:
+   * rounded-lg = 0.75x, rounded-xl = 1x, rounded-2xl = 1.25x, rounded-3xl = 1.5x, bottom sheets = 1.75x.
+   * Keep it on ONE line in the form `--radius: Npx;` because src/lib/brand.ts reads it for Ant Design.
+   */
+  --radius: 6px;
+  --radius-sheet: calc(var(--radius) * 1.75);
 }
 
 :root,
@@ -57,6 +64,20 @@
 }
 
 @theme inline {
+  /* Type scale (each step is about 1px bigger than Tailwind's default). */
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-base: 17px;
+  --text-lg: 19px;
+  --text-xl: 21px;
+  --text-2xl: 25px;
+  --text-3xl: 31px;
+  --text-4xl: 37px;
+  --radius-md: calc(var(--radius) * 0.5);
+  --radius-lg: calc(var(--radius) * 0.75);
+  --radius-xl: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.25);
+  --radius-3xl: calc(var(--radius) * 1.5);
   --color-brand: var(--brand);
   --color-brand-light: var(--brand-light);
   --color-brand-dark: var(--brand-dark);
@@ -109,3 +130,166 @@ img {
 .font-brand {
   font-family: var(--font-brand), var(--font-geist-sans), sans-serif;
 }
+
+/* Pop-up menus (the ⋮ menus): tighter corners, and a thin line between the options. */
+.ant-dropdown .ant-dropdown-menu {
+  border-radius: var(--radius) !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item {
+  border-radius: 0 !important;
+  padding: 10px 14px !important;
+}
+.ant-dropdown .ant-dropdown-menu .ant-dropdown-menu-item:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Confirm popups ("Delete this project?"): Cancel and OK share the row equally. */
+.ant-modal-confirm .ant-modal-confirm-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+.ant-modal-confirm .ant-modal-confirm-btns .ant-btn {
+  margin: 0 !important;
+  width: 100%;
+}
+
+/* Equalizer bars in the player popup. Still when paused, moving while playing. */
+.eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 24px;
+}
+.eq i {
+  display: block;
+  width: 4px;
+  height: 30%;
+  border-radius: 2px;
+  background: currentColor;
+}
+.eq.on i {
+  animation: eq-bounce 0.9s ease-in-out infinite;
+}
+.eq.on i:nth-child(2) { animation-delay: -0.3s; }
+.eq.on i:nth-child(3) { animation-delay: -0.6s; }
+.eq.on i:nth-child(4) { animation-delay: -0.15s; }
+@keyframes eq-bounce {
+  0%, 100% { height: 25%; }
+  50% { height: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq.on i { animation: none; height: 60%; }
+}
+
+/* Category dropdown in the filter drawer: search on top, checkbox rows, thin line between rows. */
+.ant-select-dropdown.filter-select-popup {
+  padding: 0 !important;
+  border-radius: var(--radius) !important;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.filter-select-popup .ant-select-item-option {
+  border-radius: 0 !important;
+  padding: 10px 12px !important;
+  background: transparent !important;
+}
+.filter-select-popup .ant-select-item-option:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.filter-select-popup .ant-select-item-option-active {
+  background: var(--soft) !important;
+}
+.filter-select-popup .ant-select-item-option-state {
+  display: none !important;
+}
+.filter-select-popup .rc-virtual-list-holder-inner {
+  padding: 0 !important;
+}
+
+/* Seek slider in the player popup: a thicker bar that is easy to grab on a phone. */
+.player-slider .ant-slider-rail,
+.player-slider .ant-slider-track {
+  height: 6px;
+  border-radius: 3px;
+}
+.player-slider .ant-slider-handle {
+  width: 18px;
+  height: 18px;
+  inset-block-start: -2px;
+}
+.player-slider .ant-slider-handle::before,
+.player-slider .ant-slider-handle::after {
+  width: 18px;
+  height: 18px;
+}
+
+/* Player popup: soft gradient card (brand tint at the top fading to the page color). */
+.player-modal .ant-modal-container {
+  padding: 0 !important;
+  overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 20%, #ffffff) 0%, #ffffff 72%) !important;
+}
+[data-theme="dark"] .player-modal .ant-modal-container {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 26%, #1a1730) 0%, #1a1730 72%) !important;
+}
+/* Big equalizer on the cover. */
+.eq.eq-lg {
+  height: 84px;
+  gap: 8px;
+}
+.eq.eq-lg i {
+  width: 10px;
+  border-radius: 5px;
+}
+.eq.eq-lg.on i:nth-child(5) { animation-delay: -0.45s; }
+
+/* One close button everywhere: a grey filled circle with a white cross. */
+:root { --close-bg: #8e8e93; --close-bg-hover: #6f6f76; }
+[data-theme="dark"] { --close-bg: #5b5b66; --close-bg-hover: #74747f; }
+.close-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-width: 26px;
+  flex: none;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--close-bg);
+  color: #fff;
+  font-size: 11px;
+  transition: background 0.15s;
+}
+.ant-drawer-close:hover .close-dot { background: var(--close-bg-hover); }
+.ant-modal .ant-modal-close {
+  top: 10px !important;
+  inset-inline-end: 10px !important;
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 50% !important;
+  background: var(--close-bg) !important;
+  color: #fff !important;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.ant-modal .ant-modal-close:hover { background: var(--close-bg-hover) !important; color: #fff !important; }
+.ant-modal .ant-modal-close .anticon, .ant-modal .ant-modal-close svg { font-size: 11px; color: #fff; }
+
+/* Compact dialogs (rename, move to category, categories, theme, "did it download?"): small padding,
+   thin line under the title, content padded 14px. Footers that need to touch the edges use -mx-[14px]. */
+.dialog-modal .ant-modal-container { padding: 0 !important; overflow: hidden; }
+.dialog-modal .ant-modal-header {
+  margin: 0 !important;
+  padding: 10px 14px !important;
+  border-bottom: 1px solid var(--line);
+}
+.dialog-modal .ant-modal-title { font-size: 16px !important; font-weight: 700; }
+.dialog-modal .ant-modal-body { padding: 12px 14px 14px !important; }
+.dialog-modal .ant-modal-close { top: 14px !important; }
+.dialog-modal:has(.ant-modal-close) .ant-modal-header { padding-right: 48px !important; }
+.dialog-flush .ant-modal-body { padding: 0 !important; }

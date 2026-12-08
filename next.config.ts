@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    // The "Settings" page is now called "More".
+    return [{ source: "/settings", destination: "/more", permanent: false }];
+  },
   async headers() {
     return [
       {

@@ -16,11 +16,13 @@ export default function ThemeModal({ open, onClose }: Props) {
 
   return (
     <Modal
+      rootClassName="dialog-modal"
       open={open}
       onCancel={onClose}
       footer={null}
       centered
       destroyOnHidden
+      closable={false}
       title={
         <span className="flex items-center gap-3">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-lg text-brand-text">
@@ -35,14 +37,18 @@ export default function ThemeModal({ open, onClose }: Props) {
           <BgColorsOutlined />
         </span>
         <div>
-          <div className="text-[17px] font-bold">App Theme</div>
-          <div className="mt-1 text-[13px] text-muted">Personalize how MediaStudio looks.</div>
+          <div className="text-[18px] font-bold">App Theme</div>
+          <div className="mt-1 text-[14px] text-muted">
+            Personalize how MediaStudio looks.
+          </div>
         </div>
 
-        <div className="flex w-full items-center justify-between gap-3 rounded-[20px] border border-line bg-soft p-3.5 text-left">
+        <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-soft p-3.5 text-left">
           <div className="min-w-0">
             <div className="text-sm font-bold">Display Theme</div>
-            <div className="text-[13px] text-muted">Toggle between light and dark visual themes</div>
+            <div className="text-[14px] text-muted">
+              Toggle between light and dark visual themes
+            </div>
           </div>
           <Button
             shape="circle"
@@ -50,7 +56,13 @@ export default function ThemeModal({ open, onClose }: Props) {
             onClick={toggle}
             aria-label={label}
             title={label}
-            icon={isDark ? <SunFilled style={{ color: "#fadb14" }} /> : <MoonFilled style={{ color: "var(--brand-dark)" }} />}
+            icon={
+              isDark ? (
+                <SunFilled style={{ color: "#fadb14" }} />
+              ) : (
+                <MoonFilled style={{ color: "var(--brand-dark)" }} />
+              )
+            }
           />
         </div>
       </div>

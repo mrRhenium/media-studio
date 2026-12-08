@@ -45,3 +45,12 @@ export function safeFileName(name: string): string {
 export function uid(): string {
   return crypto.randomUUID();
 }
+
+/** "8 Dec 2026" in the phone's own language and date style. */
+export function formatDate(ts: number): string {
+  return new Date(ts).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}

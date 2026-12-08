@@ -1,0 +1,90 @@
+"use client";
+
+import { Button, Modal } from "antd";
+
+interface Props {
+  open: boolean;
+  /** Short title, e.g. "Delete project?" */
+  title: string;
+  /** Icon in the tinted tile beside the title. */
+  icon: React.ReactNode;
+  /** Red tile and red button. */
+  danger?: boolean;
+  /** What is being asked about, shown in bold (e.g. the project name). */
+  subject?: string;
+  description: React.ReactNode;
+  confirmLabel: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * The shared "are you sure?" popup: tinted icon + title, a short explanation, and one full-width
+ * button (with space around it). Tapping outside the popup cancels.
+ */
+export default function ConfirmModal({
+  open,
+  title,
+  icon,
+  danger,
+  subject,
+  description,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: Props) {
+  return (
+    <Modal
+      rootClassName="dialog-modal"
+      open={open}
+      onCancel={onCancel}
+      footer={null}
+      centered
+      destroyOnHidden
+      width={360}
+      closable={false}
+      mask={{ closable: !busy }}
+      title={
+        <span className="flex items-center gap-2.5">
+          <span
+            className={`grid h-8 w-8 place-items-center rounded-xl text-base ${danger ? "" : "bg-brand/15 text-brand-text"}`}
+            style={
+              danger
+                ? {
+                    background: "color-mix(in srgb, #ff4d4f 14%, transparent)",
+                    color: "#ff4d4f",
+                  }
+                : undefined
+            }
+          >
+            {icon}
+          </span>
+          {title}
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="text-[15px] leading-snug text-muted">
+          {subject && (
+            <div className="mb-1 break-words text-[16px] font-semibold text-fg">
+              {subject}
+            </div>
+          )}
+          {description}
+        </div>
+        <Button
+          block
+          size="large"
+          type="primary"
+          danger={danger}
+          loading={busy}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
