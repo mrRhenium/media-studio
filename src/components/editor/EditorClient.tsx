@@ -2,11 +2,11 @@
 
 import {
   ArrowLeftOutlined,
-  CheckCircleFilled,
+  ClockCircleOutlined,
   CustomerServiceOutlined,
   EditOutlined,
-  DownloadOutlined,
   LoadingOutlined,
+  DownloadOutlined,
   PauseOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -28,7 +28,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Alert, App, Button, Popconfirm, Result, Spin, Tooltip } from "antd";
+import { Alert, App, Button, Popconfirm, Result, Spin } from "antd";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -56,7 +56,12 @@ import {
   clipToPlayItem as toItem,
   type PlayItem,
 } from "@/lib/audio/player";
-import { getAudioBlob, removeFiles } from "@/lib/storage/file-store";
+import LeaveModal from "@/components/editor/LeaveModal";
+import {
+  getAudioBlob,
+  listFileMetas,
+  removeFiles,
+} from "@/lib/storage/file-store";
 import { deleteProject } from "@/lib/storage/projects";
 import { requestPersistence } from "@/lib/storage/space";
 import { currentLimits } from "@/lib/utils/device";
@@ -146,6 +151,91 @@ export default function EditorClient() {
     onDiscard: discardFiles,
   });
   const { commit, undo, redo } = history;
+
+  /* ------------------------ back button: save or discard ------------------------ */
+
+  // How the project looked when this visit began, so "Discard" can go back to it.
+  const initial = useRef<{
+    name: string;
+    clips: Clip[];
+    isNew: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (project && !initial.current)
+      initial.current = {
+        name: project.name,
+        clips: project.clips,
+        // Made a moment ago and never edited: nothing worth keeping if the user discards.
+        isNew:
+          project.clips.length === 0 && project.createdAt === project.updatedAt,
+      };
+  }, [project]);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveIsNew, setLeaveIsNew] = useState(false);
+  const [leaveBusy, setLeaveBusy] = useState(false);
+
+  const onBack = () => {
+    const first = initial.current;
+    const changed =
+      !!project &&
+      !!first &&
+      (project.name !== first.name ||
+        JSON.stringify(project.clips) !== JSON.stringify(first.clips));
+    player.stop();
+    if (changed) {
+      setLeaveIsNew(first?.isNew ?? false);
+      setLeaveOpen(true);
+    } else router.push("/");
+  };
+
+  const saveAndLeave = async () => {
+    setLeaveBusy(true);
+    try {
+      await flush();
+      router.push("/");
+    } catch {
+      setLeaveBusy(false);
+      message.error("Couldn't save. Please try again.");
+    }
+  };
+
+  const discardAndLeave = async () => {
+    const first = initial.current;
+    if (!project || !first) return;
+    setLeaveBusy(true);
+    try {
+      if (first.isNew) {
+        // A brand-new project with nothing to go back to: remove it.
+        stopSaving();
+        await deleteProject(project.id);
+      } else {
+        // The audio the project started with must still be stored, or going back isn't possible.
+        const stored = new Set((await listFileMetas()).map((m) => m.id));
+        if (first.clips.some((c) => !stored.has(c.fileId))) {
+          setLeaveBusy(false);
+          message.error(
+            "Some of the original audio is gone, so these changes can't be discarded.",
+          );
+          return;
+        }
+        await update((p) => ({ ...p, name: first.name, clips: first.clips }), {
+          immediate: true,
+        });
+        // Audio added during this visit isn't needed any more.
+        const keep = new Set(first.clips.map((c) => c.fileId));
+        const extra = (await listFileMetas())
+          .filter((m) => m.projectId === project.id && !keep.has(m.id))
+          .map((m) => m.id);
+        for (const f of extra) player.forget(f);
+        await removeFiles(extra).catch(() => undefined);
+        stopSaving();
+      }
+      router.push("/");
+    } catch {
+      setLeaveBusy(false);
+      message.error("Couldn't discard the changes. Please try again.");
+    }
+  };
 
   useEffect(() => () => player.dispose(), [player]);
 
@@ -448,15 +538,13 @@ export default function EditorClient() {
 
   const doUndo = useCallback(() => {
     player.stop();
-    const what = undo();
-    if (what) message.info({ content: `Undid: ${what}`, duration: 1.5 });
-  }, [player, undo, message]);
+    undo(); // no toast: the change is visible in the list
+  }, [player, undo]);
 
   const doRedo = useCallback(() => {
     player.stop();
-    const what = redo();
-    if (what) message.info({ content: `Redid: ${what}`, duration: 1.5 });
-  }, [player, redo, message]);
+    redo();
+  }, [player, redo]);
 
   // Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z and Ctrl+Y on computers. Typing in a text box keeps its own undo.
   useEffect(() => {
@@ -573,12 +661,7 @@ export default function EditorClient() {
         <LoadingOutlined />{" "}
         <span className="hidden min-[380px]:inline">Saving…</span>
       </>
-    ) : saveState === "saved" ? (
-      <>
-        <CheckCircleFilled className="text-[#52c41a]" />{" "}
-        <span className="hidden min-[380px]:inline">Saved</span>
-      </>
-    ) : (
+    ) : saveState === "saved" ? null /* nothing to show when all is saved */ : (
       <span className="text-[#ff7875]">Not saved</span>
     );
 
@@ -596,9 +679,12 @@ export default function EditorClient() {
     >
       <header className="sticky top-0 z-20 border-b border-line bg-header backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-3xl items-center gap-2 px-3 sm:px-6">
-          <Link href="/" aria-label="Back to projects">
-            <Button shape="circle" icon={<ArrowLeftOutlined />} />
-          </Link>
+          <Button
+            shape="circle"
+            icon={<ArrowLeftOutlined />}
+            onClick={onBack}
+            aria-label="Back to projects"
+          />
           <button
             type="button"
             onClick={() => setRenameOpen(true)}
@@ -628,14 +714,13 @@ export default function EditorClient() {
           </span>
           <Button
             type="primary"
-            icon={<DownloadOutlined />}
-            disabled={clips.length === 0 || damaged}
-            onClick={() => {
-              player.stop();
-              setExportOpen(true);
-            }}
+            icon={<PlusOutlined />}
+            onClick={() => fileInput.current?.click()}
+            disabled={!!importing || editLocked}
+            aria-label="Add audio"
+            className="!shrink-0"
           >
-            Download
+            Add
           </Button>
         </div>
       </header>
@@ -723,39 +808,72 @@ export default function EditorClient() {
         )}
 
         {(clips.length > 0 || history.undoLabel || history.redoLabel) && (
-          <div className="flex items-center gap-2">
-            <Tooltip
-              title={
-                history.undoLabel ? `Undo: ${history.undoLabel}` : undefined
-              }
+          // One bordered bar, two equal halves split by a thin line.
+          // Stays under the header while the clip list scrolls.
+          <div
+            className="sticky top-14 z-10 -mx-3 -mt-3 bg-header px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6"
+            style={{ borderBottom: "1px solid var(--line)" }}
+          >
+            <div
+              className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface"
+              style={{ boxShadow: "var(--shadow-card)" }}
             >
-              <Button
-                icon={<UndoOutlined />}
-                onClick={doUndo}
-                disabled={!history.undoLabel || editLocked}
-                aria-label={
-                  history.undoLabel ? `Undo: ${history.undoLabel}` : "Undo"
-                }
-              >
-                Undo
-              </Button>
-            </Tooltip>
-            <Tooltip
-              title={
-                history.redoLabel ? `Redo: ${history.redoLabel}` : undefined
-              }
-            >
-              <Button
-                icon={<RedoOutlined />}
-                onClick={doRedo}
-                disabled={!history.redoLabel || editLocked}
-                aria-label={
-                  history.redoLabel ? `Redo: ${history.redoLabel}` : "Redo"
-                }
-              >
-                Redo
-              </Button>
-            </Tooltip>
+              {(
+                [
+                  [
+                    "Undo",
+                    history.undoLabel,
+                    doUndo,
+                    <UndoOutlined key="u" />,
+                    history.undoCount,
+                  ],
+                  [
+                    "Redo",
+                    history.redoLabel,
+                    doRedo,
+                    <RedoOutlined key="r" />,
+                    history.redoCount,
+                  ],
+                ] as const
+              ).map(([word, label, run, icon, count], i) => {
+                const off = !label || editLocked;
+                return (
+                  <button
+                    key={word}
+                    type="button"
+                    onClick={run}
+                    disabled={off}
+                    aria-label={label ? `${word} (${count}): ${label}` : word}
+                    className="flex min-w-0 items-center justify-center gap-2 border-0 bg-transparent px-3 py-2.5 text-fg"
+                    style={{
+                      cursor: off ? "not-allowed" : "pointer",
+                      opacity: off ? 0.45 : 1,
+                      borderLeft: i === 1 ? "1px solid var(--line)" : undefined,
+                    }}
+                  >
+                    <span
+                      className="text-[17px]"
+                      style={{ color: off ? undefined : "var(--brand-text)" }}
+                    >
+                      {icon}
+                    </span>
+                    <span className="text-[15px] font-bold">{word}</span>
+                    {count > 0 && (
+                      <span
+                        className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-[12px] font-bold leading-none tabular-nums"
+                        style={{
+                          background:
+                            "color-mix(in srgb, var(--brand) 16%, transparent)",
+                          color: "var(--brand-text)",
+                        }}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -820,41 +938,81 @@ export default function EditorClient() {
         className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6">
-          <div className="shrink-0 leading-tight">
-            <div className="whitespace-nowrap text-base font-bold tabular-nums">
+        {/* Thin progress line along the top edge while "Play all" is running */}
+        {active?.kind === "all" && totalSeconds > 0 && (
+          <div
+            className="absolute inset-x-0 -top-px h-[2px]"
+            style={{ background: "var(--line)" }}
+            aria-hidden="true"
+          >
+            <div
+              className="h-full"
+              style={{
+                width: `${Math.min(100, (elapsed / totalSeconds) * 100)}%`,
+                background: "var(--brand)",
+              }}
+            />
+          </div>
+        )}
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pb-2.5 pt-2 sm:px-6">
+          {/* Length above the button: label on the left, time on the right */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
+              <ClockCircleOutlined className="text-brand-text" />
+              {active?.kind === "all" ? "Playing" : "Total length"}
+            </span>
+            <span className="text-[16px] font-bold tabular-nums">
               {active?.kind === "all" ? `${formatTime(elapsed)} / ` : ""}
               {formatTime(totalSeconds)}
-            </div>
-            <div className="text-xs text-muted">
-              {clips.length} clip{clips.length === 1 ? "" : "s"}
-            </div>
+            </span>
           </div>
-          <Button
-            size="large"
-            icon={
-              active?.kind === "all" ? (
-                <PauseOutlined />
-              ) : (
-                <PlayCircleOutlined />
-              )
-            }
-            onClick={playAll}
-            disabled={clips.length === 0 || damaged}
-            className="!min-w-0 !flex-1 !px-3"
-          >
-            {active?.kind === "all" ? "Stop" : "Play all"}
-          </Button>
-          <Button
-            size="large"
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => fileInput.current?.click()}
-            disabled={!!importing}
-            className="!min-w-0 !flex-1 !px-3"
-          >
-            Add<span className="hidden min-[400px]:inline"> audio</span>
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              size="large"
+              type="primary"
+              icon={
+                active?.kind === "all" ? (
+                  <PauseOutlined />
+                ) : (
+                  <PlayCircleOutlined />
+                )
+              }
+              onClick={playAll}
+              disabled={clips.length === 0 || damaged}
+              className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
+              style={{
+                background:
+                  "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+                color: "var(--brand-contrast)",
+                boxShadow:
+                  "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
+                opacity: clips.length === 0 || damaged ? 0.5 : 1,
+              }}
+            >
+              {active?.kind === "all" ? "Stop" : "Play all"}
+            </Button>
+            <Button
+              size="large"
+              type="primary"
+              icon={<DownloadOutlined />}
+              onClick={() => {
+                player.stop();
+                setExportOpen(true);
+              }}
+              disabled={clips.length === 0 || damaged}
+              className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
+              style={{
+                background:
+                  "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+                color: "var(--brand-contrast)",
+                boxShadow:
+                  "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
+                opacity: clips.length === 0 || damaged ? 0.5 : 1,
+              }}
+            >
+              Download
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -933,6 +1091,15 @@ export default function EditorClient() {
         project={project}
         onClose={() => setExportOpen(false)}
         onExported={onExported}
+      />
+
+      <LeaveModal
+        open={leaveOpen}
+        busy={leaveBusy}
+        isNew={leaveIsNew}
+        onSave={() => void saveAndLeave()}
+        onDiscard={() => void discardAndLeave()}
+        onCancel={() => setLeaveOpen(false)}
       />
 
       <FinishModal

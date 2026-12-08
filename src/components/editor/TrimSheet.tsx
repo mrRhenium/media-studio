@@ -3,6 +3,7 @@
 import {
   PauseCircleFilled,
   PlayCircleFilled,
+  ScissorOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
@@ -11,6 +12,7 @@ import type { PlayPosition } from "@/lib/audio/player";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooter,
+  SheetSection,
   sheetProps,
   useSheetFooterSlot,
 } from "@/components/ui/sheet";
@@ -49,15 +51,21 @@ export default function TrimSheet(props: Props) {
   return (
     <Drawer
       {...sheetProps}
+      size="88dvh"
       open={!!clip}
       onClose={onCancel}
       title={
-        <div
-          className="truncate text-[16px]"
-          style={{ maxWidth: "calc(100vw - 80px)" }}
+        <span
+          className="flex items-center gap-2 text-[16px]"
+          style={{ maxWidth: "calc(100vw - 90px)" }}
         >
-          {clip ? `Edit · ${clip.name}` : "Edit clip"}
-        </div>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/15 text-sm text-brand-text">
+            <ScissorOutlined />
+          </span>
+          <span className="truncate">
+            {clip ? `Edit · ${clip.name}` : "Edit clip"}
+          </span>
+        </span>
       }
       footer={slot}
     >
@@ -140,7 +148,7 @@ function TrimBody({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
       <Waveform
         peaks={peaks}
         viewStart={viewFrom}
@@ -148,7 +156,7 @@ function TrimBody({
         selStart={start}
         selEnd={end}
         duration={duration}
-        height={110}
+        height={140}
         minGap={MIN_CLIP_SECONDS}
         onDragStart={onStop}
         onChange={(s, e) => {
@@ -160,37 +168,43 @@ function TrimBody({
         label="Drag the handles to choose what to keep"
       />
 
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Start and End: one bordered group, split by a thin line */}
+      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-soft">
         {(["start", "end"] as const).map((which) => {
           const value = which === "start" ? start : end;
           return (
             <div
               key={which}
-              className="min-w-0 rounded-2xl border border-line bg-soft p-2.5 text-center"
+              className="min-w-0 p-2.5 text-center"
+              style={
+                which === "end"
+                  ? { borderLeft: "1px solid var(--line)" }
+                  : undefined
+              }
             >
               <button
                 type="button"
                 onClick={() => focus(value)}
-                className="mb-1.5 w-full cursor-pointer border-0 bg-transparent p-0 text-fg"
+                className="mb-2 w-full cursor-pointer border-0 bg-transparent p-0 text-fg"
                 aria-label={`Show the ${which} handle`}
               >
-                <div className="text-xs uppercase tracking-wider text-muted">
+                <div className="text-[12px] font-semibold uppercase tracking-wider text-muted">
                   {which === "start" ? "Start" : "End"}
                 </div>
-                <div className="text-xl font-bold tabular-nums">
+                <div className="text-[22px] font-bold leading-tight tabular-nums">
                   {formatTime(value, true)}
                 </div>
               </button>
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
-                  className="!min-w-0 !px-0"
+                  className="!min-w-0 !px-0 !text-[14px]"
                   onClick={() => nudge(which, -0.1)}
                   aria-label={`${which} 0.1 seconds earlier`}
                 >
                   −0.1s
                 </Button>
                 <Button
-                  className="!min-w-0 !px-0"
+                  className="!min-w-0 !px-0 !text-[14px]"
                   onClick={() => nudge(which, 0.1)}
                   aria-label={`${which} 0.1 seconds later`}
                 >
@@ -203,9 +217,9 @@ function TrimBody({
       </div>
 
       {maxZoom > 1.05 && (
-        <div className="rounded-2xl border border-line bg-soft px-4 py-2">
+        <SheetSection>
           <div className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-xs text-muted">Zoom</span>
+            <span className="w-12 shrink-0 text-[13px] text-muted">Zoom</span>
             <Slider
               className="flex-1"
               min={1}
@@ -218,7 +232,7 @@ function TrimBody({
           </div>
           {zoom > 1.05 && (
             <div className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-xs text-muted">Move</span>
+              <span className="w-12 shrink-0 text-[13px] text-muted">Move</span>
               <Slider
                 className="flex-1"
                 min={0}
@@ -230,10 +244,10 @@ function TrimBody({
               />
             </div>
           )}
-        </div>
+        </SheetSection>
       )}
 
-      <div className="rounded-2xl border border-line bg-soft px-4 py-2">
+      <SheetSection label="Sound">
         <SoundSlider
           label="Volume"
           min={0}
@@ -271,38 +285,40 @@ function TrimBody({
           }}
         />
         {volume > 1 && (
-          <div className="pb-1 text-xs text-muted">
+          <div className="pb-1 text-[12px] text-muted">
             Above 100% can sound distorted on loud audio.
           </div>
         )}
-      </div>
+      </SheetSection>
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-sm text-muted">
-          Keeping <b className="text-fg">{formatTime(length, true)}</b> of{" "}
-          {formatTime(duration, true)}
+      <SheetSection>
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-[14px] text-muted">
+            Keeping <b className="text-fg">{formatTime(length, true)}</b> of{" "}
+            {formatTime(duration, true)}
+          </div>
+          <Button
+            icon={<UndoOutlined />}
+            onClick={() => {
+              onStop();
+              setStart(0);
+              setEnd(duration);
+              setVolume(1);
+              setFadeIn(0);
+              setFadeOut(0);
+            }}
+            disabled={
+              start === 0 &&
+              end === duration &&
+              volume === 1 &&
+              fadeIn === 0 &&
+              fadeOut === 0
+            }
+          >
+            Reset
+          </Button>
         </div>
-        <Button
-          icon={<UndoOutlined />}
-          onClick={() => {
-            onStop();
-            setStart(0);
-            setEnd(duration);
-            setVolume(1);
-            setFadeIn(0);
-            setFadeOut(0);
-          }}
-          disabled={
-            start === 0 &&
-            end === duration &&
-            volume === 1 &&
-            fadeIn === 0 &&
-            fadeOut === 0
-          }
-        >
-          Reset
-        </Button>
-      </div>
+      </SheetSection>
 
       {mount(
         <SheetFooter
@@ -344,7 +360,7 @@ function SoundSlider({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="w-16 shrink-0 text-xs text-muted">{label}</span>
+      <span className="w-16 shrink-0 text-[13px] text-muted">{label}</span>
       <Slider
         className="flex-1"
         min={min}
@@ -355,7 +371,7 @@ function SoundSlider({
         tooltip={{ formatter: (v) => format(v ?? 0) }}
         aria-label={label}
       />
-      <span className="w-12 shrink-0 text-right text-xs font-semibold tabular-nums">
+      <span className="w-12 shrink-0 text-right text-[13px] font-semibold tabular-nums">
         {format(value)}
       </span>
     </div>

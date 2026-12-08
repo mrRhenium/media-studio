@@ -63,7 +63,7 @@ export function SheetFooter({
         icon={left.icon}
         disabled={left.disabled}
         onClick={left.onClick}
-        className="!h-10 !rounded-none !text-[15px] !text-fg"
+        className="!h-12 !rounded-none !text-[16px] !text-fg"
       >
         {left.label}
       </Button>
@@ -74,11 +74,34 @@ export function SheetFooter({
         disabled={right.disabled}
         loading={right.loading}
         onClick={right.onClick}
-        className="!h-10 !rounded-none !text-[15px]"
+        className="!h-12 !rounded-none !text-[16px]"
       >
         {right.label}
       </Button>
     </div>
+  );
+}
+
+/** A titled part of a sheet, separated from the one above by a thin line that runs edge to edge. */
+export function SheetSection({
+  label,
+  children,
+}: {
+  label?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      className="-mx-[14px] px-[14px] pt-3"
+      style={{ borderTop: "1px solid var(--line)" }}
+    >
+      {label && (
+        <div className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-muted">
+          {label}
+        </div>
+      )}
+      {children}
+    </section>
   );
 }
 
@@ -92,7 +115,7 @@ export function SheetFooterSingle({ button }: { button: ButtonProps }) {
       disabled={button.disabled}
       loading={button.loading}
       onClick={button.onClick}
-      className="!h-10 !rounded-none !text-[15px]"
+      className="!h-12 !rounded-none !text-[16px]"
     >
       {button.label}
     </Button>

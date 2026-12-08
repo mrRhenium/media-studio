@@ -1,11 +1,16 @@
 "use client";
 
-import { PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
+import {
+  PauseCircleFilled,
+  PlayCircleFilled,
+  ScissorOutlined,
+} from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useState } from "react";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooter,
+  SheetSection,
   sheetProps,
   useSheetFooterSlot,
 } from "@/components/ui/sheet";
@@ -35,15 +40,21 @@ export default function SplitSheet(props: Props) {
   return (
     <Drawer
       {...sheetProps}
+      size="88dvh"
       open={!!clip}
       onClose={onCancel}
       title={
-        <div
-          className="truncate text-[16px]"
-          style={{ maxWidth: "calc(100vw - 80px)" }}
+        <span
+          className="flex items-center gap-2 text-[16px]"
+          style={{ maxWidth: "calc(100vw - 90px)" }}
         >
-          {clip ? `Split · ${clip.name}` : "Split clip"}
-        </div>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/15 text-sm text-brand-text">
+            <ScissorOutlined />
+          </span>
+          <span className="truncate">
+            {clip ? `Split · ${clip.name}` : "Split clip"}
+          </span>
+        </span>
       }
       footer={slot}
     >
@@ -109,7 +120,7 @@ function SplitBody({
     playing ? onStop() : onPreview(from, to);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
       <Waveform
         peaks={peaks}
         viewStart={viewFrom}
@@ -117,7 +128,7 @@ function SplitBody({
         selStart={start}
         selEnd={end}
         duration={clip.sourceDuration}
-        height={110}
+        height={140}
         minGap={MIN_CLIP_SECONDS}
         onDragStart={onStop}
         marker={at}
@@ -127,11 +138,12 @@ function SplitBody({
         label="Tap or drag to choose where to split"
       />
 
-      <div className="rounded-2xl border border-line bg-soft p-2.5 text-center">
-        <div className="text-xs uppercase tracking-wider text-muted">
+      {/* Where to split, with fine steps */}
+      <div className="rounded-xl border border-line bg-soft p-2.5 text-center">
+        <div className="text-[12px] font-semibold uppercase tracking-wider text-muted">
           Split at
         </div>
-        <div className="mb-1.5 text-xl font-bold tabular-nums">
+        <div className="mb-2 text-[22px] font-bold leading-tight tabular-nums">
           {formatTime(at, true)}
         </div>
         <div className="grid grid-cols-4 gap-1.5">
@@ -145,7 +157,7 @@ function SplitBody({
           ).map(([label, delta, words]) => (
             <Button
               key={label}
-              className="!min-w-0 !px-0"
+              className="!min-w-0 !px-0 !text-[14px]"
               onClick={() => nudge(delta)}
               aria-label={`Split point ${words}`}
             >
@@ -156,9 +168,9 @@ function SplitBody({
       </div>
 
       {maxZoom > 1.05 && (
-        <div className="rounded-2xl border border-line bg-soft px-4 py-2">
+        <SheetSection>
           <div className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-xs text-muted">Zoom</span>
+            <span className="w-12 shrink-0 text-[13px] text-muted">Zoom</span>
             <Slider
               className="flex-1"
               min={1}
@@ -171,7 +183,7 @@ function SplitBody({
           </div>
           {zoom > 1.05 && (
             <div className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-xs text-muted">Move</span>
+              <span className="w-12 shrink-0 text-[13px] text-muted">Move</span>
               <Slider
                 className="flex-1"
                 min={start}
@@ -183,44 +195,47 @@ function SplitBody({
               />
             </div>
           )}
-        </div>
+        </SheetSection>
       )}
 
-      <div className="grid grid-cols-2 gap-3 text-center text-sm">
-        <div className="rounded-2xl border border-line bg-soft p-2.5">
-          <div className="text-xs text-muted">
-            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand" />
+      {/* The two resulting parts: one bordered group, split by a thin line */}
+      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-soft text-center">
+        <div className="p-2.5">
+          <div className="text-[13px] text-muted">
+            <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-brand" />
             Part 1
           </div>
-          <b className="text-base tabular-nums">
+          <b className="text-[18px] tabular-nums">
             {formatTime(at - start, true)}
           </b>
         </div>
-        <div className="rounded-2xl border border-line bg-soft p-2.5">
-          <div className="text-xs text-muted">
-            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand-alt" />
+        <div className="p-2.5" style={{ borderLeft: "1px solid var(--line)" }}>
+          <div className="text-[13px] text-muted">
+            <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-brand-alt" />
             Part 2
           </div>
-          <b className="text-base tabular-nums">{formatTime(end - at, true)}</b>
+          <b className="text-[18px] tabular-nums">
+            {formatTime(end - at, true)}
+          </b>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Button
-          size="large"
-          icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
-          onClick={() => hear(Math.max(start, at - HEAR_SECONDS), at)}
-        >
-          {playing ? "Stop" : "Hear before"}
-        </Button>
-        <Button
-          size="large"
-          icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
-          onClick={() => hear(at, Math.min(end, at + HEAR_SECONDS))}
-        >
-          {playing ? "Stop" : "Hear after"}
-        </Button>
-      </div>
+      <SheetSection>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button
+            icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
+            onClick={() => hear(Math.max(start, at - HEAR_SECONDS), at)}
+          >
+            {playing ? "Stop" : "Hear before"}
+          </Button>
+          <Button
+            icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
+            onClick={() => hear(at, Math.min(end, at + HEAR_SECONDS))}
+          >
+            {playing ? "Stop" : "Hear after"}
+          </Button>
+        </div>
+      </SheetSection>
 
       {mount(
         <SheetFooter

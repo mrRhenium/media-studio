@@ -83,58 +83,66 @@ export default function ClipCard({
         zIndex: isDragging ? 10 : undefined,
         boxShadow: isDragging ? "0 10px 30px rgba(0,0,0,.35)" : undefined,
       }}
-      className="rounded-2xl border border-line bg-soft p-3"
+      className="rounded-xl border border-line bg-surface p-2.5 shadow-sm"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           aria-label={`Drag to reorder ${clip.name}`}
-          className="grid h-10 w-8 shrink-0 cursor-grab touch-none place-items-center border-0 bg-transparent text-lg text-muted active:cursor-grabbing"
+          className="grid h-9 w-5 shrink-0 cursor-grab touch-none place-items-center border-0 bg-transparent text-base text-muted active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >
           <HolderOutlined />
         </button>
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand/20 text-xs font-bold text-brand-text">
-          {index + 1}
-        </span>
         <button
           type="button"
           onClick={onTrim}
-          className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-fg"
           aria-label={`Edit ${clip.name}`}
         >
-          <div className="truncate text-base font-semibold">{clip.name}</div>
-          <div className="text-xs text-muted">
-            {formatTime(length, true)}
-            {trimmed
-              ? ` · cut from ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
-              : " · full length"}
-          </div>
-          {effects.length > 0 && (
-            <div className="truncate text-xs text-brand-text">
-              {effects.join(" · ")}
-            </div>
-          )}
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/15 text-[13px] font-bold text-brand-text">
+            {index + 1}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-semibold leading-tight">
+              {clip.name}
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+              <span className="font-semibold tabular-nums text-fg">
+                {formatTime(length, true)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {trimmed
+                  ? `cut ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
+                  : "full length"}
+              </span>
+              {effects.map((e) => (
+                <span
+                  key={e}
+                  className="rounded-md bg-brand/10 px-1.5 py-px text-[11px] font-medium text-brand-text"
+                >
+                  {e}
+                </span>
+              ))}
+            </span>
+          </span>
         </button>
-        <Button
-          type="text"
-          shape="circle"
-          size="large"
+        <button
+          type="button"
           onClick={onPlay}
           aria-label={playing ? `Stop ${clip.name}` : `Play ${clip.name}`}
-          icon={
-            playing ? (
-              <PauseCircleFilled
-                style={{ fontSize: 30, color: "var(--brand)" }}
-              />
-            ) : (
-              <PlayCircleFilled
-                style={{ fontSize: 30, color: "var(--brand)" }}
-              />
-            )
-          }
-        />
+          className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0"
+        >
+          {playing ? (
+            <PauseCircleFilled
+              style={{ fontSize: 34, color: "var(--brand)" }}
+            />
+          ) : (
+            <PlayCircleFilled style={{ fontSize: 34, color: "var(--brand)" }} />
+          )}
+        </button>
         <Dropdown
           trigger={["click"]}
           placement="bottomRight"
@@ -177,7 +185,7 @@ export default function ClipCard({
           />
         </Dropdown>
       </div>
-      <div className="mt-2.5 cursor-pointer" onClick={onTrim}>
+      <div className="mt-2 cursor-pointer" onClick={onTrim}>
         <Waveform
           peaks={peaks}
           viewStart={clip.start}
