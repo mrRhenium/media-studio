@@ -33,7 +33,6 @@ interface Props {
 }
 
 const GRAB_PX = 30;
-const SECOND_PART = "#22d3ee";
 
 export default function Waveform({
   peaks,
@@ -83,8 +82,12 @@ export default function Waveform({
     g.clearRect(0, 0, width, height);
 
     const css = getComputedStyle(document.documentElement);
-    const wave = css.getPropertyValue("--wave").trim() || "#8b5cf6";
-    const dim = css.getPropertyValue("--wave-dim").trim() || "rgba(255,255,255,.22)";
+    // Colors come from the CSS variables in globals.css (the canvas can't use classes).
+    const read = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    const wave = read("--wave", "currentColor");
+    const dim = read("--wave-dim", "currentColor");
+    const second = read("--brand-alt", "currentColor");
+    const onBrand = read("--brand-contrast", "#ffffff");
 
     const mid = height / 2;
     if (peaks && peaks.length > 0) {
@@ -100,7 +103,7 @@ export default function Waveform({
         for (let i = i0; i < i1; i++) if (peaks[i] > p) p = peaks[i];
         const bh = Math.max(2, (p / max) * (height - 8));
         const inside = selStart === undefined || selEnd === undefined || (t0 >= selStart && t0 < selEnd);
-        g.fillStyle = markerMode && inside ? (t0 < marker! ? wave : SECOND_PART) : inside ? wave : dim;
+        g.fillStyle = markerMode && inside ? (t0 < marker! ? wave : second) : inside ? wave : dim;
         g.beginPath();
         g.roundRect(x, mid - bh / 2, 2, bh, 1);
         g.fill();
@@ -113,9 +116,9 @@ export default function Waveform({
     if (markerMode) {
       if (marker! >= viewStart - 0.001 && marker! <= viewEnd + 0.001) {
         const x = ((marker! - viewStart) / span) * width;
-        g.fillStyle = "#ffffff";
+        g.fillStyle = onBrand;
         g.fillRect(x - 1.5, 0, 3, height);
-        g.fillStyle = "#ffffff";
+        g.fillStyle = onBrand;
         g.beginPath();
         g.arc(x, 9, 7, 0, Math.PI * 2);
         g.fill();
@@ -127,16 +130,16 @@ export default function Waveform({
       for (const t of [selStart!, selEnd!]) {
         if (t < viewStart - 0.001 || t > viewEnd + 0.001) continue;
         const x = ((t - viewStart) / span) * width;
-        g.fillStyle = "#ffffff";
+        g.fillStyle = onBrand;
         g.fillRect(x - 1, 0, 2, height);
         g.fillStyle = wave;
-        g.strokeStyle = "#ffffff";
+        g.strokeStyle = onBrand;
         g.lineWidth = 2;
         g.beginPath();
         g.roundRect(x - 8, mid - 16, 16, 32, 7);
         g.fill();
         g.stroke();
-        g.fillStyle = "#ffffff";
+        g.fillStyle = onBrand;
         g.fillRect(x - 1, mid - 7, 2, 14);
       }
     }

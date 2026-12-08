@@ -1,8 +1,10 @@
 /* Media Studio service worker.
  * Everything runs on the device, so the app should work with no internet once opened.
  * - Pages: network first, and every page that loads is kept so it opens offline later.
- * - Build files (/_next/static), icons: cache first (hashed, so safe to keep). */
-const VERSION = "v3";
+ * - Build files (/_next/static): cache first (the file names are hashed, so they never go stale).
+ * - Icons (/icons): network first, with the saved copy as the offline fallback. Their names are NOT hashed,
+ *   so a new logo has to win over an old saved copy. */
+const VERSION = "v10";
 const CACHE = `media-studio-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/", "/icons/icon-192.png", "/icons/icon-512.png"];
@@ -49,7 +51,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (url.pathname.startsWith("/icons/")) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match(req)) || Response.error()),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(
       caches.match(req).then(
         (hit) =>

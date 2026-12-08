@@ -579,10 +579,10 @@ export default function EditorClient() {
             onClick={() => fileInput.current?.click()}
             disabled={!!importing}
             className={`mt-2 flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed px-6 py-14 text-center text-fg ${
-              dropActive ? "border-[#8b5cf6] bg-[#8b5cf6]/10" : "border-line bg-soft"
+              dropActive ? "border-brand bg-brand/10" : "border-line bg-soft"
             } cursor-pointer`}
           >
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-[#8b5cf6] to-[#22d3ee] text-3xl text-white">
+            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-3xl text-brand-contrast">
               <CustomerServiceOutlined />
             </span>
             <span className="text-xl font-bold">Add your audio</span>
@@ -626,9 +626,9 @@ export default function EditorClient() {
         className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-3 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6">
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-lg font-bold tabular-nums">
+            <div className="whitespace-nowrap text-base font-bold tabular-nums min-[400px]:text-lg">
               {active?.kind === "all" ? `${formatTime(elapsed)} / ` : ""}
               {formatTime(totalSeconds)}
             </div>
@@ -641,6 +641,7 @@ export default function EditorClient() {
             icon={active?.kind === "all" ? <PauseOutlined /> : <PlayCircleOutlined />}
             onClick={playAll}
             disabled={clips.length === 0 || damaged}
+            className="!shrink-0 !px-3"
           >
             {active?.kind === "all" ? "Stop" : "Play all"}
           </Button>
@@ -650,8 +651,9 @@ export default function EditorClient() {
             icon={<PlusOutlined />}
             onClick={() => fileInput.current?.click()}
             disabled={!!importing}
+            className="!shrink-0 !px-3"
           >
-            Add audio
+            Add<span className="hidden min-[400px]:inline"> audio</span>
           </Button>
         </div>
       </div>

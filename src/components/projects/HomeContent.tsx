@@ -44,7 +44,7 @@ export default function HomeContent() {
       <div className="text-center">
         <Title level={1} className="!mb-2 !text-[1.7rem] !leading-tight sm:!text-4xl">
           Cut &amp;{" "}
-          <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(90deg, #8b5cf6, #22d3ee)" }}>
+          <span className="bg-clip-text text-transparent" style={{ backgroundImage: "var(--brand-grad-text)" }}>
             merge audio
           </span>
         </Title>
@@ -92,7 +92,7 @@ export default function HomeContent() {
         disabled={broken}
         onClick={newProject}
         className="!h-14 !border-0 !text-lg !font-bold !shadow-lg"
-        style={{ background: "linear-gradient(135deg, #8b5cf6 0%, #6d4aff 55%, #22a6d8 100%)" }}
+        style={{ background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)", color: "var(--brand-contrast)" }}
       >
         New project
       </Button>

@@ -1,0 +1,105 @@
+"use client";
+
+import { LoadingOutlined, PlusOutlined, SettingFilled, SettingOutlined } from "@ant-design/icons";
+import { App } from "antd";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { createProject } from "@/lib/storage/projects";
+
+/** Bottom navigation for the main pages (Projects, Settings). The raised middle button starts a new project. */
+export default function BottomNav() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { message } = App.useApp();
+  const [creating, setCreating] = useState(false);
+
+  async function newProject() {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const p = await createProject();
+      router.push(`/editor?id=${p.id}`);
+    } catch {
+      setCreating(false);
+      message.error("Couldn't create a project. Saving may not be available here.");
+    }
+  }
+
+  const tabs = [
+    { href: "/", label: "Projects", icon: <DashboardIcon />, active: <DashboardIcon filled /> },
+    { href: "/settings", label: "Settings", icon: <SettingOutlined />, active: <SettingFilled /> },
+  ];
+
+  return (
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-nav"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    >
+      <div className="mx-auto grid h-16 w-full max-w-3xl grid-cols-3 items-center px-2">
+        <NavTab {...tabs[0]} current={pathname === tabs[0].href} />
+
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => void newProject()}
+            disabled={creating}
+            aria-label="New project"
+            className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-2xl text-brand-contrast active:scale-95"
+            style={{
+              borderColor: "var(--nav-bg)",
+              background: "linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%)",
+              boxShadow: "0 8px 20px color-mix(in srgb, var(--brand) 45%, transparent)",
+              transition: "transform .12s",
+            }}
+          >
+            {creating ? <LoadingOutlined /> : <PlusOutlined />}
+          </button>
+        </div>
+
+        <NavTab {...tabs[1]} current={pathname === tabs[1].href} />
+      </div>
+    </nav>
+  );
+}
+
+function NavTab({ href, label, icon, active, current }: { href: string; label: string; icon: React.ReactNode; active: React.ReactNode; current: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={current ? "page" : undefined}
+      // The `!` matters: antd's global link color would otherwise win over these classes.
+      // Same gray for every tab; the current one is marked by its filled icon and bold label.
+      className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-xs no-underline !text-nav-gray ${
+        current ? "font-bold" : "font-medium"
+      }`}
+    >
+      <span className="text-[22px] leading-none">{current ? active : icon}</span>
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+/** Dashboard icon: four panels, tall and short, in a grid. Draws in the text color, outlined or filled. */
+function DashboardIcon({ filled = false }: { filled?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ display: "block" }}
+    >
+      <rect x="3" y="3" width="7" height="9" rx="1.5" />
+      <rect x="14" y="3" width="7" height="5" rx="1.5" />
+      <rect x="14" y="12" width="7" height="9" rx="1.5" />
+      <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    </svg>
+  );
+}

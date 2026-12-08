@@ -1,6 +1,6 @@
 "use client";
 
-import { MinusOutlined, PauseCircleFilled, PlayCircleFilled, PlusOutlined, UndoOutlined } from "@ant-design/icons";
+import { PauseCircleFilled, PlayCircleFilled, UndoOutlined } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useState } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
@@ -42,7 +42,11 @@ export default function TrimSheet(props: Props) {
       placement="bottom"
       size="auto"
       onClose={onCancel}
-      title={clip ? `Edit · ${clip.name}` : "Edit clip"}
+      title={
+        <div className="truncate" style={{ maxWidth: "calc(100vw - 112px)" }}>
+          {clip ? `Edit · ${clip.name}` : "Edit clip"}
+        </div>
+      }
       destroyOnHidden
       styles={{ body: { paddingBottom: "calc(16px + env(safe-area-inset-bottom))" } }}
       style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
@@ -119,11 +123,11 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
         label="Drag the handles to choose what to keep"
       />
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         {(["start", "end"] as const).map((which) => {
           const value = which === "start" ? start : end;
           return (
-            <div key={which} className="rounded-2xl border border-line bg-soft p-2.5 text-center">
+            <div key={which} className="min-w-0 rounded-2xl border border-line bg-soft p-2.5 text-center">
               <button
                 type="button"
                 onClick={() => focus(value)}
@@ -133,12 +137,12 @@ function TrimBody({ clip, peaks, playing, getPosition, onPlaySelection, onStop, 
                 <div className="text-xs uppercase tracking-wider text-muted">{which === "start" ? "Start" : "End"}</div>
                 <div className="text-xl font-bold tabular-nums">{formatTime(value, true)}</div>
               </button>
-              <div className="flex justify-center gap-2">
-                <Button size="large" icon={<MinusOutlined />} onClick={() => nudge(which, -0.1)} aria-label={`${which} 0.1 seconds earlier`}>
-                  0.1s
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button className="!min-w-0 !px-0" onClick={() => nudge(which, -0.1)} aria-label={`${which} 0.1 seconds earlier`}>
+                  −0.1s
                 </Button>
-                <Button size="large" icon={<PlusOutlined />} onClick={() => nudge(which, 0.1)} aria-label={`${which} 0.1 seconds later`}>
-                  0.1s
+                <Button className="!min-w-0 !px-0" onClick={() => nudge(which, 0.1)} aria-label={`${which} 0.1 seconds later`}>
+                  +0.1s
                 </Button>
               </div>
             </div>

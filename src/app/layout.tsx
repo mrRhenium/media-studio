@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { Geist } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
+import { getBrandColor } from "@/lib/brand";
 import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import { APP_NAME, APP_TAGLINE } from "@/constants/app";
 import "./globals.css";
@@ -41,7 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={geistSans.variable} data-theme={theme} suppressHydrationWarning>
       <body>
         <AntdRegistry>
-          <Providers initialTheme={theme}>{children}</Providers>
+          <Providers initialTheme={theme} brand={getBrandColor()}>{children}</Providers>
         </AntdRegistry>
         <ServiceWorkerRegister />
       </body>

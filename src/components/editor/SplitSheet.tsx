@@ -1,6 +1,6 @@
 "use client";
 
-import { MinusOutlined, PauseCircleFilled, PlayCircleFilled, PlusOutlined } from "@ant-design/icons";
+import { PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useState } from "react";
 import Waveform from "@/components/editor/Waveform";
@@ -32,7 +32,11 @@ export default function SplitSheet(props: Props) {
       placement="bottom"
       size="auto"
       onClose={onCancel}
-      title={clip ? `Split · ${clip.name}` : "Split clip"}
+      title={
+        <div className="truncate" style={{ maxWidth: "calc(100vw - 112px)" }}>
+          {clip ? `Split · ${clip.name}` : "Split clip"}
+        </div>
+      }
       destroyOnHidden
       styles={{ body: { paddingBottom: "calc(16px + env(safe-area-inset-bottom))" } }}
       style={{ borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
@@ -99,19 +103,19 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
       <div className="rounded-2xl border border-line bg-soft p-2.5 text-center">
         <div className="text-xs uppercase tracking-wider text-muted">Split at</div>
         <div className="mb-1.5 text-xl font-bold tabular-nums">{formatTime(at, true)}</div>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button size="large" icon={<MinusOutlined />} onClick={() => nudge(-1)} aria-label="Split point 1 second earlier">
-            1s
-          </Button>
-          <Button size="large" icon={<MinusOutlined />} onClick={() => nudge(-0.1)} aria-label="Split point 0.1 seconds earlier">
-            0.1s
-          </Button>
-          <Button size="large" icon={<PlusOutlined />} onClick={() => nudge(0.1)} aria-label="Split point 0.1 seconds later">
-            0.1s
-          </Button>
-          <Button size="large" icon={<PlusOutlined />} onClick={() => nudge(1)} aria-label="Split point 1 second later">
-            1s
-          </Button>
+        <div className="grid grid-cols-4 gap-1.5">
+          {(
+            [
+              ["−1s", -1, "1 second earlier"],
+              ["−0.1s", -0.1, "0.1 seconds earlier"],
+              ["+0.1s", 0.1, "0.1 seconds later"],
+              ["+1s", 1, "1 second later"],
+            ] as const
+          ).map(([label, delta, words]) => (
+            <Button key={label} className="!min-w-0 !px-0" onClick={() => nudge(delta)} aria-label={`Split point ${words}`}>
+              {label}
+            </Button>
+          ))}
         </div>
       </div>
 
@@ -149,14 +153,14 @@ function SplitBody({ clip, peaks, playing, getPosition, onPreview, onStop, onCan
       <div className="grid grid-cols-2 gap-3 text-center text-sm">
         <div className="rounded-2xl border border-line bg-soft p-2.5">
           <div className="text-xs text-muted">
-            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#8b5cf6]" />
+            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand" />
             Part 1
           </div>
           <b className="text-base tabular-nums">{formatTime(at - start, true)}</b>
         </div>
         <div className="rounded-2xl border border-line bg-soft p-2.5">
           <div className="text-xs text-muted">
-            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#22d3ee]" />
+            <span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand-alt" />
             Part 2
           </div>
           <b className="text-base tabular-nums">{formatTime(end - at, true)}</b>

@@ -2,40 +2,74 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
+/*
+ * BRAND COLOR: change it here and nowhere else. Everything below, the Tailwind classes (bg-brand,
+ * text-brand-text, ...), the waveform canvas and the Ant Design theme (read by src/lib/brand.ts) follow it.
+ * Keep it on ONE line in the form `--brand: #rrggbb;` because src/lib/brand.ts reads it from this file.
+ */
+:root {
+  --brand: #ee6a1f;
+  --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
+  --brand-light: color-mix(in srgb, var(--brand) 65%, white);
+  --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
+}
+
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
+  --brand-text: var(--brand-light); /* brand-colored text: lighter on dark, darker on light, so it stays readable */
+  --brand-alt: var(--fg); /* the "other" color next to the brand (second half of a split) */
+  --brand-grad-text: linear-gradient(90deg, var(--brand), var(--brand-light));
   --bg: #0c0b16;
   --fg: #ffffff;
   --muted: rgba(255, 255, 255, 0.6);
   --line: rgba(255, 255, 255, 0.1);
   --soft: rgba(255, 255, 255, 0.05);
+  --surface: rgba(255, 255, 255, 0.07); /* cards that sit on the page (settings list) */
+  --nav-bg: #15131f; /* bottom navigation bar */
+  --nav-gray: rgba(255, 255, 255, 0.6); /* its icons and labels */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
   --header-bg: rgba(12, 11, 22, 0.8);
-  --glow-1: rgba(139, 92, 246, 0.2);
-  --glow-2: rgba(34, 211, 238, 0.12);
-  --wave: #8b5cf6;
+  --glow-1: color-mix(in srgb, var(--brand) 20%, transparent);
+  --glow-2: color-mix(in srgb, var(--brand-light) 12%, transparent);
+  --wave: var(--brand);
   --wave-dim: rgba(255, 255, 255, 0.22);
 }
 
 [data-theme="light"] {
   color-scheme: light;
+  --brand-text: var(--brand-dark);
+  --brand-grad-text: linear-gradient(90deg, var(--brand-dark), var(--brand));
   --bg: #f5f4fb;
   --fg: #16142a;
   --muted: rgba(22, 20, 42, 0.62);
   --line: rgba(22, 20, 42, 0.1);
   --soft: rgba(22, 20, 42, 0.04);
+  --surface: #ffffff;
+  --nav-bg: #ffffff;
+  --nav-gray: #64748b;
+  --shadow-card: 0 1px 3px rgba(22, 20, 42, 0.08), 0 4px 14px rgba(22, 20, 42, 0.04);
   --header-bg: rgba(245, 244, 251, 0.85);
-  --glow-1: rgba(139, 92, 246, 0.13);
-  --glow-2: rgba(34, 211, 238, 0.09);
-  --wave: #7c3aed;
+  --glow-1: color-mix(in srgb, var(--brand) 13%, transparent);
+  --glow-2: color-mix(in srgb, var(--brand-light) 9%, transparent);
+  --wave: var(--brand);
   --wave-dim: rgba(22, 20, 42, 0.22);
 }
 
 @theme inline {
+  --color-brand: var(--brand);
+  --color-brand-light: var(--brand-light);
+  --color-brand-dark: var(--brand-dark);
+  --color-brand-contrast: var(--brand-contrast);
+  --color-brand-text: var(--brand-text);
+  --color-brand-alt: var(--brand-alt);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-soft: var(--soft);
+  --color-surface: var(--surface);
+  --color-nav: var(--nav-bg);
+  --color-nav-gray: var(--nav-gray);
   --color-header: var(--header-bg);
 }
 

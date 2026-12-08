@@ -74,7 +74,7 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
         >
           <HolderOutlined />
         </button>
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#8b5cf6]/20 text-xs font-bold text-[#a78bfa]">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand/20 text-xs font-bold text-brand-text">
           {index + 1}
         </span>
         <button
@@ -88,7 +88,7 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
             {formatTime(length, true)}
             {trimmed ? ` · cut from ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}` : " · full length"}
           </div>
-          {effects.length > 0 && <div className="truncate text-xs text-[#a78bfa]">{effects.join(" · ")}</div>}
+          {effects.length > 0 && <div className="truncate text-xs text-brand-text">{effects.join(" · ")}</div>}
         </button>
         <Button
           type="text"
@@ -98,9 +98,9 @@ export default function ClipCard({ clip, index, peaks, playing, live, getPositio
           aria-label={playing ? `Stop ${clip.name}` : `Play ${clip.name}`}
           icon={
             playing ? (
-              <PauseCircleFilled style={{ fontSize: 30, color: "#8b5cf6" }} />
+              <PauseCircleFilled style={{ fontSize: 30, color: "var(--brand)" }} />
             ) : (
-              <PlayCircleFilled style={{ fontSize: 30, color: "#8b5cf6" }} />
+              <PlayCircleFilled style={{ fontSize: 30, color: "var(--brand)" }} />
             )
           }
         />

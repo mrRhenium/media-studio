@@ -1,0 +1,27 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+/**
+ * The brand color lives in ONE place: `--brand` in src/app/globals.css. Ant Design needs a real color
+ * value (it works out hover and pressed shades from it), so this reads that same line on the server
+ * instead of keeping a second copy. Server code only.
+ */
+const FALLBACK = "#ee6a1f"; // used only if globals.css can't be read or has no `--brand: #rrggbb;` line
+
+let cached: string | null = null;
+
+export function getBrandColor(): string {
+  if (cached) return cached;
+  let color = FALLBACK;
+  try {
+    const css = readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
+    const found = css.match(/--brand:\s*(#[0-9a-fA-F]{3,8})\s*;/);
+    if (found) color = found[1];
+    else console.warn("[media-studio] no `--brand: #rrggbb;` line in globals.css, using the fallback color");
+  } catch {
+    console.warn("[media-studio] couldn't read globals.css, using the fallback brand color");
+  }
+  // Re-read on every request while developing so a change shows up without a restart.
+  if (process.env.NODE_ENV === "production") cached = color;
+  return color;
+}

@@ -17,7 +17,8 @@ Deploy to Vercel as-is (no settings needed). Install and offline use need HTTPS 
 ## Placeholders to replace
 
 - Name, tagline, "Powered by" line: `src/constants/app.ts`
-- Logo: `public/icons/*.png`, `src/app/icon.png`, `src/app/apple-icon.png` (generated placeholders)
+- Brand color: the `--brand` line at the top of `src/app/globals.css`. Change it there and the whole app follows (Tailwind classes `bg-brand`, `text-brand-text`, the waveform, and the Ant Design theme).
+- Logo: replace `public/assets/new_logo.png`, then run `node scripts/generate-icons.cjs` (rebuilds `public/icons/*.png`, `src/app/icon.png`, `src/app/apple-icon.png`)
 
 ## How it works
 

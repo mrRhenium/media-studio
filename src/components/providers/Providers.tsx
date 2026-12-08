@@ -1,8 +1,8 @@
 "use client";
 
 import { App, ConfigProvider, theme as antdTheme } from "antd";
+import type { MapToken, SeedToken } from "antd/es/theme/interface";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { ACCENT } from "@/constants/app";
 
 export type ThemeMode = "dark" | "light";
 
@@ -16,9 +16,12 @@ export const useTheme = () => useContext(ThemeContext);
 export default function Providers({
   children,
   initialTheme,
+  brand,
 }: {
   children: React.ReactNode;
   initialTheme: ThemeMode;
+  /** The brand color, read from globals.css on the server (Ant Design needs a real color value). */
+  brand: string;
 }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
 
@@ -41,9 +44,13 @@ export default function Providers({
     <ThemeContext.Provider value={value}>
       <ConfigProvider
         theme={{
-          algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+          // The dark algorithm darkens the primary color on purpose. Pin it back to the exact brand color so
+          // buttons and sliders match the rest of the app in both themes.
+          algorithm: dark
+            ? [antdTheme.darkAlgorithm, (seed: SeedToken, map?: MapToken) => ({ ...(map as MapToken), colorPrimary: seed.colorPrimary })]
+            : antdTheme.defaultAlgorithm,
           token: {
-            colorPrimary: ACCENT,
+            colorPrimary: brand,
             colorBgBase: dark ? "#0c0b16" : "#ffffff",
             borderRadius: 14,
             fontSize: 15,
