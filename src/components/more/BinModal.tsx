@@ -151,18 +151,19 @@ function Body({
         className="flex items-center gap-2.5 px-3.5 py-3"
         style={{ borderBottom: "1px solid var(--line)" }}
       >
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-[15px] text-brand-text">
           <DeleteOutlined />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[18px] font-bold">
+        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">
           Recycle Bin
         </span>
         {count > 0 && (
           <Button
             danger
+            size="small"
             icon={<DeleteOutlined />}
             onClick={() => setEmptying(true)}
-            className="!font-bold"
+            className="!text-[13px] !font-bold"
           >
             Empty Bin
           </Button>
@@ -170,8 +171,8 @@ function Body({
       </div>
 
       <div className="flex flex-col gap-2.5 p-3.5">
-        <p className="m-0 flex items-start gap-2.5 rounded-xl bg-brand/10 px-3 py-2.5 text-[14px] leading-snug text-muted">
-          <InfoCircleOutlined className="mt-0.5 text-[17px] text-brand" />
+        <p className="m-0 flex items-start gap-2.5 rounded-xl bg-brand/10 px-3 py-2.5 text-[13px] leading-snug text-muted">
+          <InfoCircleOutlined className="mt-0.5 text-[15px] text-brand" />
           <span>
             Deleted items stay here for {BIN_DAYS} days, then are removed
             automatically.
@@ -265,7 +266,12 @@ function Body({
         />
 
         {/* Full-width Close, with space around it */}
-        <Button block size="large" onClick={onClose} className="!font-bold">
+        <Button
+          block
+          size="large"
+          onClick={onClose}
+          className="!text-[14px] !font-bold"
+        >
           Close
         </Button>
       </div>
@@ -319,9 +325,9 @@ function BinRow({
         )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <span className="truncate text-[16px] font-bold">{item.name}</span>
-        <span className="truncate text-[13px] text-muted">{meta}</span>
-        <span className="flex flex-wrap items-center gap-x-1 text-[12px] text-muted">
+        <span className="truncate text-[14px] font-bold">{item.name}</span>
+        <span className="truncate text-[12px] text-muted">{meta}</span>
+        <span className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted">
           <ClockCircleOutlined />
           Deleted {timeAgo(item.deletedAt)} ·{" "}
           <b

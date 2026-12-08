@@ -38,8 +38,8 @@ export default function CategoriesModal({ open, onClose }: Props) {
       width={420}
       closable={false}
       title={
-        <span className="flex items-center gap-2.5 text-[18px] font-bold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-[16px] font-bold">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-[15px] text-brand-text">
             <FolderOpenOutlined />
           </span>
           Categories
@@ -133,7 +133,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex flex-col gap-3 pt-1">
-      <p className="m-0 text-[14px] text-muted">
+      <p className="m-0 text-[13px] text-muted">
         Group your projects, then filter by category on the home page.
       </p>
 
@@ -150,12 +150,13 @@ function Body({ onClose }: { onClose: () => void }) {
             }}
             onPressEnter={() => void add()}
             size="large"
+            className="!text-[14px]"
             prefix={<EditOutlined className="text-muted" />}
           />
           <Button
             size="large"
             type="primary"
-            className="!px-5 !font-bold"
+            className="!px-5 !text-[14px] !font-bold"
             disabled={!name.trim()}
             loading={busy && editing === null}
             onClick={() => void add()}
@@ -185,7 +186,7 @@ function Body({ onClose }: { onClose: () => void }) {
             >
               {/* Sr. no. */}
               <span
-                className="grid h-9 min-w-9 shrink-0 place-items-center rounded-lg bg-brand/[0.12] px-1 text-[16px] font-semibold tabular-nums text-fg"
+                className="grid h-8 min-w-8 shrink-0 place-items-center rounded-lg bg-brand/[0.12] px-1 text-[14px] font-semibold tabular-nums text-fg"
                 aria-label={`Number ${i + 1}`}
               >
                 {i + 1}
@@ -223,10 +224,10 @@ function Body({ onClose }: { onClose: () => void }) {
               ) : (
                 <>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate text-[16px] font-bold">
+                    <span className="block truncate text-[14px] font-bold">
                       {c.name}
                     </span>
-                    <span className="block text-[13px] text-muted">
+                    <span className="block text-[12px] text-muted">
                       {counts.get(c.id) ?? 0} project
                       {(counts.get(c.id) ?? 0) === 1 ? "" : "s"}
                     </span>
@@ -234,7 +235,7 @@ function Body({ onClose }: { onClose: () => void }) {
                   <Button
                     type="text"
                     shape="circle"
-                    className="!h-9 !w-9 !min-w-9 !p-0 !bg-soft"
+                    className="!h-8 !w-8 !min-w-8 !p-0 !bg-soft"
                     aria-label={`Rename ${c.name}`}
                     icon={<EditOutlined />}
                     onClick={() => {
@@ -247,7 +248,7 @@ function Body({ onClose }: { onClose: () => void }) {
                     type="text"
                     shape="circle"
                     danger
-                    className="!h-9 !w-9 !min-w-9 !p-0 !bg-[#ff4d4f]/10"
+                    className="!h-8 !w-8 !min-w-8 !p-0 !bg-[#ff4d4f]/10"
                     aria-label={`Delete ${c.name}`}
                     icon={<DeleteOutlined />}
                     onClick={() => confirmDelete(c)}
@@ -262,7 +263,12 @@ function Body({ onClose }: { onClose: () => void }) {
         <div className="text-xs text-[#ff4d4f]">{error}</div>
       )}
 
-      <Button block size="large" onClick={onClose} className="!font-bold">
+      <Button
+        block
+        size="large"
+        onClick={onClose}
+        className="!text-[14px] !font-bold"
+      >
         Done
       </Button>
       <ConfirmModal

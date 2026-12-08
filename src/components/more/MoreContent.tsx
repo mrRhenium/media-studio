@@ -92,7 +92,7 @@ export default function MoreContent() {
           aria-label="Search More"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="!h-11 !rounded-xl !bg-soft !text-[15px]"
+          className="!h-10 !rounded-xl !bg-soft !text-[13px]"
         />
 
         <div className="flex flex-col gap-2.5">
@@ -104,12 +104,12 @@ export default function MoreContent() {
               className="flex w-full cursor-pointer items-center gap-3.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-fg"
               style={{ boxShadow: "var(--shadow-card)" }}
             >
-              <span className="relative grid h-[52px] w-[52px] shrink-0 place-items-center rounded-xl bg-brand/15 text-[24px] text-brand-text">
+              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[18px] text-brand-text">
                 {item.icon}
                 {/* Recycle Bin: how many items are waiting, as a badge on the icon */}
                 {item.key === "bin" && binCount > 0 && (
                   <span
-                    className="absolute -right-2 -top-2 grid h-[22px] min-w-[22px] place-items-center rounded-full px-1 text-[12px] font-bold leading-none tabular-nums"
+                    className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold leading-none tabular-nums"
                     style={{
                       background: "#e5412d",
                       color: "#ffffff",
@@ -122,16 +122,16 @@ export default function MoreContent() {
                 )}
               </span>
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-[18px] font-bold">
+                <span className="block text-[15px] font-bold">
                   {item.title}
                 </span>
-                <span className="mt-1 block text-[14px] text-muted">
+                <span className="mt-0.5 block text-[12px] text-muted">
                   {item.key === "bin"
                     ? `${binCount > 0 ? `${binCount} item${binCount === 1 ? "" : "s"}` : "Empty"} · kept for 7 days`
                     : item.description}
                 </span>
               </span>
-              <RightOutlined className="text-[15px] text-muted" />
+              <RightOutlined className="text-[12px] text-muted" />
             </button>
           ))}
           {!q && (
@@ -140,7 +140,7 @@ export default function MoreContent() {
               onClick={() => setOpen("help")}
               className="mt-1 flex w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-brand/10 px-3.5 py-3.5 text-left text-fg"
             >
-              <span className="text-[26px] text-brand">
+              <span className="text-[22px] text-brand">
                 <BulbOutlined />
               </span>
               <span
@@ -148,12 +148,12 @@ export default function MoreContent() {
                 style={{ borderLeft: "1.5px solid var(--brand)", opacity: 0.5 }}
               />
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-[16px] font-bold">Need Help?</span>
-                <span className="mt-0.5 block text-[14px] text-muted">
+                <span className="block text-[14px] font-bold">Need Help?</span>
+                <span className="mt-0.5 block text-[12px] text-muted">
                   Tips for using MediaStudio.
                 </span>
               </span>
-              <QuestionCircleOutlined className="text-[20px] text-brand" />
+              <QuestionCircleOutlined className="text-[18px] text-brand" />
             </button>
           )}
           {shown.length === 0 && (
