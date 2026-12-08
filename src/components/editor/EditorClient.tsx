@@ -211,7 +211,7 @@ export default function EditorClient() {
         if (!standalone && !localStorage.getItem("media-studio-install-tip")) {
           localStorage.setItem("media-studio-install-tip", "1");
           message.info({
-            content: "Tip: install Media Studio from the home page so your projects stay safe on this phone.",
+            content: "Tip: install MediaStudio from the home page so your projects stay safe on this phone.",
             duration: 8,
           });
         }

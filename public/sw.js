@@ -1,4 +1,4 @@
-/* Media Studio service worker.
+/* MediaStudio service worker.
  * Everything runs on the device, so the app should work with no internet once opened.
  * - Pages: network first, and every page that loads is kept so it opens offline later.
  * - Build files (/_next/static): cache first (the file names are hashed, so they never go stale).

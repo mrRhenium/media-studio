@@ -11,7 +11,7 @@ export default function SiteHeader() {
           {/* Served as-is (not through the image optimizer): the optimizer keeps old copies for hours after the file changes. */}
           <Image src="/icons/icon-192.png" alt="" width={36} height={36} priority unoptimized className="h-9 w-9 rounded-[22%]" />
           <span className="flex flex-col leading-none">
-            <span className="text-lg font-bold leading-[1.1] tracking-tight text-fg">{APP_NAME}</span>
+            <span className="font-brand text-xl font-semibold leading-[1.1] tracking-tight text-fg">{APP_NAME}</span>
             <span className="mt-px whitespace-nowrap text-[10px] font-medium leading-tight tracking-wide text-muted">
               {POWERED_BY}
             </span>

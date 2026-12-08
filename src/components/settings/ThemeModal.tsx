@@ -36,7 +36,7 @@ export default function ThemeModal({ open, onClose }: Props) {
         </span>
         <div>
           <div className="text-[17px] font-bold">App Theme</div>
-          <div className="mt-1 text-[13px] text-muted">Personalize how Media Studio looks.</div>
+          <div className="mt-1 text-[13px] text-muted">Personalize how MediaStudio looks.</div>
         </div>
 
         <div className="flex w-full items-center justify-between gap-3 rounded-[20px] border border-line bg-soft p-3.5 text-left">

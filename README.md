@@ -1,4 +1,4 @@
-# Media Studio
+# MediaStudio
 
 Cut, arrange and merge audio (music, voice notes, ringtones) in the browser. Phones first. Nothing is uploaded: all processing and storage happen on the user's device.
 

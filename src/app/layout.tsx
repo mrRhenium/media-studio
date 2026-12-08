@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { Geist } from "next/font/google";
+import { Geist, Outfit } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
 import { getBrandColor } from "@/lib/brand";
@@ -11,6 +11,13 @@ import "./globals.css";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+});
+
+// Used only for the app name in the header.
+const brandFont = Outfit({
+  variable: "--font-brand",
+  subsets: ["latin"],
+  weight: ["600", "700"],
 });
 
 export const metadata: Metadata = {
@@ -39,7 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme = (await cookies()).get("theme")?.value === "light" ? "light" : "dark";
 
   return (
-    <html lang="en" className={geistSans.variable} data-theme={theme} suppressHydrationWarning>
+    <html lang="en" className={`${geistSans.variable} ${brandFont.variable}`} data-theme={theme} suppressHydrationWarning>
       <body>
         <AntdRegistry>
           <Providers initialTheme={theme} brand={getBrandColor()}>{children}</Providers>

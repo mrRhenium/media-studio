@@ -1,4 +1,4 @@
-/** Minimal promise wrapper around IndexedDB. Everything Media Studio stores lives in this one database. */
+/** Minimal promise wrapper around IndexedDB. Everything MediaStudio stores lives in this one database. */
 
 /** Kept as "clipmix" (the app's first name) so projects saved before the rename still open. */
 const DB_NAME = "clipmix";
@@ -44,7 +44,7 @@ export function openDb(): Promise<IDBDatabase> {
       resolve(db);
     };
     open.onerror = () => reject(open.error ?? new Error("Could not open the database."));
-    open.onblocked = () => reject(new Error("The database is busy. Close other Media Studio tabs and try again."));
+    open.onblocked = () => reject(new Error("The database is busy. Close other MediaStudio tabs and try again."));
   }).catch((err) => {
     dbPromise = null;
     throw err;

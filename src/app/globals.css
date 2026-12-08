@@ -104,3 +104,8 @@ a {
 img {
   max-width: 100%;
 }
+
+/* App name font (loaded in layout.tsx). */
+.font-brand {
+  font-family: var(--font-brand), var(--font-geist-sans), sans-serif;
+}
