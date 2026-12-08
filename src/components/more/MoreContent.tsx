@@ -33,7 +33,7 @@ const ITEMS: Item[] = [
   {
     key: "bin",
     title: "Recycle Bin",
-    description: "Restore deleted items · cleared after 7 days",
+    description: "Restore deleted items",
     icon: <DeleteOutlined />,
   },
   {
@@ -99,23 +99,36 @@ export default function MoreContent() {
               key={item.key}
               type="button"
               onClick={() => setOpen(item.key)}
-              className="flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-line bg-surface p-3.5 text-left text-fg"
+              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left text-fg"
               style={{ boxShadow: "var(--shadow-card)" }}
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[19px] text-brand-text">
+              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[19px] text-brand-text">
                 {item.icon}
+                {/* Recycle Bin: how many items are waiting, as a badge on the icon */}
+                {item.key === "bin" && binCount > 0 && (
+                  <span
+                    className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold leading-none tabular-nums"
+                    style={{
+                      background: "var(--brand)",
+                      color: "var(--brand-contrast)",
+                      boxShadow: "0 0 0 2px var(--surface)",
+                    }}
+                    aria-label={`${binCount} items`}
+                  >
+                    {binCount > 99 ? "99+" : binCount}
+                  </span>
+                )}
               </span>
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-sm font-bold">{item.title}</span>
-                <span className="mt-0.5 block text-[14px] text-muted">
-                  {item.description}
+                <span className="block text-[15px] font-bold">
+                  {item.title}
+                </span>
+                <span className="mt-0.5 block text-[13px] text-muted">
+                  {item.key === "bin"
+                    ? `${binCount > 0 ? `${binCount} item${binCount === 1 ? "" : "s"}` : "Empty"} · kept for 7 days`
+                    : item.description}
                 </span>
               </span>
-              {item.key === "bin" && binCount > 0 && (
-                <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[12px] font-bold tabular-nums text-brand-text">
-                  {binCount}
-                </span>
-              )}
               <RightOutlined className="text-xs text-muted" />
             </button>
           ))}
