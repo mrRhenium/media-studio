@@ -10,11 +10,20 @@ interface Props {
   /** The current name. The popup is open while this is not null. */
   name: string | null;
   busy: boolean;
+  /** What is being renamed (changes the title and label). Default: a project. */
+  kind?: "project" | "clip";
   onSave: (name: string) => void;
   onCancel: () => void;
 }
 
-export default function RenameModal({ name, busy, onSave, onCancel }: Props) {
+export default function RenameModal({
+  name,
+  busy,
+  kind = "project",
+  onSave,
+  onCancel,
+}: Props) {
+  const noun = kind === "clip" ? "Clip" : "Project";
   return (
     <Modal
       rootClassName="dialog-modal"
@@ -31,12 +40,12 @@ export default function RenameModal({ name, busy, onSave, onCancel }: Props) {
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
             <EditOutlined />
           </span>
-          Rename project
+          Rename {noun.toLowerCase()}
         </span>
       }
     >
       {name !== null && (
-        <RenameBody initial={name} busy={busy} onSave={onSave} />
+        <RenameBody initial={name} busy={busy} noun={noun} onSave={onSave} />
       )}
     </Modal>
   );
@@ -45,10 +54,12 @@ export default function RenameModal({ name, busy, onSave, onCancel }: Props) {
 function RenameBody({
   initial,
   busy,
+  noun,
   onSave,
 }: {
   initial: string;
   busy: boolean;
+  noun: string;
   onSave: (name: string) => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -59,14 +70,14 @@ function RenameBody({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <div className="mb-1.5 text-[14px] text-muted">Project name</div>
+        <div className="mb-1.5 text-[14px] text-muted">{noun} name</div>
         <Input
           autoFocus
           size="large"
           value={value}
           maxLength={MAX_NAME_LENGTH}
-          placeholder="e.g. Wedding ringtone"
-          aria-label="Project name"
+          placeholder={noun === "Clip" ? "e.g. Intro" : "e.g. Wedding ringtone"}
+          aria-label={`${noun} name`}
           onChange={(e) => setValue(e.target.value)}
           onFocus={(e) => e.target.select()}
           onPressEnter={submit}

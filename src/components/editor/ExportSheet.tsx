@@ -1,8 +1,13 @@
 "use client";
 
-import { DownloadOutlined } from "@ant-design/icons";
-import { SheetFooterSingle, sheetProps } from "@/components/ui/sheet";
-import { Alert, Button, Drawer, Input, Progress, Segmented } from "antd";
+import {
+  DownloadOutlined,
+  FileTextOutlined,
+  InfoCircleOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
+import { SheetFooter, sheetProps } from "@/components/ui/sheet";
+import { Alert, Button, Drawer, Input, Progress } from "antd";
 import { useRef, useState } from "react";
 import { MP3_QUALITIES, WAV_TOTAL_MINUTES } from "@/constants/limits";
 import { renderMix } from "@/lib/audio/render";
@@ -71,6 +76,13 @@ export default function ExportSheet({
     }
   }
 
+  const untouched = format === "mp3" && kbps === 192 && custom === null;
+  const reset = () => {
+    setFormat("mp3");
+    setKbps(192);
+    setCustom(null);
+  };
+
   const close = () => {
     if (running) abort.current?.abort();
     setCustom(null);
@@ -85,8 +97,8 @@ export default function ExportSheet({
       mask={{ closable: !running }}
       closable={false}
       title={
-        <span className="flex items-center gap-2 text-[17px]">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand/15 text-sm text-brand-text">
+        <span className="flex items-center gap-2.5 text-[18px] font-bold">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
             <DownloadOutlined />
           </span>
           Download
@@ -99,8 +111,14 @@ export default function ExportSheet({
         }
       }}
       footer={
-        <SheetFooterSingle
-          button={{
+        <SheetFooter
+          left={{
+            label: "Reset",
+            icon: <ReloadOutlined />,
+            disabled: untouched || running,
+            onClick: reset,
+          }}
+          right={{
             label: running ? "Preparing…" : "Download",
             icon: <DownloadOutlined />,
             onClick: start,
@@ -110,36 +128,43 @@ export default function ExportSheet({
         />
       }
     >
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3.5">
         <div>
-          <div className="mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-muted">
-            File name
-          </div>
+          <Label>File name</Label>
           <Input
-            className="!text-[15px]"
+            size="large"
             value={name}
             onChange={(e) => setCustom(e.target.value)}
             maxLength={80}
             disabled={running}
             suffix={`.${effectiveFormat}`}
+            aria-label="File name"
           />
         </div>
 
         <div>
-          <div className="mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-muted">
-            Format
+          <Label>Format</Label>
+          <div
+            role="radiogroup"
+            aria-label="Format"
+            className="grid grid-cols-2 rounded-xl bg-soft"
+          >
+            {(
+              [
+                ["mp3", "MP3 (small)", false],
+                ["wav", "WAV (lossless)", wavTooLong],
+              ] as const
+            ).map(([value, label, off]) => (
+              <Tile
+                key={value}
+                selected={effectiveFormat === value}
+                disabled={running || off}
+                onClick={() => setFormat(value)}
+              >
+                {label}
+              </Tile>
+            ))}
           </div>
-          <Segmented<ExportFormat>
-            block
-            className="[&_.ant-segmented-item-label]:!text-[15px]"
-            value={effectiveFormat}
-            onChange={setFormat}
-            disabled={running}
-            options={[
-              { value: "mp3", label: "MP3 (small)" },
-              { value: "wav", label: "WAV (lossless)", disabled: wavTooLong },
-            ]}
-          />
           {wavTooLong && (
             <div className="mt-1 text-[13px] text-muted">
               WAV files are large, so WAV is limited to {WAV_TOTAL_MINUTES}{" "}
@@ -150,28 +175,38 @@ export default function ExportSheet({
 
         {effectiveFormat === "mp3" && (
           <div>
-            <div className="mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-muted">
-              Quality
+            <Label>Quality</Label>
+            <div
+              role="radiogroup"
+              aria-label="Quality in kbps"
+              className="grid grid-cols-4 gap-2"
+            >
+              {MP3_QUALITIES.map((q) => (
+                <Tile
+                  key={q}
+                  selected={kbps === q}
+                  disabled={running}
+                  onClick={() => setKbps(q)}
+                  soft
+                >
+                  {q}
+                </Tile>
+              ))}
             </div>
-            <Segmented<number>
-              block
-              className="[&_.ant-segmented-item-label]:!text-[15px]"
-              value={kbps}
-              onChange={setKbps}
-              disabled={running}
-              options={MP3_QUALITIES.map((q) => ({ value: q, label: `${q}` }))}
-            />
-            <div className="mt-1 text-[13px] text-muted">
-              kbps. Higher sounds better and makes a bigger file. 192 is a good
-              balance.
+            <div className="mt-2 flex items-center gap-2 text-[14px] text-muted">
+              <InfoCircleOutlined />
+              Higher sounds better and makes a bigger file.
             </div>
           </div>
         )}
 
-        <div className="rounded-xl border border-line bg-soft px-3 py-2 text-[14px] text-muted">
-          {project.clips.length} clip{project.clips.length === 1 ? "" : "s"} ·{" "}
-          {formatTime(total)} · about{" "}
-          <b className="text-fg">{formatBytes(estimate)}</b>
+        <div className="flex items-center gap-2.5 rounded-xl bg-soft px-3.5 py-3 text-[14px] text-muted">
+          <FileTextOutlined className="text-[18px]" />
+          <span>
+            {project.clips.length} clip{project.clips.length === 1 ? "" : "s"} ·{" "}
+            {formatTime(total)} · about{" "}
+            <b className="text-[15px] text-fg">{formatBytes(estimate)}</b>
+          </span>
         </div>
 
         {running && (
@@ -189,5 +224,50 @@ export default function ExportSheet({
         {error && <Alert type="error" showIcon title={error} />}
       </div>
     </Drawer>
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted">
+      {children}
+    </div>
+  );
+}
+
+/** One choice. By default the chosen one gets a soft brand tint; with `soft` it is a separate tile and the chosen one is filled. */
+function Tile({
+  selected,
+  disabled,
+  onClick,
+  soft,
+  children,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  soft?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onClick}
+      style={selected && soft ? { background: "var(--brand-grad)" } : undefined}
+      className={`rounded-xl border py-3 text-[15px] ${
+        soft ? "bg-soft" : "bg-transparent"
+      } ${
+        selected
+          ? soft
+            ? "border-transparent font-bold text-brand-contrast"
+            : "border-brand/40 bg-brand/15 font-semibold text-fg"
+          : "border-transparent font-medium text-fg"
+      } ${disabled && !selected ? "cursor-not-allowed opacity-45" : "cursor-pointer"}`}
+    >
+      {children}
+    </button>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import {
-  CustomerServiceFilled,
+  ClockCircleOutlined,
+  CustomerServiceOutlined,
   DeleteOutlined,
   FolderOpenOutlined,
   InfoCircleOutlined,
@@ -147,31 +148,30 @@ function Body({
     <div className="flex flex-col">
       {/* Header: title on the left, Empty bin on the right */}
       <div
-        className="flex items-center gap-2.5 px-3.5 py-2.5"
+        className="flex items-center gap-2.5 px-3.5 py-3"
         style={{ borderBottom: "1px solid var(--line)" }}
       >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
           <DeleteOutlined />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">
+        <span className="min-w-0 flex-1 truncate text-[18px] font-bold">
           Recycle Bin
         </span>
         {count > 0 && (
           <Button
             danger
-            size="small"
             icon={<DeleteOutlined />}
             onClick={() => setEmptying(true)}
-            className="!text-[13px] !font-semibold"
+            className="!font-bold"
           >
-            Empty bin
+            Empty Bin
           </Button>
         )}
       </div>
 
       <div className="flex flex-col gap-2.5 p-3.5">
-        <p className="m-0 flex items-start gap-1.5 text-[12px] leading-snug text-muted">
-          <InfoCircleOutlined className="mt-px" />
+        <p className="m-0 flex items-start gap-2.5 rounded-xl bg-brand/10 px-3 py-2.5 text-[14px] leading-snug text-muted">
+          <InfoCircleOutlined className="mt-0.5 text-[17px] text-brand" />
           <span>
             Deleted items stay here for {BIN_DAYS} days, then are removed
             automatically.
@@ -196,7 +196,10 @@ function Body({
         ) : (
           <>
             {/* One thin-lined list; each row has its own Restore and Delete icons. */}
-            <div className="max-h-[48vh] overflow-y-auto rounded-xl border border-line">
+            <div
+              className="max-h-[48vh] overflow-y-auto rounded-xl border border-line bg-surface"
+              style={{ boxShadow: "var(--shadow-card)" }}
+            >
               {items.map((item, i) => (
                 <BinRow
                   key={`${item.kind}-${item.id}`}
@@ -262,7 +265,7 @@ function Body({
         />
 
         {/* Full-width Close, with space around it */}
-        <Button block size="large" onClick={onClose}>
+        <Button block size="large" onClick={onClose} className="!font-bold">
           Close
         </Button>
       </div>
@@ -299,30 +302,31 @@ function BinRow({
 
   return (
     <div
-      className="flex items-center gap-2.5 py-2 pl-2.5 pr-1"
+      className="flex items-center gap-1.5 px-2.5 py-3"
       style={first ? undefined : { borderTop: "1px solid var(--line)" }}
     >
       <span
-        className="grid h-5 min-w-5 shrink-0 place-items-center text-[12px] font-semibold tabular-nums text-muted"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-soft text-[12px] font-semibold tabular-nums"
         aria-label={`Number ${no}`}
       >
         {no}
       </span>
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-soft text-[16px] text-muted">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-soft text-[18px]">
         {item.kind === "project" ? (
-          <CustomerServiceFilled />
+          <CustomerServiceOutlined />
         ) : (
           <FolderOpenOutlined />
         )}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-px leading-tight">
-        <span className="truncate text-[14px] font-semibold">{item.name}</span>
-        <span className="truncate text-[12px] text-muted">{meta}</span>
-        <span className="text-[11px] text-muted">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+        <span className="truncate text-[16px] font-bold">{item.name}</span>
+        <span className="truncate text-[13px] text-muted">{meta}</span>
+        <span className="flex flex-wrap items-center gap-x-1 text-[12px] text-muted">
+          <ClockCircleOutlined />
           Deleted {timeAgo(item.deletedAt)} ·{" "}
           <b
-            className="font-semibold"
-            style={soon ? { color: "#d9363e" } : undefined}
+            className="font-bold"
+            style={soon ? { color: "#d9363e" } : { color: "var(--fg)" }}
           >
             {daysLeft === 0
               ? "deleting today"
@@ -330,32 +334,28 @@ function BinRow({
           </b>
         </span>
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-0.5">
+      <span className="ml-auto flex shrink-0 items-center gap-1">
         <Button
           type="text"
-          size="small"
+          shape="circle"
           loading={busy}
           onClick={onRestore}
           aria-label={`Restore ${item.name}`}
           title="Restore"
           icon={<UndoOutlined />}
-          className="!gap-1 !px-1.5 !text-[13px] !font-semibold !text-brand-text"
-        >
-          <span className="max-[381px]:hidden">Restore</span>
-        </Button>
+          className="!h-8 !w-8 !min-w-8 !p-0 !bg-brand/[0.12] !text-brand"
+        />
         <Button
           type="text"
-          size="small"
+          shape="circle"
           danger
           disabled={busy}
           onClick={onDelete}
           aria-label={`Delete ${item.name} forever`}
           title="Delete forever"
           icon={<DeleteOutlined />}
-          className="!gap-1 !px-1.5 !text-[13px] !font-semibold"
-        >
-          <span className="max-[381px]:hidden">Delete</span>
-        </Button>
+          className="!h-8 !w-8 !min-w-8 !p-0 !bg-[#ff4d4f]/10"
+        />
       </span>
     </div>
   );

@@ -507,6 +507,19 @@ export default function EditorClient() {
     }, "Moved a clip");
   };
 
+  const [renameClipId, setRenameClipId] = useState<string | null>(null);
+  const renameClip = (id: string, name: string) => {
+    const old = clips.find((c) => c.id === id)?.name ?? "";
+    setRenameClipId(null);
+    void commit(
+      (p) => ({
+        ...p,
+        clips: p.clips.map((c) => (c.id === id ? { ...c, name } : c)),
+      }),
+      `Renamed “${old}”`,
+    );
+  };
+
   const duplicate = (clip: Clip) => {
     player.stop();
     void commit((p) => {
@@ -991,6 +1004,7 @@ export default function EditorClient() {
                       player.stop();
                       setSplitId(clip.id);
                     }}
+                    onRename={() => setRenameClipId(clip.id)}
                     onDuplicate={() => duplicate(clip)}
                     onRemove={() => confirmRemove(clip)}
                   />
@@ -1146,6 +1160,14 @@ export default function EditorClient() {
         project={project}
         onClose={() => setExportOpen(false)}
         onExported={onExported}
+      />
+
+      <RenameModal
+        kind="clip"
+        name={clips.find((c) => c.id === renameClipId)?.name ?? null}
+        busy={false}
+        onSave={(name) => renameClip(renameClipId!, name)}
+        onCancel={() => setRenameClipId(null)}
       />
 
       <LeaveModal

@@ -3,6 +3,7 @@
 import {
   CopyOutlined,
   DeleteOutlined,
+  EditOutlined,
   MoreOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
@@ -38,6 +39,7 @@ interface Props {
   onSeek: (t: number) => void;
   onTrim: () => void;
   onSplit: () => void;
+  onRename: () => void;
   onDuplicate: () => void;
   onRemove: () => void;
 }
@@ -54,6 +56,7 @@ export default function ClipCard({
   onSeek,
   onTrim,
   onSplit,
+  onRename,
   onDuplicate,
   onRemove,
 }: Props) {
@@ -176,6 +179,7 @@ export default function ClipCard({
                 label: "Split into two",
                 disabled: length < MIN_SPLIT_LENGTH,
               },
+              { key: "rename", icon: <EditOutlined />, label: "Rename" },
               { key: "dup", icon: <CopyOutlined />, label: "Duplicate" },
               {
                 key: "rm",
@@ -189,9 +193,11 @@ export default function ClipCard({
                 ? onTrim()
                 : key === "split"
                   ? onSplit()
-                  : key === "dup"
-                    ? onDuplicate()
-                    : onRemove(),
+                  : key === "rename"
+                    ? onRename()
+                    : key === "dup"
+                      ? onDuplicate()
+                      : onRemove(),
           }}
         >
           <Button
