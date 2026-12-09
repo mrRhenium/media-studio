@@ -33,7 +33,8 @@ export const metadata: Metadata = {
 };
 
 export async function generateViewport(): Promise<Viewport> {
-  const light = (await cookies()).get("theme")?.value === "light";
+  // Light unless the user has chosen dark in App Theme.
+  const light = (await cookies()).get("theme")?.value !== "dark";
   return {
     width: "device-width",
     initialScale: 1,
@@ -43,7 +44,7 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const theme = (await cookies()).get("theme")?.value === "light" ? "light" : "dark";
+  const theme = (await cookies()).get("theme")?.value === "dark" ? "dark" : "light";
 
   return (
     <html lang="en" className={`${geistSans.variable} ${brandFont.variable}`} data-theme={theme} suppressHydrationWarning>

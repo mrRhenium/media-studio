@@ -14,7 +14,7 @@ import {
 export type ThemeMode = "dark" | "light";
 
 const ThemeContext = createContext<{ theme: ThemeMode; toggle: () => void }>({
-  theme: "dark",
+  theme: "light",
   toggle: () => {},
 });
 
