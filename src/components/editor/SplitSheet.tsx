@@ -3,13 +3,18 @@
 import {
   PauseCircleFilled,
   PlayCircleFilled,
+  RedoOutlined,
   ScissorOutlined,
+  SearchOutlined,
+  UndoOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
 } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Waveform from "@/components/editor/Waveform";
 import {
-  SheetFooter,
+  SheetFooterPair,
   SheetSection,
   sheetProps,
   useSheetFooterSlot,
@@ -32,7 +37,6 @@ interface Props {
 }
 
 const MIN_SPAN = 4; // closest zoom: 4 seconds across the screen
-const HEAR_SECONDS = 2.5; // how much is played before / after the cut point
 
 export default function SplitSheet(props: Props) {
   const { clip, onCancel } = props;
@@ -40,19 +44,24 @@ export default function SplitSheet(props: Props) {
   return (
     <Drawer
       {...sheetProps}
-      size="88dvh"
+      size="94dvh"
+      closable={false}
       open={!!clip}
       onClose={onCancel}
       title={
-        <span
-          className="flex items-center gap-2 text-[16px]"
-          style={{ maxWidth: "calc(100vw - 90px)" }}
-        >
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/15 text-sm text-brand-text">
+        <span className="flex w-full items-center gap-2.5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
             <ScissorOutlined />
           </span>
-          <span className="truncate">
-            {clip ? `Split · ${clip.name}` : "Split clip"}
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block text-[17px] font-bold">Split Clip</span>
+            <span className="block truncate text-[12px] font-normal text-muted">
+              {clip?.name ?? ""}
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-[12px] font-semibold text-brand-text">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+            Editing
           </span>
         </span>
       }
@@ -104,8 +113,32 @@ function SplitBody({
   // The marker snaps to tenths of a second, the same steps as the nudge buttons and the time shown.
   const place = (t: number) =>
     setAt(Math.min(Math.max(lo, Math.round(t * 10) / 10), hi));
+  // Undo / Redo for the split point, only inside this sheet.
+  const [past, setPast] = useState<number[]>([]);
+  const [future, setFuture] = useState<number[]>([]);
+  const remember = () => {
+    setPast((p) => [...p.slice(-49), at]);
+    setFuture([]);
+  };
+  const undo = () => {
+    const prev = past[past.length - 1];
+    if (prev === undefined) return;
+    onStop();
+    setPast(past.slice(0, -1));
+    setFuture((f) => [...f, at]);
+    setAt(prev);
+  };
+  const redo = () => {
+    const next = future[future.length - 1];
+    if (next === undefined) return;
+    onStop();
+    setFuture(future.slice(0, -1));
+    setPast((p) => [...p, at]);
+    setAt(next);
+  };
   const nudge = (delta: number) => {
     onStop();
+    remember();
     place(at + delta);
   };
 
@@ -116,11 +149,93 @@ function SplitBody({
     setViewStart(clampView(centre - nextSpan / 2, nextSpan));
   };
 
-  const hear = (from: number, to: number) =>
-    playing ? onStop() : onPreview(from, to);
+  // Which of the two buttons started the sound, so only that one shows "Stop".
+  const [side, setSide] = useState<"before" | "after" | null>(null);
+  const heard = playing ? side : null;
+  // "Listen from": the spot the sound starts at. Drag it to hear just the part you care about.
+  const [listen, setListen] = useState(start);
+  const scrubbing = useRef(false);
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => {
+      if (scrubbing.current) return;
+      const pos = getPosition();
+      if (pos && pos.key === "trim") setListen(pos.sourceTime);
+    }, 150);
+    return () => clearInterval(t);
+  }, [playing, getPosition]);
+  const listenAt = Math.min(Math.max(start, listen), end);
+
+  // Where each button starts: at the listen spot if it lies in that part, else at the part's beginning.
+  const beforeFrom = listenAt < at - 0.2 ? listenAt : start;
+  const afterFrom = listenAt >= at && listenAt < end - 0.2 ? listenAt : at;
+
+  const hear = (which: "before" | "after", from: number, to: number) => {
+    if (heard === which) {
+      onStop();
+      return;
+    }
+    setSide(which);
+    onPreview(from, to);
+  };
+
+  const seek = (t: number) => {
+    scrubbing.current = false;
+    setListen(t);
+    if (!heard) return;
+    // Already playing a part: carry on from the new spot (or from the cut, if it's in the other part).
+    if (heard === "before") onPreview(t < at - 0.2 ? t : start, at);
+    else onPreview(t >= at && t < end - 0.2 ? t : at, end);
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      {/* Undo / Redo for the split point */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {(
+          [
+            ["Undo", undo, past.length, <UndoOutlined key="u" />],
+            ["Redo", redo, future.length, <RedoOutlined key="r" />],
+          ] as const
+        ).map(([word, run, count, icon]) => (
+          <button
+            key={word}
+            type="button"
+            onClick={run}
+            disabled={count === 0}
+            aria-label={count ? `${word} (${count})` : word}
+            className="flex min-w-0 items-center justify-center gap-2 rounded-xl border-0 bg-surface px-3 py-2.5 text-fg"
+            style={{
+              cursor: count === 0 ? "not-allowed" : "pointer",
+              opacity: count === 0 ? 0.5 : 1,
+              boxShadow: "var(--shadow-card)",
+            }}
+          >
+            <span className="text-[17px] opacity-80">{icon}</span>
+            <span className="text-[15px] font-bold">{word}</span>
+            {count > 0 && (
+              <span
+                className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-[12px] font-bold leading-none tabular-nums"
+                style={{
+                  background:
+                    "color-mix(in srgb, var(--brand) 16%, transparent)",
+                  color: "var(--brand-text)",
+                }}
+              >
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="-mb-1.5 flex items-center justify-between">
+        <span className="text-[15px] font-bold">Audio Waveform</span>
+        <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
+          <SearchOutlined />
+          Zoom {zoom.toFixed(1)}×
+        </span>
+      </div>
       <Waveform
         peaks={peaks}
         viewStart={viewFrom}
@@ -130,20 +245,73 @@ function SplitBody({
         duration={clip.sourceDuration}
         height={140}
         minGap={MIN_CLIP_SECONDS}
-        onDragStart={onStop}
+        onDragStart={() => {
+          onStop();
+          remember();
+        }}
         marker={at}
         onMarker={place}
         playing={playing}
         getPlayhead={getPlayhead}
         label="Tap or drag to choose where to split"
       />
+      {/* Times at both ends, and the split time as a tag under the marker */}
+      <div className="relative -mt-1.5 flex h-7 items-start justify-between text-[12px] tabular-nums text-muted">
+        <span>{formatTime(viewFrom, true)}</span>
+        <span
+          className="absolute top-0 whitespace-nowrap rounded-full bg-brand/15 px-2.5 py-0.5 text-[12px] font-semibold text-brand-text"
+          style={{
+            left: `${Math.min(86, Math.max(14, ((at - viewFrom) / span) * 100))}%`,
+            transform: "translateX(-50%)",
+          }}
+        >
+          Split · {formatTime(at, true)}
+        </span>
+        <span>{formatTime(viewFrom + span, true)}</span>
+      </div>
+
+      {/* Zoom control right under the waveform it changes */}
+      {maxZoom > 1.05 && (
+        <div className="-mt-1 flex flex-col gap-0.5">
+          <div className="flex items-center gap-2.5">
+            <ZoomOutOutlined className="text-[16px] text-muted" />
+            <Slider
+              className="player-slider !my-1.5 min-w-0 flex-1"
+              min={1}
+              max={maxZoom}
+              step={0.1}
+              value={zoom}
+              onChange={changeZoom}
+              tooltip={{ formatter: (v) => `${(v ?? 1).toFixed(1)}×` }}
+              aria-label="Zoom"
+            />
+            <ZoomInOutlined className="text-[16px] text-muted" />
+          </div>
+          {zoom > 1.05 && (
+            <div className="flex items-center gap-2.5">
+              <span className="w-4 shrink-0 text-center text-[13px] text-muted">
+                ↔
+              </span>
+              <Slider
+                className="player-slider !my-1.5 min-w-0 flex-1"
+                min={start}
+                max={Math.max(start + 0.1, end - span)}
+                step={0.05}
+                value={viewFrom}
+                onChange={(v) => setViewStart(clampView(v))}
+                tooltip={{ formatter: (v) => formatTime(v ?? 0, true) }}
+                aria-label="Move along the waveform"
+              />
+              <span className="w-4 shrink-0" />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Where to split, with fine steps */}
-      <div className="rounded-xl border border-line bg-soft p-2.5 text-center">
-        <div className="text-[12px] font-semibold uppercase tracking-wider text-muted">
-          Split at
-        </div>
-        <div className="mb-2 text-[22px] font-bold leading-tight tabular-nums">
+      <div className="rounded-xl border border-line bg-soft p-3 text-center">
+        <div className="text-[15px] font-semibold">Split Position</div>
+        <div className="mb-2.5 text-[28px] font-bold leading-tight tabular-nums">
           {formatTime(at, true)}
         </div>
         <div className="grid grid-cols-4 gap-1.5">
@@ -167,81 +335,83 @@ function SplitBody({
         </div>
       </div>
 
-      {maxZoom > 1.05 && (
-        <SheetSection>
-          <div className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-[13px] text-muted">Zoom</span>
-            <Slider
-              className="flex-1"
-              min={1}
-              max={maxZoom}
-              step={0.1}
-              value={zoom}
-              onChange={changeZoom}
-              tooltip={{ formatter: (v) => `${(v ?? 1).toFixed(1)}×` }}
-            />
-          </div>
-          {zoom > 1.05 && (
-            <div className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-[13px] text-muted">Move</span>
-              <Slider
-                className="flex-1"
-                min={start}
-                max={Math.max(start + 0.1, end - span)}
-                step={0.05}
-                value={viewFrom}
-                onChange={(v) => setViewStart(clampView(v))}
-                tooltip={{ formatter: (v) => formatTime(v ?? 0, true) }}
+      {/* The two resulting parts, as two separate cards */}
+      <div className="grid grid-cols-2 gap-2.5 text-center">
+        {(
+          [
+            ["Part 1", "Before split", at - start, "bg-brand"],
+            ["Part 2", "After split", end - at, "bg-brand-alt"],
+          ] as const
+        ).map(([name, note, secs, dot]) => (
+          <div
+            key={name}
+            className="rounded-xl border border-line bg-soft px-2 py-2.5"
+          >
+            <div className="text-[13px] text-muted">
+              <span
+                className={`mr-1.5 inline-block h-2 w-2 rounded-full ${dot}`}
               />
+              {name}
             </div>
-          )}
-        </SheetSection>
-      )}
-
-      {/* The two resulting parts: one bordered group, split by a thin line */}
-      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-soft text-center">
-        <div className="p-2.5">
-          <div className="text-[13px] text-muted">
-            <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-brand" />
-            Part 1
+            <b className="text-[20px] tabular-nums">{formatTime(secs, true)}</b>
+            <div className="text-[12px] text-muted">{note}</div>
           </div>
-          <b className="text-[18px] tabular-nums">
-            {formatTime(at - start, true)}
-          </b>
-        </div>
-        <div className="p-2.5" style={{ borderLeft: "1px solid var(--line)" }}>
-          <div className="text-[13px] text-muted">
-            <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-brand-alt" />
-            Part 2
-          </div>
-          <b className="text-[18px] tabular-nums">
-            {formatTime(end - at, true)}
-          </b>
-        </div>
+        ))}
       </div>
 
       <SheetSection>
+        {/* Preview Playback: pick where the sound starts, so there's no need to hear a whole part */}
+        <div className="mb-2.5">
+          <div className="text-[15px] font-bold">Preview Playback</div>
+          <div className="flex items-center gap-3">
+            <b className="w-[52px] shrink-0 text-[15px] tabular-nums">
+              {formatTime(listenAt - start, true)}
+            </b>
+            <Slider
+              className="player-slider !my-2 min-w-0 flex-1"
+              min={start}
+              max={end}
+              step={0.1}
+              value={listenAt}
+              tooltip={{ open: false }}
+              onChange={(v) => {
+                scrubbing.current = true;
+                setListen(v);
+              }}
+              onChangeComplete={seek}
+              aria-label="Start listening at"
+            />
+            <span className="w-[52px] shrink-0 text-right text-[14px] tabular-nums text-muted">
+              {formatTime(length, true)}
+            </span>
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-2.5">
           <Button
-            icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
-            onClick={() => hear(Math.max(start, at - HEAR_SECONDS), at)}
+            icon={
+              heard === "before" ? <PauseCircleFilled /> : <PlayCircleFilled />
+            }
+            onClick={() => hear("before", beforeFrom, at)}
           >
-            {playing ? "Stop" : "Hear before"}
+            {heard === "before" ? "Stop" : "Hear before"}
           </Button>
           <Button
-            icon={playing ? <PauseCircleFilled /> : <PlayCircleFilled />}
-            onClick={() => hear(at, Math.min(end, at + HEAR_SECONDS))}
+            icon={
+              heard === "after" ? <PauseCircleFilled /> : <PlayCircleFilled />
+            }
+            onClick={() => hear("after", afterFrom, end)}
           >
-            {playing ? "Stop" : "Hear after"}
+            {heard === "after" ? "Stop" : "Hear after"}
           </Button>
         </div>
       </SheetSection>
 
       {mount(
-        <SheetFooter
+        <SheetFooterPair
           left={{ label: "Cancel", onClick: onCancel }}
           right={{
             label: "Split into two clips",
+            icon: <ScissorOutlined />,
             onClick: () => {
               onStop();
               onApply(at);

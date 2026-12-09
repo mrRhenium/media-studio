@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { Geist, Outfit } from "next/font/google";
+import { Inter } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
 import { getBrandColor, getRadius } from "@/lib/brand";
@@ -8,16 +8,12 @@ import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import { APP_NAME, APP_TAGLINE } from "@/constants/app";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// The one font for the whole app (loaded and served with the app, so it also works offline).
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-});
-
-// Used only for the app name in the header.
-const brandFont = Outfit({
-  variable: "--font-brand",
-  subsets: ["latin"],
-  weight: ["600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -43,14 +39,30 @@ export async function generateViewport(): Promise<Viewport> {
   };
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const theme = (await cookies()).get("theme")?.value === "dark" ? "dark" : "light";
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const theme =
+    (await cookies()).get("theme")?.value === "dark" ? "dark" : "light";
 
   return (
-    <html lang="en" className={`${geistSans.variable} ${brandFont.variable}`} data-theme={theme} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={inter.variable}
+      data-theme={theme}
+      suppressHydrationWarning
+    >
       <body>
         <AntdRegistry>
-          <Providers initialTheme={theme} brand={getBrandColor()} radius={getRadius()}>{children}</Providers>
+          <Providers
+            initialTheme={theme}
+            brand={getBrandColor()}
+            radius={getRadius()}
+          >
+            {children}
+          </Providers>
         </AntdRegistry>
         <ServiceWorkerRegister />
       </body>

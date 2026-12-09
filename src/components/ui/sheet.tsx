@@ -47,7 +47,7 @@ interface ButtonProps {
   loading?: boolean;
 }
 
-/** Two buttons filling the bottom edge of a sheet: a quiet one on the left, the main action on the right. */
+/** Two buttons at the bottom of a sheet: a quiet one on the left, a thin divider, and the main action as a rounded button on the right. */
 export function SheetFooter({
   left,
   right,
@@ -56,17 +56,22 @@ export function SheetFooter({
   right: ButtonProps;
 }) {
   return (
-    <div className="grid grid-cols-2">
+    <div className="flex items-center gap-2.5 px-3.5 py-2.5">
       <Button
         block
         type="text"
         icon={left.icon}
         disabled={left.disabled}
         onClick={left.onClick}
-        className="!h-12 !rounded-none !text-[16px] !text-fg"
+        className="!h-12 !min-w-0 !flex-1 !rounded-xl !text-[16px] !font-semibold !text-fg"
       >
         {left.label}
       </Button>
+      <span
+        aria-hidden="true"
+        className="h-8 w-px shrink-0"
+        style={{ background: "var(--line)" }}
+      />
       <Button
         block
         type="primary"
@@ -74,7 +79,51 @@ export function SheetFooter({
         disabled={right.disabled}
         loading={right.loading}
         onClick={right.onClick}
-        className="!h-12 !rounded-none !text-[16px]"
+        className="!h-12 !min-w-0 !flex-[1.7] !rounded-xl !text-[16px] !font-semibold"
+        style={{
+          boxShadow: right.disabled
+            ? undefined
+            : "0 6px 16px color-mix(in srgb, var(--brand) 28%, transparent)",
+        }}
+      >
+        {right.label}
+      </Button>
+    </div>
+  );
+}
+
+/** Two equal buttons side by side, same size as the editor's Play all / Download bar: an outlined one and a filled one. */
+export function SheetFooterPair({
+  left,
+  right,
+}: {
+  left: ButtonProps;
+  right: ButtonProps;
+}) {
+  return (
+    <div className="flex gap-2 px-3 py-2.5">
+      <Button
+        size="large"
+        icon={left.icon}
+        disabled={left.disabled}
+        onClick={left.onClick}
+        className="!h-11 !min-w-0 !flex-1 !px-3 !font-bold"
+      >
+        {left.label}
+      </Button>
+      <Button
+        size="large"
+        type="primary"
+        icon={right.icon}
+        disabled={right.disabled}
+        loading={right.loading}
+        onClick={right.onClick}
+        className="!h-11 !min-w-0 !flex-1 !px-3 !font-bold"
+        style={{
+          boxShadow: right.disabled
+            ? undefined
+            : "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
+        }}
       >
         {right.label}
       </Button>

@@ -114,8 +114,19 @@ body {
     var(--bg);
   color: var(--fg);
   background-attachment: fixed;
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  font-synthesis: none; /* never fake a bold or italic: use the real Inter weights */
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Form controls don't inherit the font by default, so make them. */
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
 }
 
 a {
@@ -129,7 +140,7 @@ img {
 
 /* App name font (loaded in layout.tsx). */
 .font-brand {
-  font-family: var(--font-brand), var(--font-geist-sans), sans-serif;
+  font-family: var(--font-inter), "Inter", sans-serif;
 }
 
 /* Pop-up menus (the ⋮ menus): tighter corners, and a thin line between the options. */
@@ -212,21 +223,44 @@ img {
   padding: 0 !important;
 }
 
-/* Seek slider in the player popup: a thicker bar that is easy to grab on a phone. */
-.player-slider .ant-slider-rail,
+/* Seek sliders (player popup, editor bar, split preview): a thick bar that is easy to grab on a phone.
+   Filled part is the brand gradient, the dot is white with a brand ring and a soft shadow. */
+.player-slider .ant-slider-rail {
+  height: 6px !important;
+  border-radius: 3px !important;
+  background: color-mix(in srgb, var(--fg) 10%, transparent) !important;
+}
 .player-slider .ant-slider-track {
-  height: 6px;
-  border-radius: 3px;
+  height: 6px !important;
+  border-radius: 3px !important;
+  background: var(--brand-grad) !important;
+}
+.player-slider:hover .ant-slider-rail {
+  background: color-mix(in srgb, var(--fg) 14%, transparent) !important;
 }
 .player-slider .ant-slider-handle {
-  width: 18px;
-  height: 18px;
-  inset-block-start: -2px;
+  width: 16px !important;
+  height: 16px !important;
+  inset-block-start: -1px !important;
 }
-.player-slider .ant-slider-handle::before,
+.player-slider .ant-slider-handle::before {
+  inset-inline-start: 0 !important;
+  inset-block-start: 0 !important;
+  width: 16px !important;
+  height: 16px !important;
+}
 .player-slider .ant-slider-handle::after {
-  width: 18px;
-  height: 18px;
+  inset-inline-start: 0 !important;
+  inset-block-start: 0 !important;
+  width: 16px !important;
+  height: 16px !important;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px var(--brand), 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+}
+.player-slider:hover .ant-slider-handle::after,
+.player-slider .ant-slider-handle:active::after,
+.player-slider .ant-slider-handle:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--brand), 0 0 0 6px color-mix(in srgb, var(--brand) 22%, transparent), 0 2px 8px rgba(0, 0, 0, 0.25) !important;
 }
 
 /* Player popup: soft gradient card (brand tint at the top fading to the page color). */

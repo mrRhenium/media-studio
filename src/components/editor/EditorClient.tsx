@@ -1029,7 +1029,7 @@ export default function EditorClient() {
               step={0.1}
               value={Math.min(shownSeconds, totalSeconds)}
               disabled={clips.length === 0 || damaged}
-              tooltip={{ formatter: (v) => formatTime(v ?? 0) }}
+              tooltip={{ open: false }}
               onChange={(v) => setScrubTo(v)}
               onChangeComplete={(v) => {
                 setScrubTo(null);

@@ -154,7 +154,7 @@ function PlayerBody({
           max={Math.max(total, 0.1)}
           step={0.1}
           value={shown}
-          tooltip={{ formatter: (v) => formatTime(v ?? 0) }}
+          tooltip={{ open: false }}
           onChange={(v) => setDrag(v)}
           onChangeComplete={(v) => {
             setDrag(null);

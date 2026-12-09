@@ -71,7 +71,7 @@ export default function Providers({
             borderRadius: radius,
             fontSize: 16,
             fontFamily:
-              "var(--font-geist-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+              "var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           },
           components: {
             Button: {
