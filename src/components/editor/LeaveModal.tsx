@@ -10,8 +10,13 @@ interface Props {
   isNew: boolean;
   onSave: () => void;
   onDiscard: () => void;
-  /** Tapping outside the popup: stay in the editor. */
+  /** Tapping outside the popup: stay where you are. */
   onCancel: () => void;
+  /** Different wording, for other places that ask the same thing. */
+  title?: string;
+  message?: string;
+  saveLabel?: string;
+  discardLabel?: string;
 }
 
 /** Shown on the editor's back button when there are changes: keep them, or go back to how it was. */
@@ -22,6 +27,10 @@ export default function LeaveModal({
   onSave,
   onDiscard,
   onCancel,
+  title = "Save your changes?",
+  message,
+  saveLabel = "Save",
+  discardLabel = "Discard",
 }: Props) {
   return (
     <Modal
@@ -39,15 +48,16 @@ export default function LeaveModal({
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
             <SaveOutlined />
           </span>
-          Save your changes?
+          {title}
         </span>
       }
     >
       <div className="flex flex-col gap-4">
         <p className="m-0 text-[14px] leading-snug text-muted">
-          {isNew
-            ? "Save this project, or discard it. Discarding deletes this new project."
-            : "Save the changes you made, or discard them to go back to how this project was when you opened it."}
+          {message ??
+            (isNew
+              ? "Save this project, or discard it. Discarding deletes this new project."
+              : "Save the changes you made, or discard them to go back to how this project was when you opened it.")}
         </p>
         <div className="flex flex-col gap-2.5">
           <Button
@@ -58,7 +68,7 @@ export default function LeaveModal({
             loading={busy}
             onClick={onSave}
           >
-            Save
+            {saveLabel}
           </Button>
           <Button
             block
@@ -68,7 +78,7 @@ export default function LeaveModal({
             disabled={busy}
             onClick={onDiscard}
           >
-            Discard
+            {discardLabel}
           </Button>
         </div>
       </div>

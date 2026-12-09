@@ -12,6 +12,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
+import LeaveModal from "@/components/editor/LeaveModal";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
@@ -41,15 +42,16 @@ const MIN_SPAN = 4; // closest zoom: 4 seconds across the screen
 export default function SplitSheet(props: Props) {
   const { clip, onCancel } = props;
   const { slot, mount } = useSheetFooterSlot();
+  const guard = useRef<(() => void) | null>(null);
   return (
     <Drawer
       {...sheetProps}
-      size="94dvh"
-      closable={false}
+      size="100dvh"
+      style={{ borderRadius: 0 }}
       open={!!clip}
-      onClose={onCancel}
+      onClose={() => (guard.current ? guard.current() : onCancel())}
       title={
-        <span className="flex w-full items-center gap-2.5">
+        <span className="flex w-full items-center gap-2.5 pr-9">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
             <ScissorOutlined />
           </span>
@@ -67,7 +69,15 @@ export default function SplitSheet(props: Props) {
       }
       footer={slot}
     >
-      {clip && <SplitBody key={clip.id} {...props} clip={clip} mount={mount} />}
+      {clip && (
+        <SplitBody
+          key={clip.id}
+          {...props}
+          clip={clip}
+          mount={mount}
+          guardRef={guard}
+        />
+      )}
     </Drawer>
   );
 }
@@ -82,7 +92,12 @@ function SplitBody({
   onCancel,
   onApply,
   mount,
-}: Props & { clip: Clip; mount: (node: React.ReactNode) => React.ReactNode }) {
+  guardRef,
+}: Props & {
+  clip: Clip;
+  mount: (node: React.ReactNode) => React.ReactNode;
+  guardRef: React.MutableRefObject<(() => void) | null>;
+}) {
   const { start, end } = clip;
   const length = end - start;
   const getPlayhead = useCallback(() => {
@@ -113,6 +128,21 @@ function SplitBody({
   // The marker snaps to tenths of a second, the same steps as the nudge buttons and the time shown.
   const place = (t: number) =>
     setAt(Math.min(Math.max(lo, Math.round(t * 10) / 10), hi));
+  // Closing after moving the split point asks first: split there, or throw it away.
+  const [at0] = useState(at);
+  const [ask, setAsk] = useState(false);
+  const moved = Math.abs(at - at0) > 0.04;
+  useEffect(() => {
+    guardRef.current = () => {
+      onStop();
+      if (moved) setAsk(true);
+      else onCancel();
+    };
+    return () => {
+      guardRef.current = null;
+    };
+  });
+
   // Undo / Redo for the split point, only inside this sheet.
   const [past, setPast] = useState<number[]>([]);
   const [future, setFuture] = useState<number[]>([]);
@@ -310,8 +340,8 @@ function SplitBody({
 
       {/* Where to split, with fine steps */}
       <div className="rounded-xl border border-line bg-soft p-3 text-center">
-        <div className="text-[15px] font-semibold">Split Position</div>
-        <div className="mb-2.5 text-[28px] font-bold leading-tight tabular-nums">
+        <div className="text-[13px] font-semibold">Split Position</div>
+        <div className="mb-2 text-[22px] font-bold leading-tight tabular-nums">
           {formatTime(at, true)}
         </div>
         <div className="grid grid-cols-4 gap-1.5">
@@ -347,14 +377,14 @@ function SplitBody({
             key={name}
             className="rounded-xl border border-line bg-soft px-2 py-2.5"
           >
-            <div className="text-[13px] text-muted">
+            <div className="text-[12px] text-muted">
               <span
                 className={`mr-1.5 inline-block h-2 w-2 rounded-full ${dot}`}
               />
               {name}
             </div>
-            <b className="text-[20px] tabular-nums">{formatTime(secs, true)}</b>
-            <div className="text-[12px] text-muted">{note}</div>
+            <b className="text-[16px] tabular-nums">{formatTime(secs, true)}</b>
+            <div className="text-[11px] text-muted">{note}</div>
           </div>
         ))}
       </div>
@@ -362,7 +392,7 @@ function SplitBody({
       <SheetSection>
         {/* Preview Playback: pick where the sound starts, so there's no need to hear a whole part */}
         <div className="mb-2.5">
-          <div className="text-[15px] font-bold">Preview Playback</div>
+          <div className="text-[14px] font-bold">Preview Playback</div>
           <div className="flex items-center gap-3">
             <b className="w-[52px] shrink-0 text-[15px] tabular-nums">
               {formatTime(listenAt - start, true)}
@@ -405,6 +435,24 @@ function SplitBody({
           </Button>
         </div>
       </SheetSection>
+
+      <LeaveModal
+        open={ask}
+        busy={false}
+        isNew={false}
+        title="Split the clip?"
+        message={`You moved the split point to ${formatTime(at, true)}. Split the clip there, or discard it and leave the clip as it was.`}
+        saveLabel="Split"
+        onSave={() => {
+          setAsk(false);
+          onApply(at);
+        }}
+        onDiscard={() => {
+          setAsk(false);
+          onCancel();
+        }}
+        onCancel={() => setAsk(false)}
+      />
 
       {mount(
         <SheetFooterPair

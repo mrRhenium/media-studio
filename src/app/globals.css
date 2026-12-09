@@ -356,3 +356,12 @@ img {
 .ant-btn.ant-btn-default:not(.ant-btn-icon-only):not(.ant-btn-dangerous):not(:disabled):active {
   background: color-mix(in srgb, var(--brand) 14%, var(--surface)) !important;
 }
+
+/* Sheet headers: let a long title shrink (and truncate) instead of pushing past the close button. */
+.ant-drawer-header-title,
+.ant-drawer-title {
+  min-width: 0;
+}
+.ant-drawer-header-title {
+  flex: 1 1 0;
+}

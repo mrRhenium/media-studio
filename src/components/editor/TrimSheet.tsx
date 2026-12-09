@@ -18,8 +18,9 @@ import {
   ZoomOutOutlined,
 } from "@ant-design/icons";
 import { Button, Drawer, Slider, Switch } from "antd";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
+import LeaveModal from "@/components/editor/LeaveModal";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
@@ -58,15 +59,17 @@ const MIN_SPAN = 4; // closest zoom: 4 seconds across the screen
 export default function TrimSheet(props: Props) {
   const { clip, onCancel } = props;
   const { slot, mount } = useSheetFooterSlot();
+  // The body tells us whether closing needs a question first (it knows if anything changed).
+  const guard = useRef<(() => void) | null>(null);
   return (
     <Drawer
       {...sheetProps}
-      size="94dvh"
-      closable={false}
+      size="100dvh"
+      style={{ borderRadius: 0 }}
       open={!!clip}
-      onClose={onCancel}
+      onClose={() => (guard.current ? guard.current() : onCancel())}
       title={
-        <span className="flex w-full items-center gap-2.5">
+        <span className="flex w-full items-center gap-2.5 pr-9">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
             <ScissorOutlined />
           </span>
@@ -84,7 +87,15 @@ export default function TrimSheet(props: Props) {
       }
       footer={slot}
     >
-      {clip && <TrimBody key={clip.id} {...props} clip={clip} mount={mount} />}
+      {clip && (
+        <TrimBody
+          key={clip.id}
+          {...props}
+          clip={clip}
+          mount={mount}
+          guardRef={guard}
+        />
+      )}
     </Drawer>
   );
 }
@@ -106,8 +117,14 @@ function TrimBody({
   onPlaySelection,
   onStop,
   onApply,
+  onCancel,
   mount,
-}: Props & { clip: Clip; mount: (node: React.ReactNode) => React.ReactNode }) {
+  guardRef,
+}: Props & {
+  clip: Clip;
+  mount: (node: React.ReactNode) => React.ReactNode;
+  guardRef: React.MutableRefObject<(() => void) | null>;
+}) {
   const duration = clip.sourceDuration;
   const getPlayhead = useCallback(() => {
     const pos = getPosition();
@@ -144,6 +161,19 @@ function TrimBody({
     fadeIn: fadeInShown,
     fadeOut: fadeOutShown,
   };
+
+  // Closing with unsaved changes asks first: apply them or throw them away.
+  const [ask, setAsk] = useState(false);
+  useEffect(() => {
+    guardRef.current = () => {
+      onStop();
+      if (changed) setAsk(true);
+      else onCancel();
+    };
+    return () => {
+      guardRef.current = null;
+    };
+  });
 
   // Undo / Redo, only inside this sheet.
   const snap = (): Snap => ({ start, end, volume, fadeIn, fadeOut });
@@ -476,6 +506,24 @@ function TrimBody({
           </span>
         </div>
       </div>
+
+      <LeaveModal
+        open={ask}
+        busy={false}
+        isNew={false}
+        title="Apply your changes?"
+        message="You changed this clip. Apply the changes, or discard them to keep the clip as it was."
+        saveLabel="Apply"
+        onSave={() => {
+          setAsk(false);
+          onApply(edit);
+        }}
+        onDiscard={() => {
+          setAsk(false);
+          onCancel();
+        }}
+        onCancel={() => setAsk(false)}
+      />
 
       {mount(
         <SheetFooterPair
