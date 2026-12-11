@@ -89,9 +89,15 @@ Video lives in the same app (`/video`, same editor screen as audio) but is **hid
 - **Motion** (`Overlay.to`): a text or sticker moves smoothly from its own position, size and opacity to the last keyframe over the time it shows (`overlayAt`). The Motion panel has ready-made presets and sliders for where it ends.
 - Not built yet: automatic captions (needs a speech-to-text model).
 
+In the editor the window itself can be moved on the picture: one finger drags it, two fingers pinch it bigger or smaller, and the round handle at its corner resizes it with a mouse (`PipLayer` with `interactive`). Each drag is one undo step; the Edit panel's sliders stay as a fine-tune and are saved first when the window is grabbed.
+
 ### Video editor: video shape (Reels, Shorts, square, feed, YouTube)
 
 `Project.ratio` (`original`, `9:16`, `1:1`, `4:5`, `16:9`, `4:3`; the **Shape** tool) sets the shape of the picture. `canvasAspect()` in `src/lib/video/ratio.ts` gives it to the preview, the player popup and `outputSize()` (the export), so all three agree. Clips are fitted inside the shape with black bars (the per-clip Fill crops instead). The editor's `VideoStage` draws the picture as a box in that shape inside the free space, which is also the box the text, stickers and videos on top are placed in. The export size never goes above the first clip's own short side.
+
+### Video editor: crop
+
+`Clip.crop` (`{ x, y, w, h }`, fractions of the picture as stored in the file, before Rotate and Mirror) keeps only part of a clip's picture. The **Crop** tool opens `CropPage` (a full page with one still picture, turned and mirrored as shown, and a box with corner handles; shapes Free, 9:16, 1:1, 4:5, 16:9). `src/lib/video/crop.ts` converts between the shown box and the stored crop. The preview (`VideoPlayer.look`) enlarges the whole picture so the kept part fits the stage and cuts the rest away with `clip-path`; the export draws only the kept part. `shownSize()` uses the kept size, so the Original shape follows a cropped first clip.
 
 ### More › Font Size and Font Family
 

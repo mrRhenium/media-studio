@@ -24,12 +24,25 @@ export interface Clip {
   flip?: boolean;
   /** Video clips only: fill the picture (crops the edges) instead of fitting it with black bars. */
   fill?: boolean;
+  /** Video clips only: the part of the picture that is kept (missing = all of it). */
+  crop?: ClipCrop;
   /** Video clips only: a colour look (Vivid, Warm, B&W, ...) and how strongly it is applied. */
   filter?: ClipFilter;
   /** Video clips only: brightness, contrast and colour, each from -1 to 1 (0 = unchanged). */
   adjust?: ClipAdjust;
   /** Video clips only: what happens at the cut from this clip into the next one. */
   transition?: ClipTransition;
+}
+
+/**
+ * A part of a clip's picture, as fractions (0 to 1) of the whole picture as stored in the file, before the clip
+ * is turned or mirrored. The crop page works on the picture as shown and converts (see src/lib/video/crop.ts).
+ */
+export interface ClipCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Video projects: music, a sound effect or a voice-over that plays on top of the clips' own sound. */

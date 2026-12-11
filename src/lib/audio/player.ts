@@ -1,7 +1,7 @@
 import { getAudioBlob } from "@/lib/storage/file-store";
 import type { ItemFx } from "@/lib/video/fx";
 import { clipFilterCss } from "@/lib/video/fx";
-import type { Clip } from "@/types";
+import type { Clip, ClipCrop } from "@/types";
 
 export interface PlayItem {
   key: string;
@@ -16,6 +16,9 @@ export interface PlayItem {
   rotate?: 0 | 90 | 180 | 270;
   flip?: boolean;
   fill?: boolean;
+  /** Video only: the part of the picture that is kept, and the picture's width over height (needed to crop). */
+  crop?: ClipCrop;
+  aspect?: number;
   /** Video only: the CSS filter of the clip's colour look. */
   filter?: string;
   /** Video only: what the start and end of the clip do at a transition. */
@@ -37,6 +40,8 @@ export function clipToPlayItem(c: Clip, key = c.id): PlayItem {
     rotate: c.rotate,
     flip: c.flip,
     fill: c.fill,
+    crop: c.crop,
+    aspect: c.width && c.height ? c.width / c.height : undefined,
     filter: clipFilterCss(c) || undefined,
   };
 }

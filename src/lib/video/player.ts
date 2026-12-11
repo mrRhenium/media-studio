@@ -2,7 +2,7 @@ import type { PlayItem, PlayPosition } from "@/lib/audio/player";
 import { NO_FX, fxAt, type EdgeFx } from "@/lib/video/fx";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
-import type { AudioTrack, Pip } from "@/types";
+import type { AudioTrack, ClipCrop, Pip } from "@/types";
 
 type AudioCtor = new () => AudioContext;
 
@@ -11,6 +11,9 @@ export interface Look {
   rotate?: 0 | 90 | 180 | 270;
   flip?: boolean;
   fill?: boolean;
+  /** The part of the picture that is kept, and the picture's width over height (needed to crop). */
+  crop?: ClipCrop;
+  aspect?: number;
   /** CSS filter text of the colour look. */
   filter?: string;
 }
@@ -215,7 +218,32 @@ export class VideoPlayer {
     const turn = l?.rotate ?? 0;
     const sideways = turn === 90 || turn === 270;
     this.shown.set(el, { look: l, fx });
+    const c = l?.crop;
+    if (c && l?.aspect) {
+      // Cropped: the whole picture is made big enough that the kept part fits (or fills) the stage, the kept part
+      // is centred, and the rest is cut away. Turning and mirroring happen around the kept part's centre.
+      const boxW = sideways ? "100cqh" : "100cqw";
+      const boxH = sideways ? "100cqw" : "100cqh";
+      const cx = (c.x + c.w / 2) * 100;
+      const cy = (c.y + c.h / 2) * 100;
+      Object.assign(el.style, {
+        left: "50%",
+        top: "50%",
+        width: `${l.fill ? "max" : "min"}(calc(${boxW} / ${c.w}), calc(${boxH} * ${l.aspect / c.h}))`,
+        height: "auto",
+        aspectRatio: String(l.aspect),
+        objectFit: "fill",
+        clipPath: `inset(${c.y * 100}% ${(1 - c.x - c.w) * 100}% ${(1 - c.y - c.h) * 100}% ${c.x * 100}%)`,
+        transformOrigin: `${cx}% ${cy}%`,
+        filter: l.filter ?? "",
+        transform: `translate(calc(-${cx}% + ${fx.dx * 100}cqw), -${cy}%) scale(${fx.scale}) scaleX(${l.flip ? -1 : 1}) rotate(${turn}deg)`,
+      });
+      return;
+    }
     Object.assign(el.style, {
+      aspectRatio: "",
+      clipPath: "",
+      transformOrigin: "",
       left: "50%",
       top: "50%",
       width: sideways ? "100cqh" : "100%",
@@ -267,6 +295,11 @@ export class VideoPlayer {
   }
 
   /* ------------------------------ loading ----------------------------- */
+
+  /** A link to a stored video, for showing one still picture of it somewhere else (the crop page). */
+  fileUrl(fileId: string): Promise<string> {
+    return this.url(fileId);
+  }
 
   private url(fileId: string): Promise<string> {
     let p = this.urls.get(fileId);

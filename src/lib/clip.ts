@@ -13,11 +13,12 @@ export const clipLength = (c: Pick<Clip, "start" | "end" | "speed">) =>
 
 /** The picture size of a video clip as it looks after turning it. */
 export function shownSize(
-  c: Pick<Clip, "width" | "height" | "rotate">,
+  c: Pick<Clip, "width" | "height" | "rotate" | "crop">,
 ): { width: number; height: number } | null {
   if (!c.width || !c.height) return null;
+  // A cropped clip is only as big as the part that is kept.
+  const w = Math.max(2, Math.round(c.width * (c.crop?.w ?? 1)));
+  const h = Math.max(2, Math.round(c.height * (c.crop?.h ?? 1)));
   const sideways = (c.rotate ?? 0) % 180 !== 0;
-  return sideways
-    ? { width: c.height, height: c.width }
-    : { width: c.width, height: c.height };
+  return sideways ? { width: h, height: w } : { width: w, height: h };
 }

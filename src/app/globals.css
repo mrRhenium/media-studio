@@ -11,6 +11,8 @@
   --brand: #ee6a1f;
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
   --danger: #e5484d; /* recording, errors and other things that need attention */
+  --crop-frame: #ffffff; /* the crop box and its corner handles, drawn over a video picture */
+  --crop-shade: rgb(0 0 0 / 0.55); /* the part of the picture that a crop cuts away */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
   --brand-grad: linear-gradient(135deg, color-mix(in srgb, var(--brand) 78%, white) 0%, var(--brand) 100%); /* fill of every main button */
@@ -290,6 +292,7 @@
   --text-tool-label: var(--fs-tool-label);
   --text-tool-icon: var(--fs-tool-icon);
   --text-transport-icon: var(--fs-transport-icon);
+  --radius-xs: calc(var(--radius) * 0.2); /* tiny marks, like the shape icons on the crop page */
   --radius-md: calc(var(--radius) * 0.5);
   --radius-lg: calc(var(--radius) * 0.75);
   --radius-xl: var(--radius);
@@ -300,6 +303,8 @@
   --color-brand-dark: var(--brand-dark);
   --color-brand-contrast: var(--brand-contrast);
   --color-danger: var(--danger);
+  --color-crop-frame: var(--crop-frame);
+  --color-crop-shade: var(--crop-shade);
   --color-brand-text: var(--brand-text);
   --color-brand-alt: var(--brand-alt);
   --color-fg: var(--fg);

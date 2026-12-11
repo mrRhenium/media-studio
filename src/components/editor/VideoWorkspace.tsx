@@ -4,6 +4,7 @@ import {
   AudioMutedOutlined,
   AudioOutlined,
   BgColorsOutlined,
+  GatewayOutlined,
   BlockOutlined,
   BorderOutlined,
   CaretRightFilled,
@@ -43,6 +44,7 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
+import CropPage from "@/components/editor/CropPage";
 import {
   AddAudioPanel,
   AdjustPanel,
@@ -348,7 +350,7 @@ export default function VideoWorkspace({
       clips
         .map(
           (c) =>
-            `${c.id}:${c.fileId}:${c.start}:${c.end}:${c.speed ?? 1}:${c.rotate ?? 0}:${c.flip ? 1 : 0}:${c.fill ? 1 : 0}:${clipFilterCss(c)}`,
+            `${c.id}:${c.fileId}:${c.start}:${c.end}:${c.speed ?? 1}:${c.rotate ?? 0}:${c.flip ? 1 : 0}:${c.fill ? 1 : 0}:${c.crop ? Object.values(c.crop).join(",") : ""}:${clipFilterCss(c)}`,
         )
         .join("|"),
     [clips],
@@ -1049,6 +1051,8 @@ export default function VideoWorkspace({
     | "motion"
     | "addaudio"
     | "voice";
+  const [cropId, setCropId] = useState<string | null>(null);
+  const [pipPanelKey, setPipPanelKey] = useState(0);
   const [panel, setPanel] = useState<{
     kind: PanelKind;
     owner: string | null;
@@ -1095,6 +1099,21 @@ export default function VideoWorkspace({
           pips={shownPips}
           aspect={aspect}
           selectedId={selectedTrackId}
+          interactive={!following && !locked}
+          onGrab={(id) => {
+            if (id !== selectedTrackId) selectTrack(id);
+            // An open size panel saves its own changes first, so the two never undo each other.
+            else setPipPanelKey((k) => k + 1);
+          }}
+          onChange={(id, patch, done) => {
+            if (!done) setLiveTrack({ id, patch });
+            else
+              savePip(
+                id,
+                patch,
+                `Moved “${pips.find((p) => p.id === id)?.name ?? "video"}”`,
+              );
+          }}
         />
         <OverlayLayer
           overlays={shownOverlays}
@@ -1608,7 +1627,7 @@ export default function VideoWorkspace({
           />
         ) : openPanel === "pip" && selectedPip ? (
           <PipPanel
-            key={selectedPip.id}
+            key={`${selectedPip.id}:${pipPanelKey}`}
             pip={selectedPip}
             onLive={(patch) =>
               setLiveTrack((cur) => ({
@@ -2009,6 +2028,17 @@ export default function VideoWorkspace({
               off={locked}
             />
             <Tool
+              label="Crop"
+              icon={<GatewayOutlined />}
+              onClick={() => {
+                if (!selected) return;
+                player.stop();
+                setCropId(selected.id);
+              }}
+              off={locked || !selected}
+              active={!!selected?.crop}
+            />
+            <Tool
               label="Rotate"
               icon={<RotateRightOutlined />}
               onClick={() =>
@@ -2075,6 +2105,21 @@ export default function VideoWorkspace({
           </ToolRow>
         )}
       </div>
+      <CropPage
+        clip={clips.find((c) => c.id === cropId) ?? null}
+        player={player}
+        onBack={() => setCropId(null)}
+        onApply={(crop) => {
+          const clip = clips.find((c) => c.id === cropId);
+          setCropId(null);
+          if (clip)
+            onEdit(
+              clip,
+              { crop },
+              crop ? `Cropped “${clip.name}”` : `Uncropped “${clip.name}”`,
+            );
+        }}
+      />
       <input
         ref={pipInput}
         type="file"

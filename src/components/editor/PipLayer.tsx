@@ -19,12 +19,26 @@ export default function PipLayer({
   pips,
   aspect,
   selectedId,
+  interactive = false,
+  onGrab,
+  onChange,
 }: {
   player: VideoPlayer;
   pips: Pip[];
   aspect: number;
   selectedId: string | null;
+  /** Windows can be tapped, dragged and pinched (the editor; not the player popup). */
+  interactive?: boolean;
+  /** A window was touched: select it. */
+  onGrab?: (id: string) => void;
+  /** Where a window is and how big, while it is dragged (`done` once the finger lifts). */
+  onChange?: (id: string, patch: Partial<Pip>, done: boolean) => void;
 }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const getBox = useCallback(
+    () => frame.current?.getBoundingClientRect() ?? null,
+    [],
+  );
   const videos = useRef(new Map<string, HTMLVideoElement>());
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const setVideo = useCallback((id: string, el: HTMLVideoElement | null) => {
@@ -87,6 +101,7 @@ export default function PipLayer({
       style={{ containerType: "size" }}
     >
       <div
+        ref={frame}
         className="absolute left-1/2 top-1/2 overflow-hidden"
         style={{
           transform: "translate(-50%, -50%)",
@@ -102,6 +117,10 @@ export default function PipLayer({
             selected={p.id === selectedId}
             setVideo={setVideo}
             setCanvas={setCanvas}
+            interactive={interactive}
+            getBox={getBox}
+            onGrab={onGrab}
+            onChange={onChange}
           />
         ))}
       </div>
@@ -119,12 +138,20 @@ function PipWindow({
   selected,
   setVideo,
   setCanvas,
+  interactive,
+  getBox,
+  onGrab,
+  onChange,
 }: {
   pip: Pip;
   player: VideoPlayer;
   selected: boolean;
   setVideo: (id: string, el: HTMLVideoElement | null) => void;
   setCanvas: (id: string, el: HTMLCanvasElement | null) => void;
+  interactive: boolean;
+  getBox: () => DOMRect | null;
+  onGrab?: (id: string) => void;
+  onChange?: (id: string, patch: Partial<Pip>, done: boolean) => void;
 }) {
   const { id, fileId } = p;
   const videoRef = useCallback(
@@ -140,9 +167,117 @@ function PipWindow({
     },
     [id, setCanvas],
   );
+
+  // Fingers on the window: one drags it, two pinch it bigger or smaller. The corner handle resizes with a mouse.
+  const touch = useRef<{
+    pts: Map<number, { x: number; y: number }>;
+    base: {
+      x: number;
+      y: number;
+      width: number;
+      cx: number;
+      cy: number;
+      d: number;
+    };
+    resize: boolean;
+    moved: boolean;
+    last: Partial<Pip>;
+  } | null>(null);
+  const baseline = (
+    t: NonNullable<typeof touch.current>,
+    from: Partial<Pip>,
+  ) => {
+    const list = [...t.pts.values()];
+    const cx = list.reduce((a, q) => a + q.x, 0) / list.length;
+    const cy = list.reduce((a, q) => a + q.y, 0) / list.length;
+    const d =
+      list.length > 1
+        ? Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y)
+        : 0;
+    t.base = {
+      x: from.x ?? p.x,
+      y: from.y ?? p.y,
+      width: from.width ?? p.width,
+      cx,
+      cy,
+      d,
+    };
+  };
+  const down = (e: React.PointerEvent, resize = false) => {
+    if (!interactive) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    onGrab?.(id);
+    const t = touch.current ?? {
+      pts: new Map(),
+      base: { x: p.x, y: p.y, width: p.width, cx: 0, cy: 0, d: 0 },
+      resize,
+      moved: false,
+      last: {},
+    };
+    t.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    t.resize = resize && t.pts.size === 1;
+    baseline(t, t.last);
+    touch.current = t;
+  };
+  const move = (e: React.PointerEvent) => {
+    const t = touch.current;
+    const box = getBox();
+    if (!t || !box || !t.pts.has(e.pointerId)) return;
+    t.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const list = [...t.pts.values()];
+    const cx = list.reduce((a, q) => a + q.x, 0) / list.length;
+    const cy = list.reduce((a, q) => a + q.y, 0) / list.length;
+    if (
+      !t.moved &&
+      Math.hypot(cx - t.base.cx, cy - t.base.cy) < 4 &&
+      list.length < 2
+    )
+      return;
+    t.moved = true;
+    const b = t.base;
+    let patch: Partial<Pip>;
+    if (t.resize) {
+      // The window grows around its centre, so the corner moves half as far as the width changes.
+      const grow = Math.max(
+        ((cx - b.cx) * 2) / box.width,
+        ((cy - b.cy) * 2 * p.aspect) / box.width,
+      );
+      patch = { width: clamp(b.width + grow, 0.1, 1) };
+    } else {
+      patch = {
+        x: clamp(b.x + (cx - b.cx) / box.width, 0, 1),
+        y: clamp(b.y + (cy - b.cy) / box.height, 0, 1),
+      };
+      if (list.length > 1 && b.d > 0) {
+        const d = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
+        patch.width = clamp((b.width * d) / b.d, 0.1, 1);
+      }
+    }
+    t.last = { ...t.last, ...patch };
+    onChange?.(id, t.last, false);
+  };
+  const up = (e: React.PointerEvent) => {
+    const t = touch.current;
+    if (!t || !t.pts.delete(e.pointerId)) return;
+    if (t.pts.size > 0) {
+      // One finger lifted from a pinch: carry on dragging with the other one from here.
+      t.resize = false;
+      baseline(t, t.last);
+      return;
+    }
+    touch.current = null;
+    if (t.moved) onChange?.(id, t.last, true);
+  };
+
   return (
     <div
       aria-label={`Video on top: ${p.name}`}
+      role={interactive ? "button" : undefined}
+      onPointerDown={(e) => down(e)}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
       className="absolute"
       style={{
         left: `${p.x * 100}%`,
@@ -153,6 +288,9 @@ function PipWindow({
         opacity: p.opacity,
         visibility: "hidden",
         outline: selected ? "2px dashed var(--brand)" : undefined,
+        pointerEvents: interactive ? "auto" : "none",
+        touchAction: "none",
+        cursor: interactive ? "move" : undefined,
       }}
     >
       <video
@@ -169,6 +307,18 @@ function PipWindow({
       {p.chroma && (
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       )}
+      {selected && interactive && (
+        <span
+          aria-label="Resize video on top"
+          onPointerDown={(e) => down(e, true)}
+          className="absolute -bottom-3 -right-3 grid h-6 w-6 cursor-nwse-resize place-items-center"
+        >
+          <span className="h-3 w-3 rounded-full border-2 border-crop-frame bg-brand" />
+        </span>
+      )}
     </div>
   );
 }
+
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.min(hi, Math.max(lo, v));

@@ -195,6 +195,8 @@ export const lookOf = (c: Clip) => ({
   rotate: c.rotate,
   flip: c.flip,
   fill: c.fill,
+  crop: c.crop,
+  aspect: c.width && c.height ? c.width / c.height : undefined,
   filter: clipFilterCss(c) || undefined,
 });
 

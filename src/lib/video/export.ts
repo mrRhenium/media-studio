@@ -300,14 +300,28 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const boxH = sideways ? width : height;
       const natW = track.displayWidth;
       const natH = track.displayHeight;
+      // The kept part of the picture (all of it when the clip isn't cropped), in the file's pixels.
+      const crop = clip.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+      const keptW = natW * crop.w;
+      const keptH = natH * crop.h;
       const scale = clip.fill
-        ? Math.max(boxW / natW, boxH / natH)
-        : Math.min(boxW / natW, boxH / natH);
-      const drawW = Math.max(2, Math.round(natW * scale));
-      const drawH = Math.max(2, Math.round(natH * scale));
+        ? Math.max(boxW / keptW, boxH / keptH)
+        : Math.min(boxW / keptW, boxH / keptH);
+      const drawW = Math.max(2, Math.round(keptW * scale));
+      const drawH = Math.max(2, Math.round(keptH * scale));
+      // Frames are read at the size needed, but never bigger than the file (a small crop is enlarged when drawn).
+      const read = Math.min(1, scale);
+      const readW = Math.max(2, Math.round(natW * read));
+      const readH = Math.max(2, Math.round(natH * read));
+      const cut: [number, number, number, number] = [
+        crop.x * readW,
+        crop.y * readH,
+        Math.max(1, crop.w * readW),
+        Math.max(1, crop.h * readH),
+      ];
       const sink = new CanvasSink(track, {
-        width: drawW,
-        height: drawH,
+        width: readW,
+        height: readH,
         fit: "fill",
       });
       let last = -1;
@@ -326,11 +340,13 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         g.fillStyle = "#000";
         g.fillRect(0, 0, width, height);
         let picture = frame.canvas as CanvasImageSource;
+        let from = cut;
         if (css && !nativeFilter) {
           scratch ??= new OffscreenCanvas(drawW, drawH);
           const sg = scratch.getContext("2d", { willReadFrequently: true });
           if (sg) {
-            sg.drawImage(picture, 0, 0, drawW, drawH);
+            sg.drawImage(picture, ...cut, 0, 0, drawW, drawH);
+            from = [0, 0, drawW, drawH];
             const px = sg.getImageData(0, 0, drawW, drawH);
             applyFxToPixels(px.data, fxParams);
             sg.putImageData(px, 0, 0);
@@ -343,7 +359,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         g.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
         g.rotate((turn * Math.PI) / 180);
         if (css && nativeFilter) g.filter = css;
-        g.drawImage(picture, -drawW / 2, -drawH / 2, drawW, drawH);
+        g.drawImage(picture, ...from, -drawW / 2, -drawH / 2, drawW, drawH);
         g.restore();
         for (const pip of pips) {
           if (ts < pip.at || ts >= pip.at + (pip.end - pip.start)) continue;
