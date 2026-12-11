@@ -1,15 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import {
-  Bebas_Neue,
-  Caveat,
-  Inter,
-  Nunito,
-  Pacifico,
-  Playfair_Display,
-  Poppins,
-  Space_Mono,
-} from "next/font/google";
+import localFont from "next/font/local";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
 import { getBrandColor, getFontSizes, getRadius } from "@/lib/brand";
@@ -23,60 +14,77 @@ import {
 } from "@/lib/appearance";
 import "./globals.css";
 
-// The one font for the whole app (loaded and served with the app, so it also works offline).
-const inter = Inter({
+// Every font is bundled with the app (src/fonts), so builds and offline use never depend on Google Fonts.
+// The main font is one variable file; the extra fonts for text on videos are only downloaded when a text uses one.
+const inter = localFont({
+  src: "../fonts/inter-latin-wght.woff2",
+  weight: "100 900",
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
   display: "swap",
 });
 
-// Extra fonts for text on videos. They are only downloaded when a text uses one, and are cached for offline use.
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const poppins = localFont({
+  src: [
+    { path: "../fonts/poppins-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/poppins-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "../fonts/poppins-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "../fonts/poppins-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-poppins",
   display: "swap",
   preload: false,
 });
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["400", "700"],
+const playfair = localFont({
+  src: [
+    { path: "../fonts/playfair-display-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/playfair-display-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-playfair",
   display: "swap",
   preload: false,
 });
-const bebas = Bebas_Neue({
-  subsets: ["latin"],
-  weight: "400",
+const bebas = localFont({
+  src: [
+    { path: "../fonts/bebas-neue-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
   variable: "--font-bebas",
   display: "swap",
   preload: false,
 });
-const pacifico = Pacifico({
-  subsets: ["latin"],
-  weight: "400",
+const pacifico = localFont({
+  src: [
+    { path: "../fonts/pacifico-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
   variable: "--font-pacifico",
   display: "swap",
   preload: false,
 });
-const caveat = Caveat({
-  subsets: ["latin"],
-  weight: ["400", "700"],
+const caveat = localFont({
+  src: [
+    { path: "../fonts/caveat-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/caveat-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-caveat",
   display: "swap",
   preload: false,
 });
-const spaceMono = Space_Mono({
-  subsets: ["latin"],
-  weight: ["400", "700"],
+const spaceMono = localFont({
+  src: [
+    { path: "../fonts/space-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/space-mono-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-space-mono",
   display: "swap",
   preload: false,
 });
-const nunito = Nunito({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+const nunito = localFont({
+  src: [
+    { path: "../fonts/nunito-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/nunito-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "../fonts/nunito-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "../fonts/nunito-latin-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "../fonts/nunito-latin-800-normal.woff2", weight: "800", style: "normal" },
+  ],
   variable: "--font-nunito",
   display: "swap",
   preload: false,

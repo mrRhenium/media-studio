@@ -126,10 +126,20 @@ export class VideoPlayer {
       if (playing) {
         if (el.paused) {
           if (el.readyState > 0) el.currentTime = want;
+          el.playbackRate = 1;
           void el.play().catch(() => {});
-        } else if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+        } else if (!el.seeking) {
+          // Small differences are fixed by playing a little faster or slower (no jump in the picture or the
+          // sound); only a big one is fixed by jumping.
+          const drift = el.currentTime - want;
+          if (Math.abs(drift) > 1) el.currentTime = want;
+          else if (Math.abs(drift) > 0.08)
+            el.playbackRate = Math.min(1.15, Math.max(0.85, 1 - drift * 0.6));
+          else if (el.playbackRate !== 1) el.playbackRate = 1;
+        }
       } else {
         if (!el.paused) el.pause();
+        if (el.playbackRate !== 1) el.playbackRate = 1;
         if (el.readyState > 0 && Math.abs(el.currentTime - want) > 0.03)
           el.currentTime = want;
       }

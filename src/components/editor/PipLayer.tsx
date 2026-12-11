@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { applyChromaKey } from "@/lib/video/fx";
 import type { VideoPlayer } from "@/lib/video/player";
 import type { Pip } from "@/types";
@@ -27,6 +27,14 @@ export default function PipLayer({
 }) {
   const videos = useRef(new Map<string, HTMLVideoElement>());
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
+  const setVideo = useCallback((id: string, el: HTMLVideoElement | null) => {
+    if (el) videos.current.set(id, el);
+    else videos.current.delete(id);
+  }, []);
+  const setCanvas = useCallback((id: string, el: HTMLCanvasElement | null) => {
+    if (el) canvases.current.set(id, el);
+    else canvases.current.delete(id);
+  }, []);
   const live = useRef(pips);
   useEffect(() => {
     live.current = pips;
@@ -87,49 +95,80 @@ export default function PipLayer({
         }}
       >
         {pips.map((p) => (
-          <div
+          <PipWindow
             key={p.id}
-            aria-label={`Video on top: ${p.name}`}
-            className="absolute"
-            style={{
-              left: `${p.x * 100}%`,
-              top: `${p.y * 100}%`,
-              width: `${p.width * 100}%`,
-              aspectRatio: String(p.aspect),
-              transform: "translate(-50%, -50%)",
-              opacity: p.opacity,
-              visibility: "hidden",
-              outline:
-                p.id === selectedId ? "2px dashed var(--brand)" : undefined,
-            }}
-          >
-            <video
-              ref={(el) => {
-                if (el) videos.current.set(p.id, el);
-                else videos.current.delete(p.id);
-                player.registerPip(p.id, p.fileId, el);
-              }}
-              playsInline
-              muted
-              className="absolute inset-0 h-full w-full"
-              style={{
-                objectFit: "fill",
-                // A keyed window is shown through the canvas below; the video only keeps playing.
-                opacity: p.chroma ? 0 : 1,
-              }}
-            />
-            {p.chroma && (
-              <canvas
-                ref={(el) => {
-                  if (el) canvases.current.set(p.id, el);
-                  else canvases.current.delete(p.id);
-                }}
-                className="absolute inset-0 h-full w-full"
-              />
-            )}
-          </div>
+            pip={p}
+            player={player}
+            selected={p.id === selectedId}
+            setVideo={setVideo}
+            setCanvas={setCanvas}
+          />
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * One window. Its two refs are kept the same between draws: a ref that changes makes React take the video away
+ * and give it back on every draw, and the player would then reset it (sound included) many times a second.
+ */
+function PipWindow({
+  pip: p,
+  player,
+  selected,
+  setVideo,
+  setCanvas,
+}: {
+  pip: Pip;
+  player: VideoPlayer;
+  selected: boolean;
+  setVideo: (id: string, el: HTMLVideoElement | null) => void;
+  setCanvas: (id: string, el: HTMLCanvasElement | null) => void;
+}) {
+  const { id, fileId } = p;
+  const videoRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      setVideo(id, el);
+      player.registerPip(id, fileId, el);
+    },
+    [id, fileId, player, setVideo],
+  );
+  const canvasRef = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      setCanvas(id, el);
+    },
+    [id, setCanvas],
+  );
+  return (
+    <div
+      aria-label={`Video on top: ${p.name}`}
+      className="absolute"
+      style={{
+        left: `${p.x * 100}%`,
+        top: `${p.y * 100}%`,
+        width: `${p.width * 100}%`,
+        aspectRatio: String(p.aspect),
+        transform: "translate(-50%, -50%)",
+        opacity: p.opacity,
+        visibility: "hidden",
+        outline: selected ? "2px dashed var(--brand)" : undefined,
+      }}
+    >
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        className="absolute inset-0 h-full w-full"
+        style={{
+          objectFit: "fill",
+          // A keyed window is shown through the canvas below; the video only keeps playing.
+          opacity: p.chroma ? 0 : 1,
+        }}
+      />
+      {p.chroma && (
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+      )}
     </div>
   );
 }
