@@ -59,6 +59,12 @@ const VideoPlayerModal =
         ssr: false,
       })
     : null;
+const VideoExportSheet =
+  process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+    ? dynamic(() => import("@/components/editor/VideoExportSheet"), {
+        ssr: false,
+      })
+    : null;
 
 export default function ProjectList({
   refreshKey,
@@ -529,11 +535,7 @@ export default function ProjectList({
                         `${project.kind === "video" ? "/video" : "/editor"}?id=${project.id}`,
                       );
                     } else if (key === "export") {
-                      // Video is made inside its editor (it needs the preview and progress there).
-                      if (project.kind === "video") {
-                        player.stop();
-                        router.push(`/video?id=${project.id}&export=1`);
-                      } else openExport(s);
+                      openExport(s);
                     } else if (key === "share") void shareProject(s);
                     else if (key === "rename") setRenaming(s);
                     else if (key === "move") setMoving(s);
@@ -552,7 +554,15 @@ export default function ProjectList({
           </div>
         );
       })}
-      {exportProject && (
+      {exportProject?.kind === "video" && VideoExportSheet && (
+        <VideoExportSheet
+          open={exportOpen}
+          project={exportProject}
+          onClose={() => setExportOpen(false)}
+          onExported={onExported}
+        />
+      )}
+      {exportProject && exportProject.kind !== "video" && (
         <ExportSheet
           open={exportOpen}
           project={exportProject}
@@ -581,9 +591,9 @@ export default function ProjectList({
           project={videoFor ? videoFor.project : null}
           onExport={() => {
             if (!videoFor) return;
-            const id = videoFor.project.id;
+            const s = videoFor;
             setVideoFor(null);
-            router.push(`/video?id=${id}&export=1`);
+            openExport(s);
           }}
           onClose={() => setVideoFor(null)}
         />
