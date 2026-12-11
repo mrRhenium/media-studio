@@ -103,6 +103,10 @@ interface FinishState {
   canShare: boolean;
 }
 
+/** How long a new picture on top shows, and the longest it can be stretched to, in seconds. */
+const IMAGE_PIP_SECONDS = 5;
+const IMAGE_PIP_MAX_SECONDS = 3600;
+
 // Video-only code is loaded on demand, and left out of the build completely while the flag is off.
 const VideoExportSheet: ComponentType<
   ComponentProps<typeof VideoExportSheetType>
@@ -426,8 +430,14 @@ export default function EditorClient({
 
   /* -------------------------------- video -------------------------------- */
 
+  // Small pictures of the clips (timeline) and of the videos on top (their Blend tiles).
   const thumbs = useThumbs(
-    clips.map((c) => c.fileId),
+    [
+      ...clips.map((c) => c.fileId),
+      ...(project?.pips ?? [])
+        .filter((p) => p.kind !== "image")
+        .map((p) => p.fileId),
+    ],
     isVideo,
   );
   // The picture is the shape of the first clip (the export uses the same shape).
@@ -788,11 +798,38 @@ export default function EditorClient({
         process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
           ? await import("@/lib/video/import")
           : null;
+      if (video && video.isImageFile(file)) {
+        // A picture on top: shows for a few seconds (drag the ends of its bar to change that), with no sound.
+        const img = await video.importImageFile(file, current.id);
+        const pip: Pip = {
+          id: uid(),
+          fileId: img.meta.id,
+          name: img.name,
+          kind: "image",
+          sourceDuration: IMAGE_PIP_MAX_SECONDS,
+          start: 0,
+          end: IMAGE_PIP_SECONDS,
+          at,
+          x: 0.74,
+          y: 0.26,
+          width: 0.4,
+          aspect: img.width / img.height,
+          opacity: 1,
+          volume: 0,
+        };
+        await commit(
+          (p) => ({ ...p, pips: [...(p.pips ?? []), pip] }),
+          `Added “${pip.name}” on top`,
+          { immediate: true },
+        );
+        void requestPersistence();
+        return pip.id;
+      }
       if (!video || !video.isVideoFile(file))
         throw new ImportError(
           "unsupported",
           file.name,
-          `"${file.name}" isn't a video. Pick an MP4, MOV or WebM file.`,
+          `"${file.name}" isn't a video or a picture. Pick an MP4, MOV, WebM, PNG or JPG file.`,
         );
       const res = await video.importVideoFile(file, current.id, {
         limits: currentLimits(),

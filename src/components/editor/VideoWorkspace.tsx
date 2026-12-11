@@ -4,8 +4,9 @@ import {
   AudioMutedOutlined,
   AudioOutlined,
   BgColorsOutlined,
-  GatewayOutlined,
   BlockOutlined,
+  SwitcherOutlined,
+  GatewayOutlined,
   BorderOutlined,
   CaretRightFilled,
   CompressOutlined,
@@ -47,6 +48,7 @@ import PipLayer from "@/components/editor/PipLayer";
 import CropPage from "@/components/editor/CropPage";
 import {
   AddAudioPanel,
+  BlendPanel,
   AdjustPanel,
   ChromaPanel,
   FilterPanel,
@@ -67,6 +69,7 @@ import {
   ACCEPT_ATTR,
   MIN_CLIP_SECONDS,
   PEAKS_PER_SECOND,
+  IMAGE_ACCEPT_ATTR,
   VIDEO_ACCEPT_ATTR,
 } from "@/constants/limits";
 import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
@@ -1048,6 +1051,7 @@ export default function VideoWorkspace({
     | "pip"
     | "ratio"
     | "chroma"
+    | "blend"
     | "motion"
     | "addaudio"
     | "voice";
@@ -1060,6 +1064,55 @@ export default function VideoWorkspace({
   const currentOwner =
     selectedId ?? selectedOverlayId ?? selectedTrackId ?? null;
   const openPanel = panel && panel.owner === currentOwner ? panel.kind : null;
+
+  // Pictures for the Blend tiles: the main video where the window begins, and the window itself.
+  const blendPip = openPanel === "blend" ? selectedPip : null;
+  const blendBase = useMemo(() => {
+    if (!blendPip) return undefined;
+    let t = 0;
+    for (const c of clips) {
+      const len = clipLength(c);
+      if (blendPip.at < t + len || c === clips[clips.length - 1]) {
+        const shots = thumbs[c.fileId] ?? [];
+        const src = c.start + Math.max(0, blendPip.at - t) * clipSpeed(c);
+        const i = Math.floor(
+          (src / Math.max(0.01, c.sourceDuration)) * shots.length,
+        );
+        return shots[clamp(i, 0, shots.length - 1)];
+      }
+      t += len;
+    }
+    return undefined;
+  }, [blendPip, clips, thumbs]);
+  const [imageUrl, setImageUrl] = useState<{ id: string; url: string } | null>(
+    null,
+  );
+  const blendImageId = blendPip?.kind === "image" ? blendPip.fileId : null;
+  useEffect(() => {
+    if (!blendImageId) return;
+    let alive = true;
+    void player
+      .fileUrl(blendImageId)
+      .then((url) => alive && setImageUrl({ id: blendImageId, url }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [blendImageId, player]);
+  const blendTop = !blendPip
+    ? undefined
+    : blendPip.kind === "image"
+      ? imageUrl?.id === blendPip.fileId
+        ? imageUrl.url
+        : undefined
+      : (() => {
+          const shots = thumbs[blendPip.fileId] ?? [];
+          const i = Math.floor(
+            (blendPip.start / Math.max(0.01, blendPip.sourceDuration)) *
+              shots.length,
+          );
+          return shots[clamp(i, 0, shots.length - 1)];
+        })();
   // Leaving the editor forgets the toolbar position, so the next project starts at the beginning.
   useEffect(
     () => () => {
@@ -1094,6 +1147,13 @@ export default function VideoWorkspace({
       {/* Picture: tap it to play or pause */}
       <div className="relative min-h-[120px] flex-1">
         <VideoStage player={player} aspect={aspect} fill />
+        {/* Tapping the picture plays or pauses. It lies under the windows, text and stickers, so those can be grabbed. */}
+        <button
+          type="button"
+          aria-label={following ? "Pause" : "Play"}
+          onClick={togglePlay}
+          className="absolute inset-0 cursor-pointer border-0 bg-transparent"
+        />
         <PipLayer
           player={player}
           pips={shownPips}
@@ -1127,12 +1187,6 @@ export default function VideoWorkspace({
               ? saveOverlay(id, { x, y }, "Moved a text or sticker")
               : setLiveOverlay({ id, patch: { x, y } })
           }
-        />
-        <button
-          type="button"
-          aria-label={following ? "Pause" : "Play"}
-          onClick={togglePlay}
-          className="absolute inset-0 cursor-pointer border-0 bg-transparent"
         />
       </div>
 
@@ -1506,7 +1560,7 @@ export default function VideoWorkspace({
             {shownPips.map((p) => (
               <AudioBar
                 key={p.id}
-                kind="video"
+                kind={p.kind === "image" ? "image" : "video"}
                 track={p}
                 selected={p.id === selectedTrackId}
                 left={pad + p.at * pps}
@@ -1640,6 +1694,32 @@ export default function VideoWorkspace({
             }
             onCommit={(patch) =>
               savePip(selectedPip.id, patch, `Changed “${selectedPip.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "blend" && selectedPip ? (
+          <BlendPanel
+            key={selectedPip.id}
+            pip={selectedPip}
+            base={blendBase}
+            top={blendTop}
+            onLive={(patch) =>
+              setLiveTrack((cur) => ({
+                id: selectedPip.id,
+                patch: {
+                  ...(cur?.id === selectedPip.id ? cur.patch : {}),
+                  ...patch,
+                },
+              }))
+            }
+            onCommit={(patch) =>
+              savePip(
+                selectedPip.id,
+                patch,
+                "blend" in patch
+                  ? `Blend ${patch.blend ?? "normal"} on “${selectedPip.name}”`
+                  : `Changed “${selectedPip.name}”`,
+              )
             }
             onClose={() => setPanel(null)}
           />
@@ -1781,8 +1861,15 @@ export default function VideoWorkspace({
               active={!!selectedPip.chroma}
             />
             <Tool
-              label="Add video"
-              icon={<PictureOutlined />}
+              label="Blend"
+              icon={<SwitcherOutlined />}
+              onClick={() => showPanel("blend")}
+              off={locked}
+              active={!!selectedPip.blend && selectedPip.blend !== "normal"}
+            />
+            <Tool
+              label="Add more"
+              icon={<PlusOutlined />}
               onClick={() => {
                 selectTrack(null);
                 pipInput.current?.click();
@@ -2123,9 +2210,9 @@ export default function VideoWorkspace({
       <input
         ref={pipInput}
         type="file"
-        accept={VIDEO_ACCEPT_ATTR}
+        accept={`${VIDEO_ACCEPT_ATTR},${IMAGE_ACCEPT_ATTR}`}
         className="hidden"
-        aria-label="Choose a video to put on top"
+        aria-label="Choose a video or picture to put on top"
         onChange={(e) => {
           const files = e.target.files;
           void pickPip(files).finally(() => {
@@ -2167,7 +2254,7 @@ function AudioBar({
     "id" | "name" | "start" | "end" | "at" | "sourceDuration"
   >;
   /** Music, a recording of the voice, or a video on top (it has no waveform). */
-  kind: "music" | "voice" | "video";
+  kind: "music" | "voice" | "video" | "image";
   peaks?: Uint8Array;
   selected: boolean;
   left: number;
@@ -2214,7 +2301,7 @@ function AudioBar({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${kind === "voice" ? "Voice-over" : kind === "video" ? "Video on top" : "Music"} ${t.name}${sel ? ", selected" : ""}`}
+      aria-label={`${kind === "voice" ? "Voice-over" : kind === "video" ? "Video on top" : kind === "image" ? "Picture on top" : "Music"} ${t.name}${sel ? ", selected" : ""}`}
       onPointerDown={(e) => {
         if (sel) onDrag(e, t, "move");
       }}
@@ -2258,6 +2345,8 @@ function AudioBar({
           <AudioOutlined />
         ) : kind === "video" ? (
           <VideoCameraOutlined />
+        ) : kind === "image" ? (
+          <PictureOutlined />
         ) : (
           <CustomerServiceOutlined />
         )}
@@ -2413,7 +2502,7 @@ function Tool({
       onClick={onClick}
       aria-disabled={off}
       disabled={off && !alwaysTappable}
-      className="flex min-w-[4.75rem] flex-1 shrink-0 flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-soft px-5 py-2.5"
+      className="flex min-w-[4.75rem] shrink-0 grow basis-auto flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-soft px-5 py-2.5"
       style={{
         color: danger ? "#ff7875" : active ? "var(--brand-text)" : "var(--fg)",
         borderColor: active ? "var(--brand)" : "var(--line)",

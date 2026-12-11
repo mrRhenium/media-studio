@@ -12,6 +12,7 @@ import {
   SoundOutlined,
 } from "@ant-design/icons";
 import { Slider } from "antd";
+import { BLEND_GROUPS } from "@/lib/video/blend";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
 import { RATIOS } from "@/lib/video/ratio";
@@ -1641,16 +1642,23 @@ export function PipPanel({
       />
     </Row>
   );
-  const home = { x: 0.74, y: 0.26, width: 0.4, opacity: 1, volume: 1 };
+  const image = pip.kind === "image";
+  const home = {
+    x: 0.74,
+    y: 0.26,
+    width: 0.4,
+    opacity: 1,
+    volume: image ? 0 : 1,
+  };
   return (
     <Panel
-      title="Video on top"
+      title={image ? "Picture on top" : "Video on top"}
       canReset={
         cur.x !== home.x ||
         cur.y !== home.y ||
         cur.width !== home.width ||
         cur.opacity !== 1 ||
-        cur.volume !== 1
+        cur.volume !== home.volume
       }
       onReset={() => set(home)}
       onClose={onClose}
@@ -1672,14 +1680,15 @@ export function PipPanel({
         cur.opacity,
         (n) => set({ opacity: n }),
       )}
-      {line(
-        "Volume",
-        cur.volume === 0 ? "Muted" : `${Math.round(cur.volume * 100)}%`,
-        0,
-        MAX_VOLUME,
-        cur.volume,
-        (n) => set({ volume: n }),
-      )}
+      {!image &&
+        line(
+          "Volume",
+          cur.volume === 0 ? "Muted" : `${Math.round(cur.volume * 100)}%`,
+          0,
+          MAX_VOLUME,
+          cur.volume,
+          (n) => set({ volume: n }),
+        )}
     </Panel>
   );
 }
@@ -1692,6 +1701,116 @@ const KEY_DEFAULT: ChromaKey = {
 };
 
 /** Green screen: makes one colour of a video on top see-through, so what is behind it shows. */
+/**
+ * How a video or picture on top mixes with the picture below. One row of tiles, each showing the real footage
+ * with the window mixed in that way (like the Filter panel), with a thin line between the groups, and a
+ * strength (opacity) slider. A tap applies a mode (one undo step).
+ */
+export function BlendPanel({
+  pip,
+  base,
+  top,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  pip: Pip;
+  /** A picture of the main video, and of the window, for the tiles. */
+  base?: string;
+  top?: string;
+  onLive: (patch: Partial<Pip>) => void;
+  onCommit: (patch: Partial<Pip>) => void;
+  onClose: () => void;
+}) {
+  const cur = pip.blend ?? "normal";
+  const [opacity, setOpacity] = useState(pip.opacity);
+  const label = BLEND_GROUPS.flatMap((g) => g.modes).find(
+    (m) => m.id === cur,
+  )?.label;
+  return (
+    <Panel
+      title="Blend"
+      value={cur === "normal" ? undefined : label}
+      canReset={cur !== "normal" || opacity !== 1}
+      onReset={() => {
+        setOpacity(1);
+        onCommit({ blend: undefined, opacity: 1 });
+      }}
+      onClose={onClose}
+    >
+      <div className="-mx-1 flex items-start gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {BLEND_GROUPS.map((g, gi) => (
+          <div key={g.label} className="flex shrink-0 items-start gap-2">
+            {gi > 0 && (
+              <span className="mt-1 h-10 w-px shrink-0 self-start bg-line" />
+            )}
+            {g.modes.map((m) => {
+              const on = cur === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={m.label}
+                  onClick={() =>
+                    onCommit({ blend: m.id === "normal" ? undefined : m.id })
+                  }
+                  className="flex min-w-14 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+                >
+                  <span
+                    className="relative block h-12 w-14 overflow-hidden rounded-lg border-2 bg-fg/5"
+                    style={{
+                      borderColor: on ? "var(--brand)" : "transparent",
+                      isolation: "isolate",
+                    }}
+                  >
+                    {base && (
+                      <span
+                        className="absolute inset-0 bg-cover bg-center"
+                        style={{ backgroundImage: `url(${base})` }}
+                      />
+                    )}
+                    {top && (
+                      <span
+                        className="absolute inset-[18%] bg-cover bg-center"
+                        style={{
+                          backgroundImage: `url(${top})`,
+                          mixBlendMode: m.id,
+                        }}
+                      />
+                    )}
+                  </span>
+                  <span
+                    className={`whitespace-nowrap text-card-meta ${on ? "font-bold text-brand-text" : "font-medium text-muted"}`}
+                  >
+                    {m.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <Row label="Strength" value={`${Math.round(opacity * 100)}%`}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={0.1}
+          max={1}
+          step={0.01}
+          value={opacity}
+          tooltip={{ open: false }}
+          onChange={(n: number) => {
+            setOpacity(n);
+            onLive({ opacity: n });
+          }}
+          onChangeComplete={(n: number) => onCommit({ opacity: n })}
+          aria-label="Strength"
+        />
+      </Row>
+    </Panel>
+  );
+}
+
 export function ChromaPanel({
   pip,
   onLive,

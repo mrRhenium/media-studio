@@ -39,12 +39,15 @@ export default function PipLayer({
     () => frame.current?.getBoundingClientRect() ?? null,
     [],
   );
-  const videos = useRef(new Map<string, HTMLVideoElement>());
+  const videos = useRef(new Map<string, HTMLVideoElement | HTMLImageElement>());
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
-  const setVideo = useCallback((id: string, el: HTMLVideoElement | null) => {
-    if (el) videos.current.set(id, el);
-    else videos.current.delete(id);
-  }, []);
+  const setVideo = useCallback(
+    (id: string, el: HTMLVideoElement | HTMLImageElement | null) => {
+      if (el) videos.current.set(id, el);
+      else videos.current.delete(id);
+    },
+    [],
+  );
   const setCanvas = useCallback((id: string, el: HTMLCanvasElement | null) => {
     if (el) canvases.current.set(id, el);
     else canvases.current.delete(id);
@@ -69,11 +72,19 @@ export default function PipLayer({
         if (!p.chroma) continue;
         const v = videos.current.get(p.id);
         const c = canvases.current.get(p.id);
-        if (!v || !c || v.readyState < 2 || !v.videoWidth) continue;
+        if (!v || !c) continue;
+        const isVideo = v instanceof HTMLVideoElement;
+        const vw = isVideo ? v.videoWidth : v.naturalWidth;
+        const vh = isVideo ? v.videoHeight : v.naturalHeight;
+        if (!vw || (isVideo ? v.readyState < 2 : !v.complete)) continue;
         if (v.parentElement?.style.visibility === "hidden") continue;
-        const k = Math.min(1, KEY_SIZE / Math.max(v.videoWidth, v.videoHeight));
-        const w = Math.max(2, Math.round(v.videoWidth * k));
-        const h = Math.max(2, Math.round(v.videoHeight * k));
+        // A still picture is keyed once, and again only when the green screen settings change.
+        const sig = JSON.stringify(p.chroma);
+        if (!isVideo && c.dataset.sig === sig) continue;
+        c.dataset.sig = sig;
+        const k = Math.min(1, KEY_SIZE / Math.max(vw, vh));
+        const w = Math.max(2, Math.round(vw * k));
+        const h = Math.max(2, Math.round(vh * k));
         if (scratch.width !== w || scratch.height !== h) {
           scratch.width = w;
           scratch.height = h;
@@ -96,17 +107,20 @@ export default function PipLayer({
   }, [keyed]);
 
   return (
+    // No z-index or transform on these two boxes: either would cut the windows off from the picture below, and
+    // their blend modes would then have nothing to mix with. They are placed above the stage by coming after it.
     <div
-      className="pointer-events-none absolute inset-0 z-[5]"
+      className="pointer-events-none absolute inset-0"
       style={{ containerType: "size" }}
     >
       <div
         ref={frame}
-        className="absolute left-1/2 top-1/2 overflow-hidden"
+        className="absolute overflow-hidden"
         style={{
-          transform: "translate(-50%, -50%)",
           width: `min(100cqw, calc(100cqh * ${aspect}))`,
-          aspectRatio: String(aspect),
+          height: `min(100cqh, calc(100cqw / ${aspect}))`,
+          left: `calc((100cqw - min(100cqw, calc(100cqh * ${aspect}))) / 2)`,
+          top: `calc((100cqh - min(100cqh, calc(100cqw / ${aspect}))) / 2)`,
         }}
       >
         {pips.map((p) => (
@@ -146,7 +160,10 @@ function PipWindow({
   pip: Pip;
   player: VideoPlayer;
   selected: boolean;
-  setVideo: (id: string, el: HTMLVideoElement | null) => void;
+  setVideo: (
+    id: string,
+    el: HTMLVideoElement | HTMLImageElement | null,
+  ) => void;
   setCanvas: (id: string, el: HTMLCanvasElement | null) => void;
   interactive: boolean;
   getBox: () => DOMRect | null;
@@ -155,7 +172,7 @@ function PipWindow({
 }) {
   const { id, fileId } = p;
   const videoRef = useCallback(
-    (el: HTMLVideoElement | null) => {
+    (el: HTMLVideoElement | HTMLImageElement | null) => {
       setVideo(id, el);
       player.registerPip(id, fileId, el);
     },
@@ -288,22 +305,34 @@ function PipWindow({
         opacity: p.opacity,
         visibility: "hidden",
         outline: selected ? "2px dashed var(--brand)" : undefined,
+        mixBlendMode: p.blend && p.blend !== "normal" ? p.blend : undefined,
         pointerEvents: interactive ? "auto" : "none",
         touchAction: "none",
         cursor: interactive ? "move" : undefined,
       }}
     >
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        className="absolute inset-0 h-full w-full"
-        style={{
-          objectFit: "fill",
-          // A keyed window is shown through the canvas below; the video only keeps playing.
-          opacity: p.chroma ? 0 : 1,
-        }}
-      />
+      {p.kind === "image" ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+        <img
+          ref={videoRef}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 h-full w-full"
+          style={{ objectFit: "fill", opacity: p.chroma ? 0 : 1 }}
+        />
+      ) : (
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          className="absolute inset-0 h-full w-full"
+          style={{
+            objectFit: "fill",
+            // A keyed window is shown through the canvas below; the video only keeps playing.
+            opacity: p.chroma ? 0 : 1,
+          }}
+        />
+      )}
       {p.chroma && (
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       )}

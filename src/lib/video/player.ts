@@ -73,7 +73,7 @@ export class VideoPlayer {
 
   /** Videos on top of the main one, and the <video> element each one is shown in (given by the PipLayer). */
   private pips: Pip[] = [];
-  private pipEls = new Map<string, HTMLVideoElement>();
+  private pipEls = new Map<string, HTMLVideoElement | HTMLImageElement>();
 
   /** The videos on top of the main one, from now on. */
   setPips(pips: Pip[] | undefined) {
@@ -85,16 +85,22 @@ export class VideoPlayer {
   private lastT = 0;
 
   /** The PipLayer hands over the element a pip is shown in (null when it goes away). */
-  registerPip(id: string, fileId: string, el: HTMLVideoElement | null) {
+  registerPip(
+    id: string,
+    fileId: string,
+    el: HTMLVideoElement | HTMLImageElement | null,
+  ) {
     if (!el) {
       this.pipEls.delete(id);
       return;
     }
     if (this.pipEls.get(id) === el) return;
     this.pipEls.set(id, el);
-    el.playsInline = true;
-    el.preload = "auto";
-    el.muted = true;
+    if (el instanceof HTMLVideoElement) {
+      el.playsInline = true;
+      el.preload = "auto";
+      el.muted = true;
+    }
     void this.url(fileId)
       .then((u) => {
         if (this.pipEls.get(id) === el && el.dataset.fid !== fileId) {
@@ -119,6 +125,8 @@ export class VideoPlayer {
       const active = t >= pip.at - 1e-3 && t < pip.at + len;
       const host = el.parentElement;
       if (host) host.style.visibility = active ? "visible" : "hidden";
+      // A picture only needs showing or hiding.
+      if (!(el instanceof HTMLVideoElement)) continue;
       if (!active) {
         if (!el.paused) el.pause();
         continue;
@@ -150,7 +158,8 @@ export class VideoPlayer {
   }
 
   private pausePips() {
-    for (const el of this.pipEls.values()) if (!el.paused) el.pause();
+    for (const el of this.pipEls.values())
+      if (el instanceof HTMLVideoElement && !el.paused) el.pause();
   }
 
   /** The music and voice-overs to play with the clips from now on. */

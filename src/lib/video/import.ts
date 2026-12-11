@@ -89,6 +89,64 @@ async function grabThumbs(video: HTMLVideoElement): Promise<Blob[]> {
   return out;
 }
 
+export const isImageFile = (f: File) =>
+  /^image\/(png|jpeg|webp|gif|avif)$/.test(f.type) ||
+  /\.(png|jpe?g|webp|gif|avif)$/i.test(f.name);
+
+/**
+ * Checks and saves one picked picture (for a picture on top). It is kept as it is. A picture has no length of its
+ * own, so it is stored with none; the picture on top decides how long it shows.
+ */
+export async function importImageFile(
+  file: File,
+  projectId: string,
+): Promise<{ meta: FileMeta; width: number; height: number; name: string }> {
+  const name = file.name.replace(/\.[^.]+$/, "").trim() || "Picture";
+  if (!(await hasRoomFor(file.size)))
+    throw new ImportError("no_space", file.name, "Not enough space.");
+  let width = 0;
+  let height = 0;
+  try {
+    const bmp = await createImageBitmap(file);
+    width = bmp.width;
+    height = bmp.height;
+    bmp.close();
+  } catch {
+    /* checked below */
+  }
+  if (!width || !height)
+    throw new ImportError(
+      "unsupported",
+      file.name,
+      `"${file.name}" can't be read on this browser. Try a PNG or JPG picture.`,
+    );
+  try {
+    const meta = await saveAudioFile(
+      {
+        id: uid(),
+        projectId,
+        name: file.name,
+        type: file.type || "image/png",
+        size: file.size,
+        duration: 0,
+        width,
+        height,
+      },
+      file,
+      new Uint8Array(0),
+    );
+    return { meta, width, height, name };
+  } catch (err) {
+    if (isQuotaError(err))
+      throw new ImportError("no_space", file.name, "Not enough space.");
+    throw new ImportError(
+      "failed",
+      file.name,
+      `Couldn't save "${file.name}" on this device.`,
+    );
+  }
+}
+
 export interface VideoImportResult {
   clip: Clip;
   meta: FileMeta;

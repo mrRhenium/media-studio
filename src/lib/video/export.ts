@@ -1,3 +1,4 @@
+import { canvasBlend } from "@/lib/video/blend";
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -258,12 +259,42 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   const pips = opts.pips ?? [];
   const pipReaders = new Map<
     string,
-    { sink: CanvasSink; w: number; h: number; scratch?: OffscreenCanvas }
+    {
+      sink?: CanvasSink;
+      /** A picture on top: read once, already sized (and keyed). */
+      still?: CanvasImageSource;
+      w: number;
+      h: number;
+      scratch?: OffscreenCanvas;
+    }
   >();
 
   const videoPipeline = async () => {
     for (const pip of pips) {
       check();
+      if (pip.kind === "image") {
+        const w = even(pip.width * width);
+        const h = even(w / pip.aspect);
+        const bmp = await createImageBitmap(await getAudioBlob(pip.fileId), {
+          resizeWidth: w,
+          resizeHeight: h,
+          resizeQuality: "high",
+        });
+        let still: CanvasImageSource = bmp;
+        if (pip.chroma) {
+          const keyed = new OffscreenCanvas(w, h);
+          const kg = keyed.getContext("2d", { willReadFrequently: true });
+          if (kg) {
+            kg.drawImage(bmp, 0, 0, w, h);
+            const px = kg.getImageData(0, 0, w, h);
+            applyChromaKey(px.data, pip.chroma);
+            kg.putImageData(px, 0, 0);
+            still = keyed;
+          }
+        }
+        pipReaders.set(pip.id, { still, w, h });
+        continue;
+      }
       const input = await openClip(pip);
       const track = await input.getPrimaryVideoTrack();
       if (!track || !(await track.canDecode()))
@@ -365,10 +396,16 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           if (ts < pip.at || ts >= pip.at + (pip.end - pip.start)) continue;
           const reader = pipReaders.get(pip.id);
           if (!reader) continue;
-          const shot = await reader.sink.getCanvas(pip.start + (ts - pip.at));
-          if (!shot) continue;
-          let src = shot.canvas as CanvasImageSource;
-          if (pip.chroma) {
+          let src: CanvasImageSource;
+          if (reader.still) src = reader.still;
+          else {
+            const shot = await reader.sink?.getCanvas(
+              pip.start + (ts - pip.at),
+            );
+            if (!shot) continue;
+            src = shot.canvas as CanvasImageSource;
+          }
+          if (pip.chroma && !reader.still) {
             reader.scratch ??= new OffscreenCanvas(reader.w, reader.h);
             const sg = reader.scratch.getContext("2d", {
               willReadFrequently: true,
@@ -384,6 +421,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           }
           g.save();
           g.globalAlpha = pip.opacity;
+          g.globalCompositeOperation = canvasBlend(pip.blend);
           g.drawImage(
             src,
             pip.x * width - reader.w / 2,
@@ -417,7 +455,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         ...(opts.audioTracks ?? []),
         // The sound of the videos on top is mixed in the same way.
         ...(opts.pips ?? [])
-          .filter((p) => p.volume > 0)
+          .filter((p) => p.kind !== "image" && p.volume > 0)
           .map((p) => ({
             id: p.id,
             fileId: p.fileId,

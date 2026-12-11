@@ -80,24 +80,26 @@ export default function HomeContent() {
         }}
       >
         <h1 className="m-0 text-hero max-[381px]:text-hero-sm font-bold leading-tight tracking-tight text-fg sm:text-display-xl">
-          Cut &amp;{" "}
+          {VIDEO_ENABLED ? "Cut & merge" : "Cut &"}{" "}
           <span
             className="bg-clip-text text-transparent"
             style={{ backgroundImage: "var(--brand-grad-text)" }}
           >
-            merge audio
+            {/* Video is only mentioned once the Video editor is switched on. */}
+            {VIDEO_ENABLED ? "audio and video" : "merge audio"}
           </span>
         </h1>
         <p className="mx-auto mb-0 mt-2 max-w-sm text-subtitle max-[381px]:text-small leading-snug text-muted">
-          Trim songs, voice notes and ringtones, put them in order and save them
-          as one file.
+          {VIDEO_ENABLED
+            ? "Trim songs and video clips, add music, text and pictures, and save it all as one file."
+            : "Trim songs, voice notes and ringtones, put them in order and save them as one file."}
         </p>
 
         <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 text-left text-compact max-[381px]:gap-x-2 max-[381px]:text-caption max-[340px]:text-tiny text-fg">
           {[
             "Free, no sign-up",
             "Works offline",
-            "MP3 and WAV",
+            VIDEO_ENABLED ? "MP3, WAV and MP4" : "MP3 and WAV",
             "Stays on your phone",
           ].map((t) => (
             <li key={t} className="flex items-center gap-2">
@@ -117,7 +119,9 @@ export default function HomeContent() {
           icon={<PlusOutlined />}
           loading={creating}
           disabled={broken}
-          onClick={() => (VIDEO_ENABLED ? setChooseOpen(true) : void newProject())}
+          onClick={() =>
+            VIDEO_ENABLED ? setChooseOpen(true) : void newProject()
+          }
           className="!h-11 !border-0 !text-button !leading-sm !font-bold"
           style={{
             background: "var(--brand-grad)",

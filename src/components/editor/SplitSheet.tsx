@@ -482,7 +482,7 @@ function SplitBody({
         <SheetFooterPair
           left={{ label: "Cancel", onClick: onCancel }}
           right={{
-            label: "Split into two clips",
+            label: "Split",
             icon: <ScissorOutlined />,
             onClick: () => {
               onStop();

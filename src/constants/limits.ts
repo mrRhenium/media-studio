@@ -36,4 +36,7 @@ export const ACCEPT_ATTR =
   "audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.weba,.mp4,.mov,.webm,.m4v,.3gp";
 
 /** What the picker offers when adding videos. */
+/** Pictures that can be put on top of a video. */
+export const IMAGE_ACCEPT_ATTR =
+  "image/png,image/jpeg,image/webp,image/gif,image/avif";
 export const VIDEO_ACCEPT_ATTR = "video/*,.mp4,.mov,.m4v,.webm,.3gp,.mkv";

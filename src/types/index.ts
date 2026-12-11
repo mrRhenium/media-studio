@@ -91,7 +91,31 @@ export interface Pip {
   volume: number;
   /** Makes one colour (a green screen) see-through. */
   chroma?: ChromaKey;
+  /** A still picture instead of a video (missing = video). A picture has no sound. */
+  kind?: "image";
+  /** How it mixes with the picture below (missing = normal). */
+  blend?: BlendMode;
 }
+
+/** The ways a picture on top can mix with the one below (the same names as CSS mix-blend-mode). */
+export type BlendMode =
+  | "normal"
+  | "darken"
+  | "multiply"
+  | "color-burn"
+  | "lighten"
+  | "screen"
+  | "plus-lighter"
+  | "color-dodge"
+  | "overlay"
+  | "soft-light"
+  | "hard-light"
+  | "difference"
+  | "exclusion"
+  | "hue"
+  | "saturation"
+  | "color"
+  | "luminosity";
 
 export interface ChromaKey {
   /** The colour to remove, like "#00ff00". */
@@ -103,14 +127,7 @@ export interface ChromaKey {
 }
 
 export type FilterId =
-  | "none"
-  | "vivid"
-  | "warm"
-  | "fresh"
-  | "fade"
-  | "drama"
-  | "bw"
-  | "sepia";
+  "none" | "vivid" | "warm" | "fresh" | "fade" | "drama" | "bw" | "sepia";
 export interface ClipFilter {
   id: FilterId;
   /** 0 to 1. */
@@ -170,13 +187,7 @@ export interface OverlayEnd {
 }
 
 export type TextFontId =
-  | "classic"
-  | "poppins"
-  | "playfair"
-  | "bebas"
-  | "pacifico"
-  | "caveat"
-  | "mono";
+  "classic" | "poppins" | "playfair" | "bebas" | "pacifico" | "caveat" | "mono";
 
 export type ProjectKind = "audio" | "video";
 
