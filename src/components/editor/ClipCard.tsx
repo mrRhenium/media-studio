@@ -30,6 +30,8 @@ interface Props {
   peaks?: Uint8Array;
   /** There is more than one clip, so the card shows a grip: this is where to hold it to drag it elsewhere. */
   reorderable?: boolean;
+  /** Video: the filmstrip pictures, shown where the waveform goes. */
+  filmstrip?: string[];
   /** This clip is the one being previewed on its own (shows the stop icon). */
   playing: boolean;
   /** This clip is the one being heard right now (highlighted). */
@@ -52,6 +54,7 @@ export default function ClipCard({
   index,
   peaks,
   reorderable,
+  filmstrip,
   playing,
   current,
   live,
@@ -229,13 +232,15 @@ export default function ClipCard({
         <div className="mt-2">
           <Waveform
             peaks={peaks}
+            backdrop={filmstrip}
+            duration={clip.sourceDuration}
             viewStart={clip.start}
             viewEnd={clip.end}
-            height={40}
+            height={filmstrip ? 52 : 40}
             playing={live}
             getPlayhead={getPlayhead}
             onSeek={onSeek}
-            label={`Waveform of ${clip.name}`}
+            label={`${filmstrip ? "Filmstrip" : "Waveform"} of ${clip.name}`}
           />
         </div>
       </div>

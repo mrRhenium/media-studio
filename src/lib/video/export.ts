@@ -1,0 +1,338 @@
+import {
+  ALL_FORMATS,
+  AudioBufferSink,
+  AudioBufferSource,
+  BlobSource,
+  BufferTarget,
+  CanvasSink,
+  CanvasSource,
+  Input,
+  Mp4OutputFormat,
+  Output,
+  Quality,
+  getFirstEncodableAudioCodec,
+  getFirstEncodableVideoCodec,
+} from "mediabunny";
+import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import { getAudioBlob } from "@/lib/storage/file-store";
+import {
+  textFontCss,
+  applyFxToPixels,
+  clipFilterCss,
+  clipFx,
+  drawOverlay,
+  edgesOf,
+  fxAt,
+  overlayActive,
+} from "@/lib/video/fx";
+import type { Clip, Overlay } from "@/types";
+
+export type VideoResolution = "original" | 1080 | 720 | 480;
+export type VideoQuality = "low" | "medium" | "high";
+
+export const VIDEO_RESOLUTIONS: Array<[VideoResolution, string]> = [
+  ["original", "Original"],
+  [1080, "1080p"],
+  [720, "720p"],
+  [480, "480p"],
+];
+export const VIDEO_QUALITIES: Array<[VideoQuality, string]> = [
+  ["low", "Small"],
+  ["medium", "Balanced"],
+  ["high", "Best"],
+];
+
+const SAMPLE_RATE = 48000;
+const CHUNK_SECONDS = 4;
+
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+/** The picture size of the finished video: the shape of the first clip, no bigger than the chosen size. */
+export function outputSize(clips: Clip[], resolution: VideoResolution) {
+  const first = clips.map(shownSize).find(Boolean);
+  const w = first?.width ?? 1280;
+  const h = first?.height ?? 720;
+  const portrait = h > w;
+  const shortSide = Math.min(w, h);
+  const target =
+    resolution === "original" ? shortSide : Math.min(resolution, shortSide);
+  const ratio = Math.max(w, h) / Math.min(w, h);
+  const long = even(target * ratio);
+  const short = even(target);
+  return portrait
+    ? { width: short, height: long }
+    : { width: long, height: short };
+}
+
+/** Rough size of the finished file, for the summary in the Download sheet. */
+export function estimateVideoBytes(
+  seconds: number,
+  size: { width: number; height: number },
+  quality: VideoQuality,
+) {
+  const pixels = size.width * size.height;
+  const bitsPerPixel =
+    quality === "low" ? 0.05 : quality === "high" ? 0.14 : 0.09;
+  return ((pixels * 30 * bitsPerPixel + 128_000) * seconds) / 8;
+}
+
+export interface VideoExportOptions {
+  clips: Clip[];
+  /** Text and stickers on top of the picture. */
+  overlays?: Overlay[];
+  resolution: VideoResolution;
+  quality: VideoQuality;
+  onProgress: (fraction: number) => void;
+  signal: AbortSignal;
+}
+
+const aborted = () => new DOMException("Export canceled", "AbortError");
+
+/**
+ * Makes one MP4 from the clips, in order, with their cuts, volume and fades. Runs on this device with the
+ * browser's own video encoder, so nothing is uploaded. Video frames and sound are produced side by side.
+ */
+export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
+  const { clips, signal } = opts;
+  if (typeof VideoEncoder === "undefined")
+    throw new Error(
+      "This browser can't make videos yet. Please try Chrome, Edge or a recent Safari.",
+    );
+  const { width, height } = outputSize(clips, opts.resolution);
+  const quality = new Quality(opts.quality);
+  const total = clips.reduce((s, c) => s + clipLength(c), 0);
+
+  const format = new Mp4OutputFormat();
+  const videoCodec = await getFirstEncodableVideoCodec(
+    format.getSupportedVideoCodecs(),
+    { width, height, quality },
+  );
+  if (!videoCodec)
+    throw new Error("This browser can't encode video at this size.");
+  const audioCodec = await getFirstEncodableAudioCodec(
+    format.getSupportedAudioCodecs(),
+    { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality },
+  );
+
+  const target = new BufferTarget();
+  const output = new Output({ format, target });
+  const canvas = new OffscreenCanvas(width, height);
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("Couldn't prepare the picture.");
+  const overlays = opts.overlays ?? [];
+  if (overlays.some((o) => o.kind === "text")) {
+    // Make sure the text font is ready before the first frame is drawn.
+    const used = new Set(
+      overlays.filter((o) => o.kind === "text").map((o) => textFontCss(o, 32)),
+    );
+    await Promise.all(
+      [...used].map((f) => document.fonts?.load(f).catch(() => [])),
+    );
+  }
+  // Browsers without canvas filters (Safari) get the same look worked out pixel by pixel.
+  const nativeFilter = "filter" in g;
+  const videoSource = new CanvasSource(canvas, { codec: videoCodec, quality });
+  output.addVideoTrack(videoSource);
+  const audioSource = audioCodec
+    ? new AudioBufferSource({ codec: audioCodec, quality })
+    : null;
+  if (audioSource) output.addAudioTrack(audioSource);
+
+  let videoDone = 0; // seconds of finished video
+  let audioDone = 0;
+  const report = () =>
+    opts.onProgress(
+      Math.min(0.99, total > 0 ? (videoDone + audioDone) / (2 * total) : 0),
+    );
+  const check = () => {
+    if (signal.aborted) throw aborted();
+  };
+
+  const openClip = async (clip: Clip) => {
+    const blob = await getAudioBlob(clip.fileId);
+    return new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  };
+
+  const videoPipeline = async () => {
+    let offset = 0;
+    for (const [clipIndex, clip] of clips.entries()) {
+      const speed = clipSpeed(clip);
+      const length = clipLength(clip);
+      const sourceLength = clip.end - clip.start;
+      const edges = edgesOf(clips, clipIndex, clipLength);
+      const css = clipFilterCss(clip);
+      const fxParams = clipFx(clip);
+      let scratch: OffscreenCanvas | null = null;
+      const input = await openClip(clip);
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode()))
+        throw new Error(
+          `"${clip.name}" uses a video format this browser can't read for export.`,
+        );
+      // How the picture sits on the canvas: turned, mirrored, and fitted (black bars) or filled (cropped).
+      const turn = clip.rotate ?? 0;
+      const sideways = turn === 90 || turn === 270;
+      const boxW = sideways ? height : width;
+      const boxH = sideways ? width : height;
+      const natW = track.displayWidth;
+      const natH = track.displayHeight;
+      const scale = clip.fill
+        ? Math.max(boxW / natW, boxH / natH)
+        : Math.min(boxW / natW, boxH / natH);
+      const drawW = Math.max(2, Math.round(natW * scale));
+      const drawH = Math.max(2, Math.round(natH * scale));
+      const sink = new CanvasSink(track, {
+        width: drawW,
+        height: drawH,
+        fit: "fill",
+      });
+      let last = -1;
+      for await (const frame of sink.canvases(clip.start, clip.end)) {
+        check();
+        const into = Math.max(0, frame.timestamp - clip.start);
+        if (into >= sourceLength) break;
+        const rel = into / speed;
+        const ts = offset + rel;
+        if (ts <= last) continue;
+        const fx = fxAt(edges, rel, length);
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, width, height);
+        let picture = frame.canvas as CanvasImageSource;
+        if (css && !nativeFilter) {
+          scratch ??= new OffscreenCanvas(drawW, drawH);
+          const sg = scratch.getContext("2d", { willReadFrequently: true });
+          if (sg) {
+            sg.drawImage(picture, 0, 0, drawW, drawH);
+            const px = sg.getImageData(0, 0, drawW, drawH);
+            applyFxToPixels(px.data, fxParams);
+            sg.putImageData(px, 0, 0);
+            picture = scratch;
+          }
+        }
+        g.save();
+        g.globalAlpha = fx.alpha;
+        g.translate(width / 2 + fx.dx * width, height / 2);
+        g.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
+        g.rotate((turn * Math.PI) / 180);
+        if (css && nativeFilter) g.filter = css;
+        g.drawImage(picture, -drawW / 2, -drawH / 2, drawW, drawH);
+        g.restore();
+        for (const o of overlays)
+          if (overlayActive(o, ts)) drawOverlay(g, o, width, height);
+        await videoSource.add(
+          ts,
+          Math.min(frame.duration / speed, length - rel),
+        );
+        last = ts;
+        videoDone = offset + rel;
+        report();
+      }
+      offset += length;
+      videoDone = offset;
+      report();
+    }
+  };
+
+  const audioPipeline = async () => {
+    if (!audioSource) return;
+    const send = async (l: Float32Array, r: Float32Array, n: number) => {
+      const buffer = new AudioBuffer({
+        length: n,
+        numberOfChannels: 2,
+        sampleRate: SAMPLE_RATE,
+      });
+      buffer.copyToChannel(l.subarray(0, n) as Float32Array<ArrayBuffer>, 0);
+      buffer.copyToChannel(r.subarray(0, n) as Float32Array<ArrayBuffer>, 1);
+      await audioSource.add(buffer);
+    };
+    let offset = 0;
+    for (const clip of clips) {
+      const speed = clipSpeed(clip);
+      const length = clipLength(clip);
+      const samples = Math.round(length * SAMPLE_RATE);
+      const fadeIn = Math.min(clip.fadeIn, length / 2);
+      const fadeOut = Math.min(clip.fadeOut, length / 2);
+      const gainAt = (t: number) => {
+        let v = clip.volume;
+        if (fadeIn > 0) v *= Math.min(1, t / fadeIn);
+        if (fadeOut > 0) v *= Math.min(1, (length - t) / fadeOut);
+        return Math.max(0, v);
+      };
+      const chunk = CHUNK_SECONDS * SAMPLE_RATE;
+      let L = new Float32Array(chunk);
+      let R = new Float32Array(chunk);
+      let chunkStart = 0; // first output sample held in L/R
+
+      const flushUpTo = async (index: number) => {
+        // Sends every full chunk that ends at or before `index`.
+        while (index >= chunkStart + chunk) {
+          await send(L, R, chunk);
+          audioDone = offset + (chunkStart + chunk) / SAMPLE_RATE;
+          report();
+          L = new Float32Array(chunk);
+          R = new Float32Array(chunk);
+          chunkStart += chunk;
+          check();
+        }
+      };
+
+      const input = await openClip(clip);
+      const track = await input.getPrimaryAudioTrack();
+      if (track && (await track.canDecode())) {
+        const sink = new AudioBufferSink(track);
+        for await (const part of sink.buffers(clip.start, clip.end)) {
+          check();
+          const src = part.buffer;
+          const rate = src.sampleRate;
+          const a = src.getChannelData(0);
+          const b = src.numberOfChannels > 1 ? src.getChannelData(1) : a;
+          // Output sample j is at mix time j / SAMPLE_RATE, which is `speed` times as far into the file.
+          const first = Math.max(
+            0,
+            Math.ceil(((part.timestamp - clip.start) / speed) * SAMPLE_RATE),
+          );
+          const lastIdx = Math.min(
+            samples,
+            Math.floor(
+              ((part.timestamp + src.length / rate - clip.start) / speed) *
+                SAMPLE_RATE,
+            ),
+          );
+          for (let j = first; j < lastIdx; j++) {
+            if (j >= chunkStart + chunk) await flushUpTo(j);
+            const t = j / SAMPLE_RATE;
+            const pos = (t * speed + clip.start - part.timestamp) * rate;
+            const i0 = Math.min(src.length - 1, Math.max(0, Math.floor(pos)));
+            const i1 = Math.min(src.length - 1, i0 + 1);
+            const f = pos - i0;
+            const gain = gainAt(t);
+            const k = j - chunkStart;
+            L[k] = (a[i0] + (a[i1] - a[i0]) * f) * gain;
+            R[k] = (b[i0] + (b[i1] - b[i0]) * f) * gain;
+          }
+        }
+      }
+      // Send what is left (zeros where there was no sound), so this clip is exactly as long as its picture.
+      await flushUpTo(samples - 1);
+      const rest = samples - chunkStart;
+      if (rest > 0) await send(L, R, rest);
+      offset += length;
+      audioDone = offset;
+      report();
+    }
+  };
+
+  try {
+    await output.start();
+    await Promise.all([videoPipeline(), audioPipeline()]);
+    check();
+    await output.finalize();
+  } catch (err) {
+    await output.cancel().catch(() => {});
+    throw err;
+  }
+  opts.onProgress(1);
+  const buffer = target.buffer;
+  if (!buffer) throw new Error("Couldn't finish the video.");
+  return new Blob([buffer], { type: "video/mp4" });
+}

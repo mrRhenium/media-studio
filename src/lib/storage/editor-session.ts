@@ -1,4 +1,4 @@
-import type { Clip } from "@/types";
+import type { Clip, Overlay } from "@/types";
 
 /**
  * What the editor remembers across a page refresh, per project and per browser tab (sessionStorage):
@@ -21,7 +21,12 @@ export type SessionSheet =
   | { kind: "split"; clipId: string; at: number };
 
 export interface EditorSession {
-  initial?: { name: string; clips: Clip[]; isNew: boolean };
+  initial?: {
+    name: string;
+    clips: Clip[];
+    overlays?: Overlay[];
+    isNew: boolean;
+  };
   sheet?: SessionSheet | null;
   savedAt: number;
 }

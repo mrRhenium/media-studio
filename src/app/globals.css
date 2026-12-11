@@ -34,32 +34,34 @@
  *   3. Ant Design reads --fs-ui and --fs-button* from here too (src/lib/brand.ts), so its own text matches.
  *
  * Keep each `--fs-xxx: Npx;` / `var(--fs-yyy);` on ONE line, because src/lib/brand.ts parses them.
+ * The scale is written `calc(Npx * var(--fs-scale, 1))`: --fs-scale is the user's "Font Size" choice in More
+ * (set by `data-font-size` on <html>, see below; 1 is the Default), so one number resizes every text in the app.
  * Adding something new? Pick an existing role. If none fits, add a role (never a raw px) and use it.
  * Font weight, letter spacing and line height are not part of this system; they stay as normal Tailwind classes.
  */
 :root {
   /* 1. Scale */
-  --fs-micro: 10px;
-  --fs-tiny: 11px;
-  --fs-caption: 12px;
-  --fs-small: 13px;
-  --fs-compact: 14px;
-  --fs-body: 15px;
-  --fs-subtitle: 16px;
-  --fs-title: 17px;
-  --fs-heading: 18px;
-  --fs-heading-lg: 19px;
-  --fs-headline: 20px;
-  --fs-headline-lg: 21px;
-  --fs-metric: 22px;
-  --fs-display-xs: 25px;
-  --fs-display-sm: 26px;
-  --fs-display-md: 31px;
-  --fs-display-lg: 36px;
-  --fs-display-xl: 37px;
+  --fs-micro: calc(9px * var(--fs-scale, 1));
+  --fs-tiny: calc(9.5px * var(--fs-scale, 1));
+  --fs-caption: calc(10.5px * var(--fs-scale, 1));
+  --fs-small: calc(10.5px * var(--fs-scale, 1));
+  --fs-compact: calc(11.5px * var(--fs-scale, 1));
+  --fs-body: calc(12px * var(--fs-scale, 1));
+  --fs-subtitle: calc(12px * var(--fs-scale, 1));
+  --fs-title: calc(13px * var(--fs-scale, 1));
+  --fs-heading: calc(14px * var(--fs-scale, 1));
+  --fs-heading-lg: calc(15px * var(--fs-scale, 1));
+  --fs-headline: calc(16px * var(--fs-scale, 1));
+  --fs-headline-lg: calc(17px * var(--fs-scale, 1));
+  --fs-metric: calc(18px * var(--fs-scale, 1));
+  --fs-display-xs: calc(20px * var(--fs-scale, 1));
+  --fs-display-sm: calc(20px * var(--fs-scale, 1));
+  --fs-display-md: calc(24px * var(--fs-scale, 1));
+  --fs-display-lg: calc(28px * var(--fs-scale, 1));
+  --fs-display-xl: calc(28px * var(--fs-scale, 1));
   --fs-display-2xl: 3rem; /* the big emoji on the offline page */
-  --fs-hero: 1.65rem; /* home page title; --fs-hero-sm is the same title on very narrow phones */
-  --fs-hero-sm: 1.4rem;
+  --fs-hero: calc(20px * var(--fs-scale, 1)); /* home page title; --fs-hero-sm is the same title on very narrow phones */
+  --fs-hero-sm: calc(18px * var(--fs-scale, 1));
 
   /* 2. Roles: titles */
   --fs-page-title: var(--fs-heading); /* big title at the top of a page (More) */
@@ -120,6 +122,13 @@
   --fs-close-icon: var(--fs-tiny); /* the little x in a close button */
   --fs-play-icon: var(--fs-display-lg); /* play button on a clip card */
   --fs-empty-icon: var(--fs-display-md);
+
+  /* Roles: video editor (preview controls, timeline, toolbar) */
+  --fs-timecode: var(--fs-small); /* "0:03 / 0:09" under the picture */
+  --fs-ruler: var(--fs-micro); /* second marks on the timeline ruler */
+  --fs-tool-label: var(--fs-small); /* word under a toolbar icon (Split, Trim, Volume) */
+  --fs-tool-icon: var(--fs-metric); /* icon in the editing toolbar */
+  --fs-transport-icon: var(--fs-headline); /* play / undo / redo icons next to the picture */
 }
 
 :root,
@@ -162,6 +171,35 @@
   --glow-2: color-mix(in srgb, var(--brand-light) 9%, transparent);
   --wave: var(--brand);
   --wave-dim: rgba(22, 20, 42, 0.22);
+}
+
+/* Every Tailwind size and gap (h-10, p-3, gap-2 ...) is a multiple of --spacing. A little under the 0.25rem default makes
+   the whole app slightly more compact, evenly, which suits phones. */
+@theme {
+  --spacing: 0.23rem;
+}
+
+/* Selects and date fields (Filter Projects, Move to category ...) use the same small size as the rest of the text. */
+.ant-select,
+.ant-select-selection-item,
+.ant-select-selection-placeholder,
+.ant-select-selection-search-input,
+.ant-select-item-option,
+.ant-picker,
+.ant-picker-input > input {
+  font-size: var(--fs-compact) !important;
+}
+
+/* iPhone Safari zooms the page when a field with text under 16px gets focus, so fields keep 16px there. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  textarea,
+  select,
+  .ant-input,
+  .ant-input-affix-wrapper input,
+  .ant-select-selection-search-input {
+    font-size: 16px !important;
+  }
 }
 
 @theme inline {
@@ -246,6 +284,11 @@
   --text-close-icon: var(--fs-close-icon);
   --text-play-icon: var(--fs-play-icon);
   --text-empty-icon: var(--fs-empty-icon);
+  --text-timecode: var(--fs-timecode);
+  --text-ruler: var(--fs-ruler);
+  --text-tool-label: var(--fs-tool-label);
+  --text-tool-icon: var(--fs-tool-icon);
+  --text-transport-icon: var(--fs-transport-icon);
   --radius-md: calc(var(--radius) * 0.5);
   --radius-lg: calc(var(--radius) * 0.75);
   --radius-xl: var(--radius);
@@ -273,6 +316,24 @@
   box-sizing: border-box;
 }
 
+/* More › Font Size and Font Family. The choice is an attribute on <html> (set from a cookie, see layout.tsx). */
+:root {
+  --ff-inter: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ff-poppins: var(--font-poppins), "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ff-nunito: var(--font-nunito), "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ff-system: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ff-serif: Georgia, "Times New Roman", serif;
+  --app-font: var(--ff-inter);
+}
+html[data-font="poppins"] { --app-font: var(--ff-poppins); }
+html[data-font="nunito"] { --app-font: var(--ff-nunito); }
+html[data-font="system"] { --app-font: var(--ff-system); }
+html[data-font="serif"] { --app-font: var(--ff-serif); }
+/* Keep these numbers in step with FONT_SIZES in src/lib/appearance.ts. */
+html[data-font-size="small"] { --fs-scale: 0.92; }
+html[data-font-size="large"] { --fs-scale: 1.1; }
+html[data-font-size="xl"] { --fs-scale: 1.2; }
+
 html,
 body {
   margin: 0;
@@ -286,9 +347,9 @@ body {
     var(--bg);
   color: var(--fg);
   background-attachment: fixed;
-  font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--app-font);
   -webkit-tap-highlight-color: transparent;
-  font-synthesis: none; /* never fake a bold or italic: use the real Inter weights */
+  font-synthesis: none; /* never fake a bold or italic: use the real weights of the font */
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }

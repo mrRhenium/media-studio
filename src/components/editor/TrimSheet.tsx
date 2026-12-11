@@ -22,6 +22,7 @@ import { Button, Drawer, Slider, Switch } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
 import LeaveModal from "@/components/editor/LeaveModal";
+import type { SheetMedia } from "@/components/editor/sheet-media";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
@@ -44,6 +45,8 @@ export interface ClipEdit {
 interface Props {
   clip: Clip | null;
   peaks?: Uint8Array;
+  /** Video: the filmstrip and live picture. Missing means an audio clip. */
+  media?: SheetMedia;
   playing: boolean;
   getPosition: () => PlayPosition | null;
   onPlaySelection: (edit: ClipEdit) => void;
@@ -117,6 +120,7 @@ interface Snap {
 function TrimBody({
   clip,
   peaks,
+  media,
   playing,
   getPosition,
   onPlaySelection,
@@ -261,6 +265,7 @@ function TrimBody({
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      {media?.stage}
       {/* Undo / Redo */}
       <div className="grid grid-cols-2 gap-2.5">
         {(
@@ -301,7 +306,9 @@ function TrimBody({
       </div>
 
       <div className="-mb-1.5 flex items-center justify-between">
-        <span className="text-section-title font-bold">Audio Waveform</span>
+        <span className="text-section-title font-bold">
+          {media ? "Video Timeline" : "Audio Waveform"}
+        </span>
         <span className="inline-flex items-center gap-1.5 text-hint text-muted">
           <SearchOutlined />
           Zoom {zoom.toFixed(1)}×
@@ -309,6 +316,7 @@ function TrimBody({
       </div>
       <Waveform
         peaks={peaks}
+        backdrop={media?.filmstrip}
         viewStart={viewFrom}
         viewEnd={viewFrom + span}
         selStart={start}
@@ -414,88 +422,91 @@ function TrimBody({
         })}
       </div>
 
-      {/* Sound settings (folded by default) */}
-      <div
-        className={`rounded-xl border border-line bg-surface px-3 pt-2.5 ${soundOpen ? "pb-1" : "pb-2.5"}`}
-        style={{ boxShadow: "var(--shadow-card)" }}
-      >
-        <button
-          type="button"
-          aria-expanded={soundOpen}
-          aria-controls="sound-settings-body"
-          onClick={() => setSoundOpen((o) => !o)}
-          className={`flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-fg ${soundOpen ? "mb-2" : ""}`}
+      {/* Sound settings (folded by default). Video has none here: its volume is not part of this page. */}
+      {!media && (
+        <div
+          className={`rounded-xl border border-line bg-surface px-3 pt-2.5 ${soundOpen ? "pb-1" : "pb-2.5"}`}
+          style={{ boxShadow: "var(--shadow-card)" }}
         >
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-brand/15 text-small text-brand-text">
-            <AudioOutlined />
-          </span>
-          <span className="shrink-0 text-section-title-sm font-bold">
-            Sound Settings
-          </span>
-          {!soundOpen && (
-            <span className="min-w-0 flex-1 truncate text-card-meta-sm text-muted">
-              {Math.round(volume * 100)}% ·{" "}
-              {fadeInShown > 0 || fadeOutShown > 0
-                ? [
-                    fadeInShown > 0 && `fade in ${fadeInShown.toFixed(1)}s`,
-                    fadeOutShown > 0 && `fade out ${fadeOutShown.toFixed(1)}s`,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : "no fades"}
+          <button
+            type="button"
+            aria-expanded={soundOpen}
+            aria-controls="sound-settings-body"
+            onClick={() => setSoundOpen((o) => !o)}
+            className={`flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-fg ${soundOpen ? "mb-2" : ""}`}
+          >
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-brand/15 text-small text-brand-text">
+              <AudioOutlined />
             </span>
-          )}
-          <DownOutlined
-            className={`ml-auto shrink-0 text-caption text-muted transition-transform ${soundOpen ? "rotate-180" : ""}`}
-          />
-        </button>
-        {soundOpen && (
-          <div id="sound-settings-body">
-            <div onPointerDownCapture={remember}>
-              <SoundSlider
-                icon={<SoundOutlined />}
-                label="Volume"
-                min={0}
-                max={150}
-                step={5}
-                value={Math.round(volume * 100)}
-                format={(v) => `${v}%`}
+            <span className="shrink-0 text-section-title-sm font-bold">
+              Sound Settings
+            </span>
+            {!soundOpen && (
+              <span className="min-w-0 flex-1 truncate text-card-meta-sm text-muted">
+                {Math.round(volume * 100)}% ·{" "}
+                {fadeInShown > 0 || fadeOutShown > 0
+                  ? [
+                      fadeInShown > 0 && `fade in ${fadeInShown.toFixed(1)}s`,
+                      fadeOutShown > 0 &&
+                        `fade out ${fadeOutShown.toFixed(1)}s`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                  : "no fades"}
+              </span>
+            )}
+            <DownOutlined
+              className={`ml-auto shrink-0 text-caption text-muted transition-transform ${soundOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {soundOpen && (
+            <div id="sound-settings-body">
+              <div onPointerDownCapture={remember}>
+                <SoundSlider
+                  icon={<SoundOutlined />}
+                  label="Volume"
+                  min={0}
+                  max={150}
+                  step={5}
+                  value={Math.round(volume * 100)}
+                  format={(v) => `${v}%`}
+                  onChange={(v) => {
+                    onStop();
+                    setVolume(v / 100);
+                  }}
+                />
+              </div>
+              <FadeRow
+                label="Fade in"
+                note="Gradually increase volume"
+                value={fadeInShown}
+                max={fadeMax}
+                onBegin={remember}
                 onChange={(v) => {
                   onStop();
-                  setVolume(v / 100);
+                  setFadeIn(v);
                 }}
               />
+              <FadeRow
+                label="Fade out"
+                note="Gradually decrease volume"
+                value={fadeOutShown}
+                max={fadeMax}
+                onBegin={remember}
+                onChange={(v) => {
+                  onStop();
+                  setFadeOut(v);
+                }}
+              />
+              {volume > 1 && (
+                <div className="pb-1 text-card-meta-sm text-muted">
+                  Above 100% can sound distorted on loud audio.
+                </div>
+              )}
             </div>
-            <FadeRow
-              label="Fade in"
-              note="Gradually increase volume"
-              value={fadeInShown}
-              max={fadeMax}
-              onBegin={remember}
-              onChange={(v) => {
-                onStop();
-                setFadeIn(v);
-              }}
-            />
-            <FadeRow
-              label="Fade out"
-              note="Gradually decrease volume"
-              value={fadeOutShown}
-              max={fadeMax}
-              onBegin={remember}
-              onChange={(v) => {
-                onStop();
-                setFadeOut(v);
-              }}
-            />
-            {volume > 1 && (
-              <div className="pb-1 text-card-meta-sm text-muted">
-                Above 100% can sound distorted on loud audio.
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* What will be kept */}
       <div className="rounded-xl bg-brand/10 px-3 py-2.5">
@@ -505,7 +516,7 @@ function TrimBody({
           </span>
           <span className="min-w-0 flex-1 leading-tight">
             <span className="block text-card-meta-sm text-muted">
-              Selected Audio
+              {media ? "Selected Video" : "Selected Audio"}
             </span>
             <span className="block whitespace-nowrap text-value-lg font-bold tabular-nums">
               {formatTime(length, true)}

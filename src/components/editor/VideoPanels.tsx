@@ -1,0 +1,1040 @@
+"use client";
+
+import {
+  AlignCenterOutlined,
+  AlignLeftOutlined,
+  AlignRightOutlined,
+  AudioMutedOutlined,
+  BoldOutlined,
+  ItalicOutlined,
+  SoundOutlined,
+} from "@ant-design/icons";
+import { Slider } from "antd";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { MAX_SPEED, MIN_SPEED, clipSpeed } from "@/lib/clip";
+import {
+  DEFAULT_STICKER_SIZE,
+  DEFAULT_STROKE_WIDTH,
+  DEFAULT_TEXT_SIZE,
+  DEFAULT_TRANSITION,
+  FILTERS,
+  MAX_STROKE_WIDTH,
+  MAX_TRANSITION,
+  MIN_TRANSITION,
+  STICKERS,
+  TEXT_COLORS,
+  TEXT_FONTS,
+  TEXT_STYLE_RESET,
+  TRANSITIONS,
+  cssFilter,
+  textLook,
+} from "@/lib/video/fx";
+import type {
+  Clip,
+  ClipAdjust,
+  ClipFilter,
+  ClipTransition,
+  Overlay,
+} from "@/types";
+
+const SPEED_CHIPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const MAX_VOLUME = 2;
+
+/**
+ * Frame shared by every panel that takes the toolbar's place: a title (and its current value) on the left,
+ * Reset and Done on the right, then the controls. Reset is always there, greyed out while nothing has changed.
+ */
+function Panel({
+  title,
+  value,
+  hint,
+  canReset,
+  onReset,
+  onClose,
+  children,
+}: {
+  title: string;
+  value?: string;
+  hint?: string;
+  /** Leave out for a panel with nothing to put back (the sticker picker). */
+  onReset?: () => void;
+  canReset?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 px-1 pb-1.5 pt-2">
+      <div className="flex items-center gap-2 border-b border-line pb-2.5">
+        <span className="text-section-title-sm font-bold">{title}</span>
+        {value && (
+          <span className="rounded-md bg-brand/15 px-2 py-0.5 text-card-meta font-semibold tabular-nums text-brand-text">
+            {value}
+          </span>
+        )}
+        {hint && <span className="text-hint text-muted">{hint}</span>}
+        <div className="ml-auto flex items-center gap-1.5">
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={!canReset}
+              aria-label={`Reset ${title.toLowerCase()}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-button-sm font-semibold text-muted enabled:hover:bg-fg/5 enabled:hover:text-fg disabled:opacity-40"
+              style={{ cursor: canReset ? "pointer" : "not-allowed" }}
+            >
+              Reset
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-brand px-3.5 text-button-sm font-bold text-brand-contrast"
+            style={{ boxShadow: "var(--shadow-card)" }}
+          >
+            Done
+          </button>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** One choice button (a speed, a transition ...). */
+function Choice({
+  on,
+  onClick,
+  disabled,
+  children,
+  label,
+}: {
+  on: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={on}
+      aria-label={label}
+      className={`h-9 min-w-0 shrink-0 cursor-pointer rounded-lg border px-3 text-button-sm font-semibold tabular-nums ${
+        on
+          ? "border-brand bg-brand/15 text-brand-text"
+          : "border-line bg-surface text-fg"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** One labelled slider line: the name, the slider, then the value in a fixed-width column so rows line up. */
+function Row({
+  label,
+  value,
+  disabled,
+  children,
+}: {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="flex items-center gap-3 px-1"
+      style={{ opacity: disabled ? 0.45 : 1 }}
+    >
+      <span className="w-[4.5rem] shrink-0 text-card-meta font-medium text-muted">
+        {label}
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
+      <span className="w-11 shrink-0 text-right text-card-meta font-semibold tabular-nums text-fg">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/** A slider with its smallest and largest value written at the two ends. */
+function Scale({
+  lo,
+  hi,
+  lead,
+  children,
+}: {
+  lo?: string;
+  hi: string;
+  /** Something that goes before the slider (the mute button). */
+  lead?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-1">
+      {lead}
+      {lo && (
+        <span className="w-9 shrink-0 text-hint tabular-nums text-muted">
+          {lo}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">{children}</div>
+      <span className="w-9 shrink-0 text-right text-hint tabular-nums text-muted">
+        {hi}
+      </span>
+    </div>
+  );
+}
+
+/** Slider position (0 to 1) and speed, on a curve where each step feels the same size (0.25x ... 4x). */
+const toPos = (speed: number) =>
+  Math.log(speed / MIN_SPEED) / Math.log(MAX_SPEED / MIN_SPEED);
+const fromPos = (pos: number) =>
+  Math.min(
+    MAX_SPEED,
+    Math.max(
+      MIN_SPEED,
+      Math.round(MIN_SPEED * (MAX_SPEED / MIN_SPEED) ** pos * 20) / 20,
+    ),
+  );
+
+export function SpeedPanel({
+  clip,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  onChange: (speed: number) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(clipSpeed(clip));
+  const set = (v: number) => {
+    setValue(v);
+    if (Math.abs(v - clipSpeed(clip)) > 0.001) onChange(v);
+  };
+  return (
+    <Panel
+      title="Speed"
+      value={`${+value.toFixed(2)}×`}
+      canReset={Math.abs(value - 1) > 0.001}
+      onReset={() => set(1)}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-4 gap-1.5">
+        {SPEED_CHIPS.map((v) => (
+          <Choice
+            key={v}
+            on={Math.abs(value - v) < 0.001}
+            onClick={() => set(v)}
+          >
+            {v}×
+          </Choice>
+        ))}
+      </div>
+      <Scale lo="0.25×" hi="4×">
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={1}
+          step={0.005}
+          value={toPos(value)}
+          tooltip={{ open: false }}
+          onChange={(p) => setValue(fromPos(p))}
+          onChangeComplete={(p) => set(fromPos(p))}
+          aria-label="Speed"
+        />
+      </Scale>
+    </Panel>
+  );
+}
+
+export function VolumePanel({
+  clip,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  onChange: (volume: number) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(clip.volume);
+  // What the volume was before it was muted, so unmuting puts it back.
+  const [before, setBefore] = useState(clip.volume > 0 ? clip.volume : 1);
+  const set = (v: number) => {
+    setValue(v);
+    if (v > 0) setBefore(v);
+    if (Math.abs(v - clip.volume) > 0.001) onChange(v);
+  };
+  return (
+    <Panel
+      title="Volume"
+      value={value === 0 ? "Muted" : `${Math.round(value * 100)}%`}
+      canReset={Math.abs(value - 1) > 0.001}
+      onReset={() => set(1)}
+      onClose={onClose}
+    >
+      <Scale
+        hi="200%"
+        lead={
+          <button
+            type="button"
+            onClick={() => set(value === 0 ? before : 0)}
+            aria-label={value === 0 ? "Unmute" : "Mute"}
+            aria-pressed={value === 0}
+            className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border text-tool-icon ${
+              value === 0
+                ? "border-brand bg-brand/15 text-brand-text"
+                : "border-line bg-surface text-fg"
+            }`}
+          >
+            {value === 0 ? <AudioMutedOutlined /> : <SoundOutlined />}
+          </button>
+        }
+      >
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={MAX_VOLUME}
+          step={0.01}
+          value={value}
+          tooltip={{ open: false }}
+          onChange={(v) => setValue(v)}
+          onChangeComplete={(v) => set(v)}
+          aria-label="Volume"
+        />
+      </Scale>
+    </Panel>
+  );
+}
+
+export function FilterPanel({
+  clip,
+  thumb,
+  onLive,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  /** A picture from this clip, so each look is shown on the real footage. */
+  thumb?: string;
+  /** Shows the look on the picture while a slider is still moving. */
+  onLive: (filter: ClipFilter | undefined) => void;
+  onChange: (filter: ClipFilter | undefined) => void;
+  onClose: () => void;
+}) {
+  const [id, setId] = useState(clip.filter?.id ?? "none");
+  const [strength, setStrength] = useState(clip.filter?.strength ?? 1);
+  const make = (i: typeof id, k: number): ClipFilter | undefined =>
+    i === "none" ? undefined : { id: i, strength: k };
+  const pick = (i: typeof id, k: number) => {
+    setId(i);
+    setStrength(k);
+    onChange(make(i, k));
+  };
+  return (
+    <Panel
+      title="Filter"
+      value={
+        id === "none" ? undefined : FILTERS.find((f) => f.id === id)?.label
+      }
+      canReset={id !== "none"}
+      onReset={() => pick("none", 1)}
+      onClose={onClose}
+    >
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {FILTERS.map((f) => {
+          const on = id === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => pick(f.id, strength)}
+              aria-pressed={on}
+              aria-label={f.label}
+              className="flex w-14 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+            >
+              <span
+                className="relative block h-12 w-14 overflow-hidden rounded-lg border-2 bg-fg/5"
+                style={{ borderColor: on ? "var(--brand)" : "transparent" }}
+              >
+                {thumb && (
+                  <span
+                    className="block h-full w-full bg-cover bg-center"
+                    style={{
+                      backgroundImage: `url(${thumb})`,
+                      filter: cssFilter(f.params) || undefined,
+                    }}
+                  />
+                )}
+              </span>
+              <span
+                className={`text-card-meta ${on ? "font-bold text-brand-text" : "font-medium text-muted"}`}
+              >
+                {f.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <Row
+        label="Strength"
+        value={`${Math.round(strength * 100)}%`}
+        disabled={id === "none"}
+      >
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={1}
+          step={0.01}
+          value={strength}
+          disabled={id === "none"}
+          tooltip={{ open: false }}
+          onChange={(v) => {
+            setStrength(v);
+            onLive(make(id, v));
+          }}
+          onChangeComplete={(v) => onChange(make(id, v))}
+          aria-label="Filter strength"
+        />
+      </Row>
+    </Panel>
+  );
+}
+
+/** A slider that starts in the middle and goes both ways; a small tick marks the middle. */
+function Bipolar({
+  value,
+  onChange,
+  onDone,
+  label,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  onDone: (v: number) => void;
+  label: string;
+}) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg/30" />
+      <Slider
+        className="player-slider !my-1.5"
+        min={-1}
+        max={1}
+        step={0.01}
+        value={value}
+        styles={{ track: { display: "none" } }}
+        tooltip={{ open: false }}
+        onChange={onChange}
+        onChangeComplete={onDone}
+        aria-label={label}
+      />
+    </div>
+  );
+}
+
+const ZERO_ADJUST: ClipAdjust = { brightness: 0, contrast: 0, saturation: 0 };
+
+export function AdjustPanel({
+  clip,
+  onLive,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  onLive: (adjust: ClipAdjust | undefined) => void;
+  onChange: (adjust: ClipAdjust | undefined) => void;
+  onClose: () => void;
+}) {
+  const [a, setA] = useState<ClipAdjust>(clip.adjust ?? ZERO_ADJUST);
+  const flat = (v: ClipAdjust) =>
+    v.brightness === 0 && v.contrast === 0 && v.saturation === 0
+      ? undefined
+      : v;
+  const rows: Array<[keyof ClipAdjust, string]> = [
+    ["brightness", "Brightness"],
+    ["contrast", "Contrast"],
+    ["saturation", "Color"],
+  ];
+  const signed = (v: number) => {
+    const n = Math.round(v * 100);
+    return n > 0 ? `+${n}` : `${n}`;
+  };
+  return (
+    <Panel
+      title="Adjust"
+      canReset={flat(a) !== undefined}
+      onReset={() => {
+        setA(ZERO_ADJUST);
+        onLive(undefined);
+        onChange(undefined);
+      }}
+      onClose={onClose}
+    >
+      {rows.map(([key, label]) => (
+        <Row key={key} label={label} value={signed(a[key])}>
+          <Bipolar
+            label={label}
+            value={a[key]}
+            onChange={(v) => {
+              const next = { ...a, [key]: v };
+              setA(next);
+              onLive(flat(next));
+            }}
+            onDone={(v) => onChange(flat({ ...a, [key]: v }))}
+          />
+        </Row>
+      ))}
+    </Panel>
+  );
+}
+
+export function TransitionPanel({
+  clip,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  onChange: (t: ClipTransition | undefined) => void;
+  onClose: () => void;
+}) {
+  const [type, setType] = useState<string>(clip.transition?.type ?? "none");
+  const [duration, setDuration] = useState(
+    clip.transition?.duration ?? DEFAULT_TRANSITION,
+  );
+  const make = (t: string, d: number): ClipTransition | undefined =>
+    t === "none"
+      ? undefined
+      : { type: t as ClipTransition["type"], duration: d };
+  const pick = (t: string, d: number) => {
+    setType(t);
+    setDuration(d);
+    onChange(make(t, d));
+  };
+  return (
+    <Panel
+      title="Transition"
+      canReset={type !== "none"}
+      onReset={() => pick("none", DEFAULT_TRANSITION)}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-4 gap-1.5">
+        {[{ id: "none", label: "None" }, ...TRANSITIONS].map((t) => (
+          <Choice
+            key={t.id}
+            on={type === t.id}
+            onClick={() => pick(t.id, duration)}
+          >
+            {t.label}
+          </Choice>
+        ))}
+      </div>
+      <Row
+        label="Length"
+        value={`${duration.toFixed(1)}s`}
+        disabled={type === "none"}
+      >
+        <Slider
+          className="player-slider !my-1.5"
+          min={MIN_TRANSITION}
+          max={MAX_TRANSITION}
+          step={0.1}
+          value={duration}
+          disabled={type === "none"}
+          tooltip={{ open: false }}
+          onChange={(v) => setDuration(v)}
+          onChangeComplete={(v) => onChange(make(type, v))}
+          aria-label="Transition length"
+        />
+      </Row>
+    </Panel>
+  );
+}
+
+/** A row of colour dots, plus a rainbow dot that opens the phone's own colour picker for any colour. */
+function Swatches({
+  value,
+  onPick,
+  lead,
+  disabled,
+}: {
+  value: string | null;
+  onPick: (c: string) => void;
+  /** Something that goes first in the row (a "None" button). */
+  lead?: ReactNode;
+  disabled?: boolean;
+}) {
+  const custom = value !== null && !TEXT_COLORS.includes(value);
+  return (
+    <div
+      className="-mx-1 flex items-center gap-2.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      style={{ opacity: disabled ? 0.45 : 1 }}
+    >
+      {lead}
+      {TEXT_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          disabled={disabled}
+          onClick={() => onPick(c)}
+          aria-label={`Colour ${c}`}
+          aria-pressed={value === c}
+          className="h-7 w-7 shrink-0 cursor-pointer rounded-full border p-0"
+          style={{
+            background: c,
+            borderColor: "var(--line)",
+            outline: value === c ? "2px solid var(--brand)" : "none",
+            outlineOffset: 2,
+          }}
+        />
+      ))}
+      <label
+        aria-label="Pick any colour"
+        className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-full border"
+        style={{
+          background: custom
+            ? (value as string)
+            : "conic-gradient(hsl(0 90% 60%), hsl(60 90% 55%), hsl(120 70% 50%), hsl(180 80% 50%), hsl(240 85% 62%), hsl(300 80% 62%), hsl(360 90% 60%))",
+          borderColor: "var(--line)",
+          outline: custom ? "2px solid var(--brand)" : "none",
+          outlineOffset: 2,
+        }}
+      >
+        <input
+          type="color"
+          disabled={disabled}
+          value={
+            custom && /^#[0-9a-f]{6}$/i.test(value as string)
+              ? (value as string)
+              : "#ff8800"
+          }
+          onChange={(e) => onPick(e.target.value)}
+          aria-label="Custom colour"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </label>
+    </div>
+  );
+}
+
+/** Icon buttons joined into one bar (bold and italic; left, centre and right). */
+function IconGroup({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex divide-x divide-line overflow-hidden rounded-lg border border-line bg-surface">
+      {children}
+    </div>
+  );
+}
+
+/** One button of an `IconGroup`: on or off. */
+function IconToggle({
+  on,
+  onClick,
+  label,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      aria-label={label}
+      className={`grid h-10 min-w-0 flex-1 cursor-pointer place-items-center border-0 text-tool-icon ${
+        on ? "bg-brand/15 text-brand-text" : "bg-transparent text-fg"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+const SIZE_PRESETS: Array<[string, number]> = [
+  ["Small", 0.05],
+  ["Medium", DEFAULT_TEXT_SIZE],
+  ["Large", 0.1],
+  ["Huge", 0.15],
+];
+
+type TextTab = "font" | "size" | "color" | "stroke" | "box" | "style";
+const TEXT_TABS: Array<{ id: TextTab; label: string }> = [
+  { id: "font", label: "Font" },
+  { id: "size", label: "Size" },
+  { id: "color", label: "Color" },
+  { id: "stroke", label: "Stroke" },
+  { id: "box", label: "Box" },
+  { id: "style", label: "Style" },
+];
+
+/** Edit text (words, font, size, colour, stroke, box, style) or the size of a sticker. Changes show at once; one undo step is saved when the panel closes. */
+export function OverlayPanel({
+  overlay,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  overlay: Overlay;
+  onLive: (patch: Partial<Overlay>) => void;
+  onCommit: (patch: Partial<Overlay>) => void;
+  onClose: () => void;
+}) {
+  const isText = overlay.kind === "text";
+  const [tab, setTab] = useState<TextTab>("font");
+  const [draft, setDraft] = useState<Partial<Overlay>>({});
+  const latest = useRef({ draft, onCommit });
+  useEffect(() => {
+    latest.current = { draft, onCommit };
+  });
+  // Closing the panel (Done, or selecting something else) saves what was changed, as one step.
+  useEffect(
+    () => () => {
+      const { draft: d, onCommit: save } = latest.current;
+      if (Object.keys(d).length > 0) save(d);
+    },
+    [],
+  );
+  const set = (patch: Partial<Overlay>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    onLive(patch);
+  };
+  const cur = { ...overlay, ...draft };
+  const look = textLook(cur);
+  const defaultSize = isText ? DEFAULT_TEXT_SIZE : DEFAULT_STICKER_SIZE;
+  const same = (a: unknown, b: unknown) => a === b || (a == null && b == null);
+  const canReset = isText
+    ? Math.abs(cur.size - defaultSize) > 0.0005 ||
+      cur.color !== (TEXT_STYLE_RESET.color as string) ||
+      cur.box ||
+      !same(cur.font, undefined) ||
+      !same(cur.bold, undefined) ||
+      !same(cur.italic, undefined) ||
+      !same(cur.align, undefined) ||
+      !same(cur.opacity, undefined) ||
+      !same(cur.strokeColor, undefined) ||
+      !same(cur.strokeWidth, undefined) ||
+      !same(cur.boxColor, undefined) ||
+      !same(cur.boxOpacity, undefined)
+    : Math.abs(cur.size - defaultSize) > 0.0005 ||
+      !same(cur.opacity, undefined);
+  const grow = (el: HTMLTextAreaElement) => {
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  };
+  const sizeRow = (
+    <Row label="Size" value={`${Math.round(cur.size * 100)}`}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={isText ? 0.03 : 0.06}
+        max={isText ? 0.2 : 0.5}
+        step={0.005}
+        value={cur.size}
+        tooltip={{ open: false }}
+        onChange={(v) => set({ size: v })}
+        aria-label="Size"
+      />
+    </Row>
+  );
+  const opacityRow = (
+    <Row label="Opacity" value={`${Math.round(look.opacity * 100)}%`}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={0.1}
+        max={1}
+        step={0.01}
+        value={look.opacity}
+        tooltip={{ open: false }}
+        onChange={(v) => set({ opacity: v >= 0.995 ? undefined : v })}
+        aria-label="Opacity"
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title={isText ? "Text" : "Sticker"}
+      canReset={canReset}
+      onReset={() =>
+        set(
+          isText
+            ? TEXT_STYLE_RESET
+            : { size: DEFAULT_STICKER_SIZE, opacity: undefined },
+        )
+      }
+      onClose={onClose}
+    >
+      {!isText && (
+        <div className="flex flex-col gap-3">
+          {sizeRow}
+          {opacityRow}
+        </div>
+      )}
+      {isText && (
+        <>
+          <textarea
+            value={cur.text}
+            onChange={(e) => {
+              set({ text: e.target.value });
+              grow(e.target);
+            }}
+            ref={(el) => {
+              if (el) grow(el);
+            }}
+            rows={1}
+            maxLength={120}
+            autoFocus
+            placeholder="Type here"
+            aria-label="Text"
+            className="max-h-24 w-full resize-none rounded-lg border border-line bg-surface px-3 py-2 text-ui text-fg outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
+          />
+          <div role="tablist" className="flex gap-1 rounded-xl bg-fg/5 p-1">
+            {TEXT_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`h-8 min-w-0 flex-1 cursor-pointer rounded-lg border-0 px-1 text-button-sm font-semibold ${
+                  tab === t.id
+                    ? "bg-surface text-brand-text"
+                    : "bg-transparent text-muted"
+                }`}
+                style={{
+                  boxShadow: tab === t.id ? "var(--shadow-card)" : "none",
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex min-h-[5.75rem] flex-col gap-2.5">
+            {tab === "font" && (
+              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {TEXT_FONTS.map((f) => {
+                  const on = look.family === f.family;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => set({ font: f.id })}
+                      aria-pressed={on}
+                      aria-label={`Font ${f.label}`}
+                      className="flex w-16 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+                    >
+                      <span
+                        className={`grid h-12 w-16 place-items-center rounded-lg border-2 text-heading-lg ${
+                          on
+                            ? "border-brand bg-brand/10 text-brand-text"
+                            : "border-line bg-surface text-fg"
+                        }`}
+                        style={{ fontFamily: f.family, fontWeight: 700 }}
+                      >
+                        Aa
+                      </span>
+                      <span
+                        className={`text-card-meta ${on ? "font-bold text-brand-text" : "font-medium text-muted"}`}
+                      >
+                        {f.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {tab === "size" && (
+              <>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {SIZE_PRESETS.map(([label, v]) => (
+                    <Choice
+                      key={label}
+                      on={Math.abs(cur.size - v) < 0.004}
+                      onClick={() => set({ size: v })}
+                    >
+                      {label}
+                    </Choice>
+                  ))}
+                </div>
+                {sizeRow}
+              </>
+            )}
+            {tab === "color" && (
+              <>
+                <Swatches value={cur.color} onPick={(c) => set({ color: c })} />
+                {opacityRow}
+              </>
+            )}
+            {tab === "stroke" && (
+              <>
+                <Swatches
+                  value={
+                    look.strokeWidth > 0 ? (cur.strokeColor ?? null) : null
+                  }
+                  lead={
+                    <Choice
+                      on={look.strokeWidth === 0}
+                      onClick={() => set({ strokeWidth: 0 })}
+                    >
+                      None
+                    </Choice>
+                  }
+                  onPick={(c) =>
+                    set({
+                      strokeColor: c,
+                      strokeWidth:
+                        look.strokeWidth > 0
+                          ? look.strokeWidth
+                          : DEFAULT_STROKE_WIDTH,
+                    })
+                  }
+                />
+                <Row
+                  label="Width"
+                  disabled={look.strokeWidth === 0}
+                  value={
+                    look.strokeWidth === 0
+                      ? "Off"
+                      : `${Math.round(look.strokeWidth * 100)}`
+                  }
+                >
+                  <Slider
+                    className="player-slider !my-1.5"
+                    min={0}
+                    max={MAX_STROKE_WIDTH}
+                    step={0.01}
+                    value={look.strokeWidth}
+                    tooltip={{ open: false }}
+                    onChange={(v) => set({ strokeWidth: v })}
+                    aria-label="Stroke width"
+                  />
+                </Row>
+              </>
+            )}
+            {tab === "box" && (
+              <>
+                <Swatches
+                  value={cur.box ? look.boxColor : null}
+                  onPick={(c) => set({ box: true, boxColor: c })}
+                  lead={
+                    <Choice on={!cur.box} onClick={() => set({ box: false })}>
+                      None
+                    </Choice>
+                  }
+                />
+                <Row
+                  label="Opacity"
+                  value={`${Math.round(look.boxOpacity * 100)}%`}
+                  disabled={!cur.box}
+                >
+                  <Slider
+                    className="player-slider !my-1.5"
+                    min={0.1}
+                    max={1}
+                    step={0.01}
+                    value={look.boxOpacity}
+                    disabled={!cur.box}
+                    tooltip={{ open: false }}
+                    onChange={(v) => set({ boxOpacity: v })}
+                    aria-label="Box opacity"
+                  />
+                </Row>
+              </>
+            )}
+            {tab === "style" && (
+              <div className="grid grid-cols-[2fr_3fr] gap-4 px-1">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-hint text-muted">Style</span>
+                  <IconGroup>
+                    <IconToggle
+                      on={look.weight === 700}
+                      label="Bold"
+                      onClick={() =>
+                        set({ bold: look.weight === 700 ? false : undefined })
+                      }
+                    >
+                      <BoldOutlined />
+                    </IconToggle>
+                    <IconToggle
+                      on={look.italic}
+                      label="Italic"
+                      onClick={() =>
+                        set({ italic: look.italic ? undefined : true })
+                      }
+                    >
+                      <ItalicOutlined />
+                    </IconToggle>
+                  </IconGroup>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-hint text-muted">Alignment</span>
+                  <IconGroup>
+                    {(
+                      [
+                        ["left", "Align left", <AlignLeftOutlined key="l" />],
+                        [
+                          "center",
+                          "Align centre",
+                          <AlignCenterOutlined key="c" />,
+                        ],
+                        [
+                          "right",
+                          "Align right",
+                          <AlignRightOutlined key="r" />,
+                        ],
+                      ] as const
+                    ).map(([a, label, icon]) => (
+                      <IconToggle
+                        key={a}
+                        on={look.align === a}
+                        label={label}
+                        onClick={() =>
+                          set({ align: a === "center" ? undefined : a })
+                        }
+                      >
+                        {icon}
+                      </IconToggle>
+                    ))}
+                  </IconGroup>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** The sticker choices; tapping one puts it on the picture at the playhead. */
+export function StickerPicker({
+  onPick,
+  onClose,
+}: {
+  onPick: (emoji: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Panel title="Stickers" hint="Tap one to add it" onClose={onClose}>
+      <div
+        className="-mx-1 grid grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ gridAutoColumns: "2.75rem" }}
+      >
+        {STICKERS.map((e) => (
+          <button
+            key={e}
+            type="button"
+            onClick={() => onPick(e)}
+            aria-label={`Add ${e}`}
+            className="grid h-11 w-11 cursor-pointer place-items-center rounded-lg border border-line bg-surface p-0 text-heading-lg"
+          >
+            {e}
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}

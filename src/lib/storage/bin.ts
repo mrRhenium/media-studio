@@ -1,6 +1,7 @@
 import { MAX_CATEGORY_NAME, listCategories } from "@/lib/storage/categories";
 import { STORES, req, withTx } from "@/lib/storage/db";
 import { listFileMetas } from "@/lib/storage/file-store";
+import { clipLength } from "@/lib/clip";
 import { deleteProject } from "@/lib/storage/projects";
 import type { Category, Project } from "@/types";
 
@@ -95,7 +96,7 @@ export async function listBin(): Promise<BinItem[]> {
       expiresAt: p.deletedAt + BIN_DAYS * DAY_MS,
       sizeBytes: bytes.get(p.id) ?? 0,
       clips: p.clips.length,
-      seconds: p.clips.reduce((sum, c) => sum + (c.end - c.start), 0),
+      seconds: p.clips.reduce((sum, c) => sum + clipLength(c), 0),
     });
   }
   for (const c of categories) {

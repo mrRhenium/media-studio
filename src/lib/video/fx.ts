@@ -1,0 +1,492 @@
+import type {
+  Clip,
+  ClipTransition,
+  FilterId,
+  Overlay,
+  TextFontId,
+  TransitionType,
+} from "@/types";
+
+/* ------------------------------ colour looks ------------------------------ */
+
+/** The numbers behind a CSS filter (and the same maths used on the exported pictures). */
+export interface FxParams {
+  brightness: number;
+  contrast: number;
+  saturate: number;
+  sepia: number;
+  grayscale: number;
+}
+
+const NEUTRAL: FxParams = {
+  brightness: 1,
+  contrast: 1,
+  saturate: 1,
+  sepia: 0,
+  grayscale: 0,
+};
+
+export const FILTERS: Array<{
+  id: FilterId;
+  label: string;
+  params: FxParams;
+}> = [
+  { id: "none", label: "None", params: NEUTRAL },
+  {
+    id: "vivid",
+    label: "Vivid",
+    params: { ...NEUTRAL, brightness: 1.05, contrast: 1.15, saturate: 1.5 },
+  },
+  {
+    id: "warm",
+    label: "Warm",
+    params: {
+      ...NEUTRAL,
+      brightness: 1.05,
+      contrast: 1.05,
+      saturate: 1.2,
+      sepia: 0.3,
+    },
+  },
+  {
+    id: "fresh",
+    label: "Fresh",
+    params: { ...NEUTRAL, brightness: 1.08, contrast: 0.95, saturate: 1.3 },
+  },
+  {
+    id: "fade",
+    label: "Fade",
+    params: { ...NEUTRAL, brightness: 1.12, contrast: 0.82, saturate: 0.8 },
+  },
+  {
+    id: "drama",
+    label: "Drama",
+    params: { ...NEUTRAL, brightness: 0.95, contrast: 1.4, saturate: 0.85 },
+  },
+  {
+    id: "bw",
+    label: "B&W",
+    params: { ...NEUTRAL, contrast: 1.1, grayscale: 1 },
+  },
+  {
+    id: "sepia",
+    label: "Sepia",
+    params: { ...NEUTRAL, sepia: 0.9, contrast: 1.05 },
+  },
+];
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** The look of a clip: its filter (at its strength) with the brightness, contrast and colour sliders on top. */
+export function clipFx(c: Pick<Clip, "filter" | "adjust">): FxParams {
+  const preset =
+    FILTERS.find((f) => f.id === (c.filter?.id ?? "none"))?.params ?? NEUTRAL;
+  const k = Math.min(1, Math.max(0, c.filter?.strength ?? 1));
+  const p: FxParams = {
+    brightness: mix(1, preset.brightness, k),
+    contrast: mix(1, preset.contrast, k),
+    saturate: mix(1, preset.saturate, k),
+    sepia: mix(0, preset.sepia, k),
+    grayscale: mix(0, preset.grayscale, k),
+  };
+  const a = c.adjust;
+  if (a) {
+    p.brightness *= 1 + a.brightness * 0.5;
+    p.contrast *= 1 + a.contrast * 0.5;
+    p.saturate *= 1 + a.saturation;
+  }
+  return p;
+}
+
+export const isNeutralFx = (p: FxParams) =>
+  Math.abs(p.brightness - 1) < 0.002 &&
+  Math.abs(p.contrast - 1) < 0.002 &&
+  Math.abs(p.saturate - 1) < 0.002 &&
+  p.sepia < 0.002 &&
+  p.grayscale < 0.002;
+
+/** The CSS filter for these numbers ("" when the picture is left alone). Same text for the preview and the export. */
+export function cssFilter(p: FxParams): string {
+  if (isNeutralFx(p)) return "";
+  const n = (v: number) => +v.toFixed(3);
+  return `sepia(${n(p.sepia)}) grayscale(${n(p.grayscale)}) brightness(${n(
+    p.brightness,
+  )}) contrast(${n(p.contrast)}) saturate(${n(p.saturate)})`;
+}
+
+export const clipFilterCss = (c: Pick<Clip, "filter" | "adjust">) =>
+  cssFilter(clipFx(c));
+
+/**
+ * The same look worked out one pixel at a time, for browsers whose canvas can't apply a CSS filter
+ * (Safari). Follows the CSS definitions of each step, in the same order as `cssFilter`.
+ */
+export function applyFxToPixels(data: Uint8ClampedArray, p: FxParams) {
+  const se = p.sepia;
+  const gr = p.grayscale;
+  const s = p.saturate;
+  const sm = [
+    0.393 + 0.607 * (1 - se),
+    0.769 - 0.769 * (1 - se),
+    0.189 - 0.189 * (1 - se),
+    0.349 - 0.349 * (1 - se),
+    0.686 + 0.314 * (1 - se),
+    0.168 - 0.168 * (1 - se),
+    0.272 - 0.272 * (1 - se),
+    0.534 - 0.534 * (1 - se),
+    0.131 + 0.869 * (1 - se),
+  ];
+  const gm = [
+    0.2126 + 0.7874 * (1 - gr),
+    0.7152 - 0.7152 * (1 - gr),
+    0.0722 - 0.0722 * (1 - gr),
+    0.2126 - 0.2126 * (1 - gr),
+    0.7152 + 0.2848 * (1 - gr),
+    0.0722 - 0.0722 * (1 - gr),
+    0.2126 - 0.2126 * (1 - gr),
+    0.7152 - 0.7152 * (1 - gr),
+    0.0722 + 0.9278 * (1 - gr),
+  ];
+  const tm = [
+    0.213 + 0.787 * s,
+    0.715 - 0.715 * s,
+    0.072 - 0.072 * s,
+    0.213 - 0.213 * s,
+    0.715 + 0.285 * s,
+    0.072 - 0.072 * s,
+    0.213 - 0.213 * s,
+    0.715 - 0.715 * s,
+    0.072 + 0.928 * s,
+  ];
+  const clamp = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i] / 255;
+    let g = data[i + 1] / 255;
+    let b = data[i + 2] / 255;
+    [r, g, b] = [
+      clamp(sm[0] * r + sm[1] * g + sm[2] * b),
+      clamp(sm[3] * r + sm[4] * g + sm[5] * b),
+      clamp(sm[6] * r + sm[7] * g + sm[8] * b),
+    ];
+    [r, g, b] = [
+      clamp(gm[0] * r + gm[1] * g + gm[2] * b),
+      clamp(gm[3] * r + gm[4] * g + gm[5] * b),
+      clamp(gm[6] * r + gm[7] * g + gm[8] * b),
+    ];
+    r = clamp(r * p.brightness);
+    g = clamp(g * p.brightness);
+    b = clamp(b * p.brightness);
+    r = clamp((r - 0.5) * p.contrast + 0.5);
+    g = clamp((g - 0.5) * p.contrast + 0.5);
+    b = clamp((b - 0.5) * p.contrast + 0.5);
+    [r, g, b] = [
+      clamp(tm[0] * r + tm[1] * g + tm[2] * b),
+      clamp(tm[3] * r + tm[4] * g + tm[5] * b),
+      clamp(tm[6] * r + tm[7] * g + tm[8] * b),
+    ];
+    data[i] = Math.round(r * 255);
+    data[i + 1] = Math.round(g * 255);
+    data[i + 2] = Math.round(b * 255);
+  }
+}
+
+/** How a clip's picture is turned, fitted and coloured, as the player wants it. */
+export const lookOf = (c: Clip) => ({
+  rotate: c.rotate,
+  flip: c.flip,
+  fill: c.fill,
+  filter: clipFilterCss(c) || undefined,
+});
+
+/* ------------------------------ transitions ------------------------------ */
+
+export const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
+  { id: "fade", label: "Fade" },
+  { id: "zoom", label: "Zoom" },
+  { id: "slide", label: "Slide" },
+];
+
+export const MIN_TRANSITION = 0.2;
+export const MAX_TRANSITION = 1.5;
+export const DEFAULT_TRANSITION = 0.6;
+
+/** How the end of one clip and the start of the next are changed at a transition. */
+export interface EdgeFx {
+  alpha: number;
+  scale: number;
+  /** Sideways move, as a share of the picture's width. */
+  dx: number;
+}
+
+export const NO_FX: EdgeFx = { alpha: 1, scale: 1, dx: 0 };
+
+/**
+ * `p` is 0 when the picture is fully there and 1 when it is fully gone. The end of a clip goes from 0 to 1,
+ * the start of the next one from 1 to 0.
+ */
+export function edgeFx(
+  type: TransitionType,
+  p: number,
+  side: "out" | "in",
+): EdgeFx {
+  const k = Math.min(1, Math.max(0, p));
+  if (type === "fade") return { alpha: 1 - k, scale: 1, dx: 0 };
+  if (type === "zoom") return { alpha: 1 - k, scale: 1 + 0.4 * k, dx: 0 };
+  return { alpha: 1, scale: 1, dx: side === "out" ? -k : k };
+}
+
+/** Half of a transition (the share that falls on each side of the cut), kept short enough for both clips. */
+export function transitionHalf(
+  t: ClipTransition,
+  lengthA: number,
+  lengthB: number,
+): number {
+  return Math.max(
+    0,
+    Math.min(t.duration, 0.8 * Math.min(lengthA, lengthB)) / 2,
+  );
+}
+
+export interface ItemFx {
+  type: TransitionType;
+  half: number;
+}
+
+/** What the end and start of clip `index` do, given its neighbours. `len` is a clip's length in the video. */
+export function edgesOf(
+  clips: Clip[],
+  index: number,
+  len: (c: Clip) => number,
+): { fxIn?: ItemFx; fxOut?: ItemFx } {
+  const me = clips[index];
+  const prev = clips[index - 1];
+  const next = clips[index + 1];
+  const out: { fxIn?: ItemFx; fxOut?: ItemFx } = {};
+  if (me.transition && next)
+    out.fxOut = {
+      type: me.transition.type,
+      half: transitionHalf(me.transition, len(me), len(next)),
+    };
+  if (prev?.transition)
+    out.fxIn = {
+      type: prev.transition.type,
+      half: transitionHalf(prev.transition, len(prev), len(me)),
+    };
+  return out;
+}
+
+/** The effect on a frame `r` seconds into a clip that lasts `length` seconds. */
+export function fxAt(
+  fx: { fxIn?: ItemFx; fxOut?: ItemFx },
+  r: number,
+  length: number,
+): EdgeFx {
+  let out = NO_FX;
+  if (fx.fxIn && fx.fxIn.half > 0 && r < fx.fxIn.half) {
+    out = edgeFx(fx.fxIn.type, 1 - r / fx.fxIn.half, "in");
+  }
+  if (fx.fxOut && fx.fxOut.half > 0 && r > length - fx.fxOut.half) {
+    const o = edgeFx(
+      fx.fxOut.type,
+      (r - (length - fx.fxOut.half)) / fx.fxOut.half,
+      "out",
+    );
+    out = {
+      alpha: out.alpha * o.alpha,
+      scale: out.scale * o.scale,
+      dx: out.dx + o.dx,
+    };
+  }
+  return out;
+}
+
+/* -------------------------------- overlays -------------------------------- */
+
+export const TEXT_COLORS = [
+  "#ffffff",
+  "#111111",
+  "#ffd60a",
+  "#ff453a",
+  "#ff9f0a",
+  "#30d158",
+  "#0a84ff",
+  "#ff6bd6",
+];
+
+export const DEFAULT_TEXT_SIZE = 0.07;
+export const DEFAULT_STICKER_SIZE = 0.16;
+export const MIN_OVERLAY_SECONDS = 0.3;
+
+/** The sticker picker. */
+export const STICKERS = [
+  "😀",
+  "😂",
+  "🥹",
+  "😍",
+  "😎",
+  "🤩",
+  "😭",
+  "😡",
+  "👍",
+  "👏",
+  "🙏",
+  "💪",
+  "🔥",
+  "✨",
+  "❤️",
+  "💯",
+  "🎉",
+  "🎂",
+  "🎁",
+  "🎵",
+  "⭐",
+  "🌈",
+  "☀️",
+  "🌙",
+  "🚀",
+  "💥",
+  "💡",
+  "📍",
+  "✅",
+  "❌",
+  "⚠️",
+  "➡️",
+];
+
+/** The emoji font stack, shared by the preview and the export so both look the same. */
+export const EMOJI_FONT =
+  '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+export const TEXT_FONT =
+  'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** The fonts offered for text. They are loaded with the app (see `app/layout.tsx`), so they work offline too. */
+export const TEXT_FONTS: Array<{
+  id: TextFontId;
+  label: string;
+  family: string;
+}> = [
+  { id: "classic", label: "Classic", family: TEXT_FONT },
+  {
+    id: "poppins",
+    label: "Poppins",
+    family: 'Poppins, "Segoe UI", sans-serif',
+  },
+  {
+    id: "playfair",
+    label: "Playfair",
+    family: '"Playfair Display", Georgia, serif',
+  },
+  { id: "bebas", label: "Bebas", family: '"Bebas Neue", Impact, sans-serif' },
+  {
+    id: "pacifico",
+    label: "Pacifico",
+    family: 'Pacifico, "Snell Roundhand", cursive',
+  },
+  { id: "caveat", label: "Caveat", family: 'Caveat, "Bradley Hand", cursive' },
+  {
+    id: "mono",
+    label: "Mono",
+    family: '"Space Mono", Menlo, Consolas, monospace',
+  },
+];
+
+/** What the optional text settings mean when they are missing. */
+export const DEFAULT_STROKE_COLOR = "rgba(0,0,0,0.55)";
+export const DEFAULT_STROKE_WIDTH = 0.16;
+export const DEFAULT_BOX_COLOR = "#000000";
+export const DEFAULT_BOX_OPACITY = 0.62;
+export const MAX_STROKE_WIDTH = 0.4;
+
+/** Every setting of a text worked out (missing ones filled with the defaults), for the preview and the export alike. */
+export function textLook(o: Overlay) {
+  const font = TEXT_FONTS.find((f) => f.id === o.font) ?? TEXT_FONTS[0];
+  return {
+    family: font.family,
+    weight: o.bold === false ? 400 : 700,
+    italic: !!o.italic,
+    align: o.align ?? "center",
+    opacity: o.opacity ?? 1,
+    strokeWidth: o.strokeWidth ?? (o.box ? 0 : DEFAULT_STROKE_WIDTH),
+    strokeColor: o.strokeColor ?? DEFAULT_STROKE_COLOR,
+    boxColor: o.boxColor ?? DEFAULT_BOX_COLOR,
+    boxOpacity: o.boxOpacity ?? DEFAULT_BOX_OPACITY,
+  };
+}
+
+/** The `font` value for a canvas, for a text of `px` pixels. */
+export const textFontCss = (o: Overlay, px: number) => {
+  const l = textLook(o);
+  return `${l.italic ? "italic " : ""}${l.weight} ${px}px ${l.family}`;
+};
+
+/** The settings put back to the default look (words, place and timing stay). */
+export const TEXT_STYLE_RESET: Partial<Overlay> = {
+  size: DEFAULT_TEXT_SIZE,
+  color: "#ffffff",
+  box: false,
+  font: undefined,
+  bold: undefined,
+  italic: undefined,
+  align: undefined,
+  opacity: undefined,
+  strokeColor: undefined,
+  strokeWidth: undefined,
+  boxColor: undefined,
+  boxOpacity: undefined,
+};
+
+/** Is this overlay showing at second `t` of the video? */
+export const overlayActive = (o: Overlay, t: number) =>
+  t >= o.start - 1e-6 && t < o.start + o.duration - 1e-6;
+
+/** Draws a text or sticker onto a canvas of `W` x `H` the same way the preview shows it. */
+export function drawOverlay(
+  g: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+  o: Overlay,
+  W: number,
+  H: number,
+) {
+  if (o.kind === "text" && !o.text.trim()) return;
+  const px = o.size * W;
+  const look = textLook(o);
+  g.save();
+  g.translate(o.x * W, o.y * H);
+  g.globalAlpha = o.opacity ?? 1;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  if (o.kind === "sticker") {
+    g.font = `${px * 1.4}px ${EMOJI_FONT}`;
+    g.fillText(o.text, 0, 0);
+    g.restore();
+    return;
+  }
+  const lines = o.text.split("\n");
+  g.font = textFontCss(o, px);
+  const lh = px * 1.2;
+  const top = (-(lines.length - 1) * lh) / 2;
+  const block = Math.max(...lines.map((l) => g.measureText(l).width));
+  // Lines are lined up inside the block; the block itself stays centred on the spot.
+  const x =
+    look.align === "left" ? -block / 2 : look.align === "right" ? block / 2 : 0;
+  g.textAlign = look.align;
+  if (o.box) {
+    const w = block + px * 0.9;
+    const h = lines.length * lh + px * 0.5;
+    g.save();
+    g.globalAlpha = look.opacity * look.boxOpacity;
+    g.fillStyle = look.boxColor;
+    g.beginPath();
+    g.roundRect(-w / 2, -h / 2, w, h, px * 0.3);
+    g.fill();
+    g.restore();
+  }
+  if (look.strokeWidth > 0) {
+    g.lineJoin = "round";
+    g.lineWidth = px * look.strokeWidth;
+    g.strokeStyle = look.strokeColor;
+    lines.forEach((l, i) => g.strokeText(l, x, top + i * lh));
+  }
+  g.fillStyle = o.color;
+  lines.forEach((l, i) => g.fillText(l, x, top + i * lh));
+  g.restore();
+}

@@ -78,7 +78,10 @@ export function getFontSizes(): typeof FONT_FALLBACK {
       let value = table[name];
       for (let i = 0; i < 8 && value?.startsWith("var("); i++)
         value = table[value.slice(4, -1).trim()];
-      const n = value?.match(/^(\d+(?:\.\d+)?)px$/);
+      // The scale is written `calc(Npx * var(--fs-scale, 1))` (the user's Font Size choice); the base is N.
+      const n = value?.match(
+        /^(?:calc\()?(\d+(?:\.\d+)?)px(?:\s*\*\s*var\(--fs-scale[^)]*\)\))?$/,
+      );
       return n ? Number(n[1]) : fallback;
     };
     fonts = {

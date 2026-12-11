@@ -55,3 +55,26 @@ Every font size lives in one block at the top of `src/app/globals.css` ("TYPOGRA
 - To resize one kind of thing everywhere, edit its role line. To retune a whole step, edit the scale line.
 - Don't write `text-[15px]`, `text-sm` or `fontSize: 16`: ESLint fails on them. If no role fits, add a role in `globals.css` (and its `--text-*` alias in the `@theme` block), don't hard-code a size.
 - Weight, letter spacing and line height are not tokens; keep using normal Tailwind classes for those.
+
+## Video editor (behind a feature flag)
+
+Video lives in the same app (`/video`, same editor screen as audio) but is **hidden until you switch it on**, so audio users never see half-finished work.
+
+- Flag: `NEXT_PUBLIC_ENABLE_VIDEO=true` (see `src/lib/features.ts`). Locally it is set in `.env.local`.
+- **Vercel:** set it for **Preview** and **Development** only. Leave it unset for **Production** until launch. With it off, `/video` is a 404, "New project" creates audio directly, video projects are hidden, and the video export engine (`mediabunny`) is not in the shipped JavaScript.
+- **Launch:** set `NEXT_PUBLIC_ENABLE_VIDEO=true` for Production and redeploy.
+- Heavy video code must be loaded with `import()` behind the full `process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true"` expression, written in the same file, or it will still ship (see `EditorClient.tsx`).
+- Editor layout (CapCut-style): `src/components/editor/VideoWorkspace.tsx` has the picture, play/undo/redo, the timeline (filmstrip clips, fixed centre playhead, ruler, pinch zoom, drag handles to trim, long-press to move) and the bottom toolbar. Trim/Split/Volume sheets are still used for fine edits.
+- Per-clip video edits (`Clip.speed`, `rotate`, `flip`, `fill`, `volume`) are applied the same way in the preview (`src/lib/video/player.ts`) and in the export (`src/lib/video/export.ts`). Use `clipLength()` / `clipSpeed()` / `shownSize()` from `src/lib/clip.ts` for any length or size maths, never `end - start`. Speed changes the pitch too (the same in preview and export).
+- Video files are stored unchanged in the same storage as audio, with small preview pictures. Export (`src/lib/video/export.ts`) decodes and re-encodes on the device with WebCodecs and writes an MP4.
+
+### Video editor: looks, transitions, text and stickers
+
+- **Filter / Adjust** (per clip): 7 presets with a strength slider, plus brightness, contrast and saturation. Shown with a CSS `filter` in the preview and the same values on the export canvas (`ctx.filter`, with a per-pixel fallback in `src/lib/video/fx.ts` for Safari).
+- **Transition** (per clip, applies at its end): Fade, Zoom or Slide with a length of 0.2–1.5 s. These are dip-style: the tail of one clip and the head of the next are faded, zoomed or slid, half the length on each side. They are not overlapping crossfades. Only seen while playing and in the export.
+- **Text and stickers** (`Project.overlays`): placed by dragging on the picture, timed with a bar under the clips. Sizes are shares of the picture width, so the export matches the preview.
+  Text has Font (7 families, loaded with the app in `app/layout.tsx`, so they work offline), Size, Color (presets or any colour), Stroke (colour and width), Box (colour and opacity) and Style (bold, italic, alignment), plus opacity. Missing settings mean the default look; `textLook()` in `src/lib/video/fx.ts` resolves them for the preview and the export alike.
+
+### More › Font Size and Font Family
+
+Both are saved in a cookie (`fontsize3`, `fontfamily`, see `src/lib/appearance.ts`) and read in `app/layout.tsx`, so the first paint already has the right look. They are applied as `data-font-size` / `data-font` on `<html>`. Font Size works because every pixel value in the scale at the top of `globals.css` is written `calc(Npx * var(--fs-scale, 1))`; Font Family works through `--app-font`. A new typeface: add its stack in `globals.css`, an option in `FONT_FAMILIES`, and load it in `layout.tsx` if it is not a system font. Ant Design's own text follows through `Providers.tsx`.

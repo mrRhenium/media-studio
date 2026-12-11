@@ -1,0 +1,1670 @@
+"use client";
+
+import {
+  AudioMutedOutlined,
+  BgColorsOutlined,
+  BlockOutlined,
+  CaretRightFilled,
+  CompressOutlined,
+  CopyOutlined,
+  DashboardOutlined,
+  DeleteOutlined,
+  ExpandOutlined,
+  FontSizeOutlined,
+  PauseOutlined,
+  PlusOutlined,
+  RedoOutlined,
+  RotateRightOutlined,
+  ScissorOutlined,
+  SlidersOutlined,
+  SmileOutlined,
+  SoundOutlined,
+  SplitCellsOutlined,
+  StepBackwardOutlined,
+  StepForwardOutlined,
+  SwapOutlined,
+  UndoOutlined,
+} from "@ant-design/icons";
+import { App } from "antd";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import OverlayLayer from "@/components/editor/OverlayLayer";
+import {
+  AdjustPanel,
+  FilterPanel,
+  OverlayPanel,
+  SpeedPanel,
+  StickerPicker,
+  TransitionPanel,
+  VolumePanel,
+} from "@/components/editor/VideoPanels";
+import VideoStage from "@/components/editor/VideoStage";
+import { MIN_CLIP_SECONDS } from "@/constants/limits";
+import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import {
+  DEFAULT_STICKER_SIZE,
+  DEFAULT_TEXT_SIZE,
+  MIN_OVERLAY_SECONDS,
+  clipFilterCss,
+  lookOf,
+} from "@/lib/video/fx";
+import { uid } from "@/lib/utils/format";
+import type { VideoPlayer } from "@/lib/video/player";
+import { formatTime } from "@/lib/utils/format";
+import type { Clip, Overlay } from "@/types";
+
+/** Height of the picture strip of one clip, and of the ruler above it. */
+const TRACK_H = 56;
+const RULER_H = 22;
+/** Height of one row of text and sticker bars under the clips. */
+const OVERLAY_ROW = 26;
+const MIN_PPS = 10;
+const MAX_PPS = 240;
+/** Shortest clip that can be cut into two parts. */
+const MIN_PART = 0.05;
+const HOLD_MS = 380;
+/** One step of the frame buttons (most phone videos are 25 to 30 frames a second). */
+const FRAME = 1 / 30;
+/** A trim handle sticks to the playhead when it is this close (in pixels). */
+const SNAP_PX = 8;
+
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.min(Math.max(v, lo), hi);
+
+interface Lay {
+  clip: Clip;
+  t0: number;
+  len: number;
+}
+
+/** The clip under time `t` of the whole video, and how far into it `t` is. */
+function locate(list: Lay[], t: number) {
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i];
+    if (t < l.t0 + l.len - 1e-6 || i === list.length - 1)
+      return { ...l, index: i, offset: clamp(t - l.t0, 0, l.len) };
+  }
+  return null;
+}
+
+interface HistoryButton {
+  onClick: () => void;
+  count: number;
+  label: string | null;
+}
+
+interface Props {
+  player: VideoPlayer;
+  clips: Clip[];
+  /** Filmstrip pictures of each file. */
+  thumbs: Record<string, string[]>;
+  aspect: number;
+  /** The whole mix is playing (not a preview inside a sheet). */
+  following: boolean;
+  /** Something stops editing (a sheet is open, a file is being added). */
+  locked: boolean;
+  undo: HistoryButton;
+  redo: HistoryButton;
+  onPlay: (from: number) => void;
+  onPause: () => void;
+  onSplit: (clip: Clip, at: number) => void;
+  onTrim: (clip: Clip, start: number, end: number) => void;
+  onOpenSheet: (clip: Clip) => void;
+  onDuplicate: (clip: Clip) => void;
+  onDelete: (clip: Clip) => void;
+  onMove: (from: number, to: number) => void;
+  onEdit: (clip: Clip, patch: Partial<Clip>, label: string) => void;
+  /** Text and stickers on the picture. */
+  overlays: Overlay[];
+  /** Changes the list of text and stickers as one undo step. */
+  onOverlays: (fn: (list: Overlay[]) => Overlay[], label: string) => void;
+  onAdd: () => void;
+}
+
+/**
+ * The video editing screen: a big picture, play controls, one timeline that scrolls under a fixed
+ * playhead, and a toolbar for the selected clip. Same idea as CapCut / InShot / VN.
+ */
+export default function VideoWorkspace({
+  player,
+  clips,
+  thumbs,
+  aspect,
+  following,
+  locked,
+  undo,
+  redo,
+  onPlay,
+  onPause,
+  onSplit,
+  onTrim,
+  onOpenSheet,
+  onDuplicate,
+  onDelete,
+  onMove,
+  onEdit,
+  overlays,
+  onOverlays,
+  onAdd,
+}: Props) {
+  const { message } = App.useApp();
+
+  /* ------------------------------ geometry ------------------------------ */
+
+  const lays = useMemo(() => {
+    const out: Lay[] = [];
+    for (const clip of clips) {
+      const prev = out[out.length - 1];
+      out.push({
+        clip,
+        t0: prev ? prev.t0 + prev.len : 0,
+        len: Math.max(0.01, clipLength(clip)),
+      });
+    }
+    return out;
+  }, [clips]);
+  const total = lays.length
+    ? lays[lays.length - 1].t0 + lays[lays.length - 1].len
+    : 0;
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const pad = width / 2;
+  const [pps, setPpsState] = useState(48);
+  const ppsRef = useRef(48);
+  const setPps = useCallback((v: number) => {
+    const next = clamp(v, MIN_PPS, MAX_PPS);
+    ppsRef.current = next;
+    setPpsState(next);
+  }, []);
+
+  const [headT, setHeadT] = useState(0);
+  const headRef = useRef(0);
+  const lastSet = useRef(-1e6); // where we last put the scroll ourselves (far away once the user moves it)
+  const playingRef = useRef(following);
+  const totalRef = useRef(total);
+  const laysRef = useRef(lays);
+  useEffect(() => {
+    totalRef.current = total;
+    laysRef.current = lays;
+  });
+
+  const setScroll = useCallback((t: number) => {
+    const el = scroller.current;
+    if (!el) return;
+    const x = t * ppsRef.current;
+    lastSet.current = x;
+    el.scrollLeft = x;
+  }, []);
+
+  const moveHead = useCallback((t: number) => {
+    headRef.current = t;
+    setHeadT(t);
+  }, []);
+
+  // Measure the strip; the first time, pick a zoom that shows most of the video.
+  const zoomed = useRef(false);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => {
+      setWidth(el.clientWidth);
+      if (!zoomed.current && el.clientWidth > 0 && totalRef.current > 0) {
+        zoomed.current = true;
+        setPps(
+          clamp((el.clientWidth * 0.7) / Math.max(totalRef.current, 1), 24, 80),
+        );
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [setPps]);
+
+  // Zooming or resizing keeps the same moment under the playhead.
+  useLayoutEffect(() => {
+    setScroll(headRef.current);
+  }, [pps, width, setScroll]);
+
+  /* ------------------------------ the picture ------------------------------ */
+
+  const find = useCallback((t: number) => locate(laysRef.current, t), []);
+
+  const showAt = useCallback(
+    (clip: Clip, at: number) => {
+      if (player.playing) return;
+      void player.preview(clip.fileId, at, lookOf(clip));
+    },
+    [player],
+  );
+
+  const previewAt = useCallback(
+    (t: number) => {
+      const hit = find(t);
+      if (!hit) return;
+      showAt(
+        hit.clip,
+        hit.clip.start +
+          Math.min(hit.offset, Math.max(0, hit.len - 0.04)) *
+            clipSpeed(hit.clip),
+      );
+    },
+    [find, showAt],
+  );
+
+  // Pictures while the finger scrubs: at most about 14 per second.
+  const throttle = useRef<{
+    timer: number | null;
+    last: number;
+    job: (() => void) | null;
+  }>({ timer: null, last: 0, job: null });
+  const schedule = useCallback((job: () => void) => {
+    const th = throttle.current;
+    th.job = job;
+    if (th.timer !== null) return;
+    th.timer = window.setTimeout(
+      () => {
+        th.timer = null;
+        th.last = Date.now();
+        const run = th.job;
+        th.job = null;
+        run?.();
+      },
+      Math.max(0, 70 - (Date.now() - th.last)),
+    );
+  }, []);
+  useEffect(() => {
+    const th = throttle.current;
+    return () => {
+      if (th.timer !== null) clearTimeout(th.timer);
+      th.timer = null;
+    };
+  }, []);
+
+  // Whenever the clips change (and at the start), put the playhead back in range and show its picture.
+  const mixSig = useMemo(
+    () =>
+      clips
+        .map(
+          (c) =>
+            `${c.id}:${c.fileId}:${c.start}:${c.end}:${c.speed ?? 1}:${c.rotate ?? 0}:${c.flip ? 1 : 0}:${c.fill ? 1 : 0}:${clipFilterCss(c)}`,
+        )
+        .join("|"),
+    [clips],
+  );
+  useEffect(() => {
+    if (following) return;
+    const t = clamp(headRef.current, 0, total);
+    if (t !== headRef.current) {
+      moveHead(t);
+      setScroll(t);
+    }
+    previewAt(t);
+    // `following` is read, not watched: pausing must not jump the picture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mixSig]);
+
+  /* ------------------------------ playing ------------------------------ */
+
+  useEffect(() => {
+    playingRef.current = following;
+    if (!following) return;
+    let raf = 0;
+    let labelAt = 0;
+    let lastT = headRef.current;
+    const loop = (now: number) => {
+      const pos = player.getPosition();
+      if (pos) {
+        lastT = pos.elapsed;
+        setScroll(lastT);
+        if (now - labelAt > 100) {
+          labelAt = now;
+          setHeadT(lastT);
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      // Stopped: stay where it stopped, or at the very end when it played all the way.
+      const end = totalRef.current;
+      const t = lastT >= end - 0.12 ? end : lastT;
+      headRef.current = t;
+      setHeadT(t);
+      setScroll(t);
+    };
+  }, [following, player, setScroll]);
+
+  const pauseNow = useCallback(() => {
+    if (!playingRef.current) return;
+    playingRef.current = false;
+    onPause();
+  }, [onPause]);
+
+  const togglePlay = () => {
+    if (following) return pauseNow();
+    if (clips.length === 0) return;
+    const from = headRef.current >= total - 0.1 ? 0 : headRef.current;
+    onPlay(from);
+  };
+
+  /* ------------------------------ scrolling ------------------------------ */
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el || playingRef.current) return; // while playing, the scroll is ours
+    if (Math.abs(el.scrollLeft - lastSet.current) < 1.5) return;
+    lastSet.current = -1e6;
+    const t = clamp(el.scrollLeft / ppsRef.current, 0, totalRef.current);
+    moveHead(t);
+    if (!busyDrag.current) schedule(() => previewAt(headRef.current));
+  };
+
+  /* ---------------------------- selecting & tools ---------------------------- */
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = clips.find((c) => c.id === selectedId) ?? null;
+  const suppressClick = useRef(false);
+  const swallowClick = () => {
+    suppressClick.current = true;
+    window.setTimeout(() => (suppressClick.current = false), 0);
+  };
+
+  const here = locate(lays, headT);
+  const canSplit =
+    !!here && here.offset > MIN_PART && here.offset < here.len - MIN_PART;
+
+  const split = () => {
+    if (locked || !here) return;
+    if (!canSplit) {
+      message.info("Move the playhead inside a clip to split it there.");
+      return;
+    }
+    pauseNow();
+    setSelectedId(null);
+    onSplit(here.clip, here.clip.start + here.offset * clipSpeed(here.clip));
+  };
+
+  /* ------------------------------ trimming by dragging ------------------------------ */
+
+  const [draft, setDraft] = useState<{
+    id: string;
+    start: number;
+    end: number;
+  } | null>(null);
+  const busyDrag = useRef(false);
+  const setBusy = (on: boolean) => {
+    busyDrag.current = on;
+  };
+
+  const beginTrim = (
+    e: React.PointerEvent,
+    clip: Clip,
+    side: "left" | "right",
+  ) => {
+    if (locked) return;
+    e.stopPropagation();
+    pauseNow();
+    busyDrag.current = true;
+    const x0 = e.clientX;
+    const speed = clipSpeed(clip);
+    // The moment under the playhead, in the file's own time, if the playhead is on this clip: edges stick to it.
+    const under = locate(laysRef.current, headRef.current);
+    const snapTo =
+      under && under.clip.id === clip.id
+        ? clip.start + under.offset * speed
+        : null;
+    const near = (v: number) =>
+      snapTo !== null &&
+      (Math.abs(v - snapTo) / speed) * ppsRef.current < SNAP_PX
+        ? snapTo
+        : v;
+    let cur = { id: clip.id, start: clip.start, end: clip.end };
+    const move = (ev: PointerEvent) => {
+      const dt = ((ev.clientX - x0) / ppsRef.current) * speed;
+      cur =
+        side === "left"
+          ? {
+              id: clip.id,
+              start: clamp(
+                near(clip.start + dt),
+                0,
+                clip.end - MIN_CLIP_SECONDS,
+              ),
+              end: clip.end,
+            }
+          : {
+              id: clip.id,
+              start: clip.start,
+              end: clamp(
+                near(clip.end + dt),
+                clip.start + MIN_CLIP_SECONDS,
+                clip.sourceDuration,
+              ),
+            };
+      setDraft(cur);
+      const at =
+        side === "left" ? cur.start : Math.max(cur.start, cur.end - 0.05);
+      schedule(() => showAt(clip, at));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      busyDrag.current = false;
+      setDraft(null);
+      swallowClick();
+      if (
+        Math.abs(cur.start - clip.start) > 0.02 ||
+        Math.abs(cur.end - clip.end) > 0.02
+      )
+        onTrim(clip, +cur.start.toFixed(3), +cur.end.toFixed(3));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  /* ------------------------------ long-press to move a clip ------------------------------ */
+
+  const [moving, setMoving] = useState<{
+    id: string;
+    dx: number;
+    to: number;
+  } | null>(null);
+  const hold = useRef<{ on: boolean } | null>(null);
+
+  const holdStart = (e: React.PointerEvent, clip: Clip) => {
+    if (locked || e.button > 0) return;
+    const h = {
+      on: false,
+      x: e.clientX,
+      cx: e.clientX,
+      scroll0: scroller.current?.scrollLeft ?? 0,
+      to: laysRef.current.findIndex((l) => l.clip.id === clip.id),
+      raf: 0,
+    };
+    hold.current = h;
+    // Where the dragged clip is now, counting how far the strip has scrolled since the grab.
+    const refresh = () => {
+      const list = laysRef.current;
+      const i = list.findIndex((l) => l.clip.id === clip.id);
+      if (i < 0) return;
+      const dx = h.cx - h.x + ((scroller.current?.scrollLeft ?? 0) - h.scroll0);
+      const mid = (list[i].t0 + list[i].len / 2) * ppsRef.current + dx;
+      let to = 0;
+      list.forEach((l, k) => {
+        if (k !== i && (l.t0 + l.len / 2) * ppsRef.current < mid) to++;
+      });
+      h.to = to;
+      setMoving({ id: clip.id, dx, to });
+    };
+    // Held near the left or right edge: the strip scrolls so a clip can be carried a long way.
+    const edgeScroll = () => {
+      const el = scroller.current;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const zone = 48;
+        let v = 0;
+        if (h.cx < r.left + zone) v = -((r.left + zone - h.cx) / zone) * 14;
+        else if (h.cx > r.right - zone)
+          v = ((h.cx - (r.right - zone)) / zone) * 14;
+        if (v) {
+          el.scrollLeft += v;
+          refresh();
+        }
+      }
+      h.raf = requestAnimationFrame(edgeScroll);
+    };
+    const timer = window.setTimeout(() => {
+      h.on = true;
+      busyDrag.current = true;
+      navigator.vibrate?.(12);
+      selectClip(clip.id);
+      setMoving({ id: clip.id, dx: 0, to: h.to });
+      h.raf = requestAnimationFrame(edgeScroll);
+    }, HOLD_MS);
+    const finish = (drop: boolean) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      clearTimeout(timer);
+      cancelAnimationFrame(h.raf);
+      hold.current = null;
+      if (!h.on) return;
+      busyDrag.current = false;
+      swallowClick();
+      setMoving(null);
+      const from = laysRef.current.findIndex((l) => l.clip.id === clip.id);
+      if (drop && from >= 0 && h.to !== from) onMove(from, h.to);
+    };
+    const move = (ev: PointerEvent) => {
+      h.cx = ev.clientX;
+      if (!h.on) {
+        // Moved before the hold finished: the user is scrolling, not moving a clip.
+        if (Math.abs(h.cx - h.x) > 8) finish(false);
+        return;
+      }
+      refresh();
+    };
+    const up = () => finish(true);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  // Touch screens: no scrolling while a clip is being moved or the timeline is pinched.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let d0 = 0;
+    let p0 = 0;
+    let pinching = false;
+    const dist = (t: TouchList) =>
+      Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (playingRef.current) pauseNow();
+      if (e.touches.length === 2) {
+        pinching = true;
+        d0 = dist(e.touches);
+        p0 = ppsRef.current;
+      }
+    };
+    const move = (e: TouchEvent) => {
+      if (pinching && e.touches.length === 2) {
+        e.preventDefault();
+        setPps((p0 * dist(e.touches)) / Math.max(d0, 1));
+      } else if (busyDrag.current || hold.current?.on) e.preventDefault();
+    };
+    const end = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinching = false;
+    };
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        setPps(ppsRef.current * Math.exp(-e.deltaY * 0.01));
+      } else if (playingRef.current) pauseNow();
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [pauseNow, setPps]);
+
+  /* ------------------------------ drawing ------------------------------ */
+
+  const step =
+    [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * pps >= 64) ??
+    900;
+  const ticks: number[] = [];
+  for (let t = 0; t <= total + 1e-6; t += step) ticks.push(t);
+
+  const stepFrame = (dir: 1 | -1) => {
+    if (clips.length === 0) return;
+    pauseNow();
+    const t = clamp(headRef.current + dir * FRAME, 0, totalRef.current);
+    moveHead(t);
+    setScroll(t);
+    previewAt(t);
+  };
+
+  /* ------------------------- text and stickers ------------------------- */
+
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(
+    null,
+  );
+  // While a handle or a slider is being dragged, the change is only shown; it is saved when the finger lets go.
+  const [liveOverlay, setLiveOverlay] = useState<{
+    id: string;
+    patch: Partial<Overlay>;
+  } | null>(null);
+  const shownOverlays = useMemo(
+    () =>
+      liveOverlay
+        ? overlays.map((o) =>
+            o.id === liveOverlay.id ? { ...o, ...liveOverlay.patch } : o,
+          )
+        : overlays,
+    [overlays, liveOverlay],
+  );
+  const selectedOverlay =
+    shownOverlays.find((o) => o.id === selectedOverlayId) ?? null;
+
+  // One row per overlapping text or sticker, so bars never hide each other.
+  const rows = useMemo(() => {
+    const ends: number[] = [];
+    const rowOf = new Map<string, number>();
+    [...shownOverlays]
+      .sort((a, b) => a.start - b.start)
+      .forEach((o) => {
+        let r = ends.findIndex((e) => e <= o.start + 1e-6);
+        if (r < 0) r = ends.length;
+        ends[r] = o.start + o.duration;
+        rowOf.set(o.id, r);
+      });
+    return { rowOf, count: Math.max(1, ends.length) };
+  }, [shownOverlays]);
+
+  const selectClip = (id: string | null) => {
+    setSelectedId(id);
+    if (id) setSelectedOverlayId(null);
+  };
+  const selectOverlay = (id: string | null) => {
+    setSelectedOverlayId(id);
+    if (id) setSelectedId(null);
+  };
+
+  const addOverlay = (kind: Overlay["kind"], text: string) => {
+    if (locked) return;
+    pauseNow();
+    const len = Math.min(3, Math.max(totalRef.current, MIN_OVERLAY_SECONDS));
+    const start = clamp(
+      headRef.current,
+      0,
+      Math.max(0, totalRef.current - len),
+    );
+    const o: Overlay = {
+      id: uid(),
+      kind,
+      text,
+      start,
+      duration: Math.max(
+        MIN_OVERLAY_SECONDS,
+        Math.min(len, totalRef.current - start),
+      ),
+      x: 0.5,
+      y: kind === "text" ? 0.78 : 0.5,
+      size: kind === "text" ? DEFAULT_TEXT_SIZE : DEFAULT_STICKER_SIZE,
+      color: "#ffffff",
+      box: false,
+    };
+    onOverlays(
+      (list) => [...list, o],
+      kind === "text" ? "Added text" : "Added sticker",
+    );
+    setSelectedOverlayId(o.id);
+    setSelectedId(null);
+    // Make sure it is on screen where the playhead is.
+    if (
+      start > headRef.current + 1e-6 ||
+      start + o.duration <= headRef.current
+    ) {
+      moveHead(start);
+      setScroll(start);
+      previewAt(start);
+    }
+    setPanel(kind === "text" ? { kind: "overlay", owner: o.id } : null);
+  };
+
+  /** Saves a change to one overlay as one undo step. */
+  const saveOverlay = (id: string, patch: Partial<Overlay>, label: string) => {
+    setLiveOverlay(null);
+    onOverlays(
+      (list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+      label,
+    );
+  };
+
+  /** Tapping a text or sticker brings the playhead into the stretch where it shows. */
+  const showOverlayAtHead = (o: Overlay) => {
+    if (headRef.current >= o.start && headRef.current < o.start + o.duration)
+      return;
+    moveHead(o.start);
+    setScroll(o.start);
+    previewAt(o.start);
+  };
+
+  /** Moves a text or sticker on the timeline, or drags one of its ends to change how long it shows. */
+  const beginOverlayDrag = (
+    e: React.PointerEvent,
+    o: Overlay,
+    mode: "move" | "left" | "right",
+  ) => {
+    if (locked) return;
+    e.stopPropagation();
+    pauseNow();
+    setBusy(true);
+    const x0 = e.clientX;
+    let patch: Partial<Overlay> = {};
+    const end0 = o.start + o.duration;
+    const move = (ev: PointerEvent) => {
+      const dt = (ev.clientX - x0) / ppsRef.current;
+      if (mode === "move")
+        patch = {
+          start: clamp(
+            o.start + dt,
+            0,
+            Math.max(0, totalRef.current - o.duration),
+          ),
+        };
+      else if (mode === "left") {
+        const start = clamp(o.start + dt, 0, end0 - MIN_OVERLAY_SECONDS);
+        patch = { start, duration: end0 - start };
+      } else
+        patch = {
+          duration: clamp(
+            o.duration + dt,
+            MIN_OVERLAY_SECONDS,
+            Math.max(MIN_OVERLAY_SECONDS, totalRef.current - o.start),
+          ),
+        };
+      setLiveOverlay({ id: o.id, patch });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setBusy(false);
+      swallowClick();
+      if (Object.keys(patch).length)
+        saveOverlay(
+          o.id,
+          patch,
+          mode === "move"
+            ? "Moved a text or sticker"
+            : "Changed how long it shows",
+        );
+      else setLiveOverlay(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  // A small panel takes the toolbar's place. It belongs to what was selected when it opened (a clip, a text or
+  // nothing), so it disappears by itself when the selection changes.
+  type PanelKind =
+    | "speed"
+    | "volume"
+    | "filter"
+    | "adjust"
+    | "transition"
+    | "overlay"
+    | "stickers";
+  const [panel, setPanel] = useState<{
+    kind: PanelKind;
+    owner: string | null;
+  } | null>(null);
+  const currentOwner = selectedId ?? selectedOverlayId ?? null;
+  const openPanel = panel && panel.owner === currentOwner ? panel.kind : null;
+  // Leaving the editor forgets the toolbar position, so the next project starts at the beginning.
+  useEffect(
+    () => () => {
+      toolScroll.main = 0;
+      toolScroll.overlay = 0;
+    },
+    [],
+  );
+  const showPanel = (kind: PanelKind) =>
+    setPanel({ kind, owner: currentOwner });
+
+  const removeSelected = () => {
+    if (!selected) return;
+    pauseNow();
+    setSelectedId(null);
+    onDelete(selected);
+  };
+
+  const slide = (k: number): number => {
+    if (!moving) return 0;
+    const from = lays.findIndex((l) => l.clip.id === moving.id);
+    if (from < 0) return 0;
+    if (k === from) return moving.dx;
+    const w = lays[from].len * pps;
+    if (from < moving.to && k > from && k <= moving.to) return -w;
+    if (from > moving.to && k >= moving.to && k < from) return w;
+    return 0;
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {/* Picture: tap it to play or pause */}
+      <div className="relative min-h-[120px] flex-1">
+        <VideoStage player={player} aspect={aspect} fill />
+        <OverlayLayer
+          overlays={shownOverlays}
+          time={headT}
+          aspect={aspect}
+          selectedId={selectedOverlayId}
+          interactive={!following && !locked}
+          onSelect={selectOverlay}
+          onMove={(id, x, y, done) =>
+            done
+              ? saveOverlay(id, { x, y }, "Moved a text or sticker")
+              : setLiveOverlay({ id, patch: { x, y } })
+          }
+        />
+        <button
+          type="button"
+          aria-label={following ? "Pause" : "Play"}
+          onClick={togglePlay}
+          className="absolute inset-0 cursor-pointer border-0 bg-transparent"
+        />
+      </div>
+
+      {/* Controls: time, play, undo / redo */}
+      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center">
+        <div className="text-timecode tabular-nums text-muted">
+          <span className="font-semibold text-fg">
+            {formatTime(headT, true)}
+          </span>
+          {" / "}
+          {formatTime(total, true)}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => stepFrame(-1)}
+            aria-label="Back one frame"
+            className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-tool-icon text-fg"
+          >
+            <StepBackwardOutlined />
+          </button>
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={following ? "Pause" : "Play"}
+            className="grid h-11 w-11 cursor-pointer place-items-center rounded-full border-0 text-transport-icon text-brand-contrast"
+            style={{
+              background: "var(--brand-grad)",
+              boxShadow:
+                "0 4px 12px color-mix(in srgb, var(--brand) 32%, transparent)",
+            }}
+          >
+            {following ? <PauseOutlined /> : <CaretRightFilled />}
+          </button>
+          <button
+            type="button"
+            onClick={() => stepFrame(1)}
+            aria-label="Forward one frame"
+            className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-tool-icon text-fg"
+          >
+            <StepForwardOutlined />
+          </button>
+        </div>
+        <div className="flex items-center justify-end gap-1">
+          {(
+            [
+              ["Undo", undo, <UndoOutlined key="u" />],
+              ["Redo", redo, <RedoOutlined key="r" />],
+            ] as const
+          ).map(([word, h, icon]) => {
+            const off = !h.label || locked;
+            return (
+              <button
+                key={word}
+                type="button"
+                onClick={h.onClick}
+                disabled={off}
+                aria-label={h.label ? `${word}: ${h.label}` : word}
+                className="relative grid h-10 w-10 place-items-center rounded-xl border-0 bg-transparent text-transport-icon text-fg"
+                style={{
+                  cursor: off ? "not-allowed" : "pointer",
+                  opacity: off ? 0.35 : 1,
+                }}
+              >
+                {icon}
+                {h.count > 0 && !off && (
+                  <span
+                    className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-badge-sm font-bold leading-none tabular-nums text-brand-contrast"
+                    style={{ background: "var(--brand)" }}
+                  >
+                    {h.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Timeline: scrolls under the fixed playhead */}
+      <div
+        className="relative shrink-0 overflow-hidden rounded-xl border border-line bg-surface"
+        style={{
+          height:
+            RULER_H +
+            TRACK_H +
+            20 +
+            (overlays.length ? rows.count * OVERLAY_ROW + 6 : 0),
+          boxShadow: "var(--shadow-card)",
+        }}
+      >
+        <div
+          ref={scroller}
+          onScroll={onScroll}
+          onPointerDown={() => pauseNow()}
+          onClick={() => {
+            if (suppressClick.current) return;
+            setSelectedId(null);
+            setSelectedOverlayId(null);
+          }}
+          className="h-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ touchAction: "pan-x" }}
+          aria-label="Timeline"
+        >
+          <div
+            className="relative h-full"
+            style={{ width: width + total * pps }}
+          >
+            {/* ruler */}
+            {ticks.map((t) => (
+              <div
+                key={t}
+                className="absolute top-0 text-ruler leading-none tabular-nums text-muted"
+                style={{ left: pad + t * pps, paddingTop: 4 }}
+              >
+                <span className="block h-1.5 w-px bg-line" />
+                <span className="ml-1 block -translate-y-[7px] pl-0.5">
+                  {formatTime(t)}
+                </span>
+              </div>
+            ))}
+
+            {/* clips */}
+            <div
+              className="absolute flex"
+              style={{ left: pad, top: RULER_H + 6, height: TRACK_H }}
+            >
+              {lays.map((l, k) => {
+                const { clip } = l;
+                const isSel = clip.id === selectedId;
+                const d = draft && draft.id === clip.id ? draft : null;
+                const vs = d ? d.start : clip.start;
+                const ve = d ? d.end : clip.end;
+                const sp = clipSpeed(clip);
+                const slotW = l.len * pps;
+                const left = ((vs - clip.start) / sp) * pps;
+                const visW = ((ve - vs) / sp) * pps;
+                const lifted = moving?.id === clip.id;
+                const shots = thumbs[clip.fileId] ?? [];
+                const shown = shownSize(clip);
+                const ratio = shown ? shown.width / shown.height : 16 / 9;
+                const turn = clip.rotate ?? 0;
+                const sideways = turn === 90 || turn === 270;
+                const tileW = Math.max(24, Math.round(TRACK_H * ratio));
+                const n = Math.max(1, Math.ceil(visW / tileW));
+                return (
+                  <div
+                    key={clip.id}
+                    className="relative shrink-0"
+                    style={{
+                      width: slotW,
+                      height: TRACK_H,
+                      zIndex: lifted ? 30 : isSel ? 20 : 1,
+                      transform: `translateX(${slide(k)}px)`,
+                      transition: lifted ? "none" : "transform 160ms ease",
+                      touchAction: "pan-x",
+                    }}
+                    onPointerDown={(e) => holdStart(e, clip)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (suppressClick.current) return;
+                      selectClip(isSel ? null : clip.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${clip.name}, ${formatTime(l.len, true)}${isSel ? ", selected" : ""}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        selectClip(isSel ? null : clip.id);
+                      }
+                    }}
+                  >
+                    <div
+                      className="absolute top-0 overflow-hidden rounded-lg bg-soft"
+                      style={{
+                        left,
+                        width: visW,
+                        height: TRACK_H,
+                        outline: isSel ? "2px solid var(--brand)" : undefined,
+                        outlineOffset: -2,
+                        boxShadow: lifted
+                          ? "0 8px 22px rgba(0,0,0,.35)"
+                          : "inset 1.5px 0 0 var(--surface), inset -1.5px 0 0 var(--surface)",
+                        opacity: lifted ? 0.92 : 1,
+                      }}
+                    >
+                      <div className="flex h-full">
+                        {Array.from({ length: n }, (_, i) => {
+                          const at = vs + ((i + 0.5) / n) * (ve - vs);
+                          const src = shots.length
+                            ? shots[
+                                clamp(
+                                  Math.floor(
+                                    (at / clip.sourceDuration) * shots.length,
+                                  ),
+                                  0,
+                                  shots.length - 1,
+                                )
+                              ]
+                            : null;
+                          return src ? (
+                            <span
+                              key={i}
+                              className="relative h-full flex-none overflow-hidden"
+                              style={{ width: tileW }}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={src}
+                                alt=""
+                                draggable={false}
+                                className="absolute left-1/2 top-1/2 max-w-none select-none object-cover"
+                                style={{
+                                  width: sideways ? TRACK_H : tileW,
+                                  height: sideways ? tileW : TRACK_H,
+                                  transform: `translate(-50%, -50%) scaleX(${clip.flip ? -1 : 1}) rotate(${turn}deg)`,
+                                }}
+                              />
+                            </span>
+                          ) : (
+                            <span
+                              key={i}
+                              className="h-full flex-none"
+                              style={{ width: tileW }}
+                            />
+                          );
+                        })}
+                      </div>
+                      {visW > 46 && (
+                        <span className="pointer-events-none absolute bottom-1 left-1.5 rounded-md bg-black/55 px-1.5 py-px text-badge-sm font-semibold leading-snug tabular-nums text-white">
+                          {clip.volume === 0 && <AudioMutedOutlined />}{" "}
+                          {formatTime((ve - vs) / sp, true)}
+                          {sp !== 1 && ` · ${+sp.toFixed(2)}×`}
+                        </span>
+                      )}
+                    </div>
+                    {isSel && (
+                      <>
+                        {(["left", "right"] as const).map((side) => (
+                          <div
+                            key={side}
+                            onPointerDown={(e) => beginTrim(e, clip, side)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-0 z-10 grid w-[18px] cursor-ew-resize place-items-center bg-brand"
+                            style={{
+                              height: TRACK_H,
+                              touchAction: "none",
+                              left: side === "left" ? left : left + visW - 18,
+                              borderRadius:
+                                side === "left"
+                                  ? "var(--radius) 0 0 var(--radius)"
+                                  : "0 var(--radius) var(--radius) 0",
+                            }}
+                            role="slider"
+                            aria-label={
+                              side === "left" ? "Trim start" : "Trim end"
+                            }
+                            aria-valuenow={side === "left" ? vs : ve}
+                          >
+                            <span className="h-5 w-[3px] rounded-full bg-brand-contrast" />
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* transitions: a small button at every cut */}
+            {lays.slice(0, -1).map((l, k) => {
+              const boundary = l.t0 + l.len;
+              const hidden =
+                !!moving ||
+                l.clip.id === selectedId ||
+                lays[k + 1].clip.id === selectedId;
+              if (hidden) return null;
+              return (
+                <button
+                  key={`tr-${l.clip.id}`}
+                  type="button"
+                  disabled={locked}
+                  aria-label={
+                    l.clip.transition
+                      ? `Transition after ${l.clip.name}: ${l.clip.transition.type}`
+                      : `Add a transition after ${l.clip.name}`
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    selectClip(l.clip.id);
+                    setPanel({ kind: "transition", owner: l.clip.id });
+                  }}
+                  className="absolute z-20 grid h-[22px] w-[22px] cursor-pointer place-items-center rounded-full border p-0 text-ruler"
+                  style={{
+                    left: pad + boundary * pps - 11,
+                    top: RULER_H + 6 + (TRACK_H - 22) / 2,
+                    background: l.clip.transition
+                      ? "var(--brand)"
+                      : "var(--surface)",
+                    color: l.clip.transition
+                      ? "var(--brand-contrast)"
+                      : "var(--fg)",
+                    borderColor: l.clip.transition
+                      ? "var(--brand)"
+                      : "var(--line)",
+                    boxShadow: "var(--shadow-card)",
+                  }}
+                >
+                  <BlockOutlined />
+                </button>
+              );
+            })}
+
+            {/* text and stickers: a bar for the stretch where each one shows */}
+            {shownOverlays.map((o) => (
+              <OverlayBar
+                key={o.id}
+                overlay={o}
+                selected={o.id === selectedOverlayId}
+                left={pad + o.start * pps}
+                width={Math.max(o.duration * pps, 28)}
+                top={
+                  RULER_H +
+                  6 +
+                  TRACK_H +
+                  6 +
+                  (rows.rowOf.get(o.id) ?? 0) * OVERLAY_ROW
+                }
+                onDrag={beginOverlayDrag}
+                onTap={() => {
+                  if (suppressClick.current) return;
+                  selectOverlay(o.id === selectedOverlayId ? null : o.id);
+                  if (o.id !== selectedOverlayId) showOverlayAtHead(o);
+                }}
+              />
+            ))}
+
+            {/* add more videos at the end */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdd();
+              }}
+              disabled={locked}
+              aria-label="Add video"
+              className="absolute grid w-11 cursor-pointer place-items-center rounded-lg border-0 text-tool-icon text-brand-contrast"
+              style={{
+                left: pad + total * pps + 10,
+                top: RULER_H + 6,
+                height: TRACK_H,
+                background: "var(--brand-grad)",
+                opacity: locked ? 0.5 : 1,
+              }}
+            >
+              <PlusOutlined />
+            </button>
+          </div>
+        </div>
+
+        {/* playhead */}
+        <div
+          className="pointer-events-none absolute bottom-1 top-1 z-30 w-[2px] -translate-x-1/2 rounded-full bg-fg"
+          style={{
+            left: "50%",
+            boxShadow: "0 0 0 1px var(--surface)",
+          }}
+        >
+          <span
+            className="absolute -top-0.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-fg"
+            style={{ boxShadow: "0 0 0 1.5px var(--surface)" }}
+          />
+        </div>
+      </div>
+
+      {/* Toolbar, or the small panel that takes its place */}
+      <div
+        className="-mx-3 shrink-0 border-t border-line bg-surface px-2 pt-1 sm:-mx-6 sm:px-5"
+        style={{
+          paddingBottom: "max(28px, calc(env(safe-area-inset-bottom) + 18px))",
+        }}
+      >
+        {openPanel === "speed" && selected ? (
+          <SpeedPanel
+            key={selected.id}
+            clip={selected}
+            onChange={(speed) =>
+              onEdit(
+                selected,
+                { speed: speed === 1 ? undefined : speed },
+                `Speed of “${selected.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "volume" && selected ? (
+          <VolumePanel
+            key={selected.id}
+            clip={selected}
+            onChange={(volume) =>
+              onEdit(selected, { volume }, `Volume of “${selected.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "filter" && selected ? (
+          <FilterPanel
+            key={selected.id}
+            clip={selected}
+            thumb={(() => {
+              const shots = thumbs[selected.fileId] ?? [];
+              return shots[Math.floor(shots.length / 2)];
+            })()}
+            onLive={(filter) => player.relook(lookOf({ ...selected, filter }))}
+            onChange={(filter) =>
+              onEdit(selected, { filter }, `Filter on “${selected.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "adjust" && selected ? (
+          <AdjustPanel
+            key={selected.id}
+            clip={selected}
+            onLive={(adjust) => player.relook(lookOf({ ...selected, adjust }))}
+            onChange={(adjust) =>
+              onEdit(selected, { adjust }, `Adjusted “${selected.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "transition" && selected ? (
+          <TransitionPanel
+            key={selected.id}
+            clip={selected}
+            onChange={(transition) =>
+              onEdit(
+                selected,
+                { transition },
+                `Transition after “${selected.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "overlay" && selectedOverlay ? (
+          <OverlayPanel
+            key={selectedOverlay.id}
+            overlay={selectedOverlay}
+            onLive={(patch) =>
+              setLiveOverlay((cur) => ({
+                id: selectedOverlay.id,
+                patch: {
+                  ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
+                  ...patch,
+                },
+              }))
+            }
+            onCommit={(patch) =>
+              saveOverlay(
+                selectedOverlay.id,
+                patch,
+                "Changed a text or sticker",
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "stickers" ? (
+          <StickerPicker
+            onPick={(emoji) => addOverlay("sticker", emoji)}
+            onClose={() => setPanel(null)}
+          />
+        ) : selectedOverlay ? (
+          <ToolRow key="overlay" which="overlay">
+            <Tool
+              label="Edit"
+              icon={<FontSizeOutlined />}
+              onClick={() => showPanel("overlay")}
+              off={locked}
+            />
+            <Tool
+              label="Text"
+              icon={<FontSizeOutlined />}
+              onClick={() => addOverlay("text", "")}
+              off={locked}
+            />
+            <Tool
+              label="Sticker"
+              icon={<SmileOutlined />}
+              onClick={() => {
+                selectOverlay(null);
+                setPanel({ kind: "stickers", owner: null });
+              }}
+              off={locked}
+            />
+            <Tool
+              label="Duplicate"
+              icon={<CopyOutlined />}
+              onClick={() => {
+                const copy: Overlay = {
+                  ...selectedOverlay,
+                  id: uid(),
+                  x: Math.min(0.9, selectedOverlay.x + 0.06),
+                  y: Math.min(0.9, selectedOverlay.y + 0.06),
+                };
+                onOverlays((l) => [...l, copy], "Duplicated a text or sticker");
+                selectOverlay(copy.id);
+              }}
+              off={locked}
+            />
+            <Tool
+              label="Delete"
+              icon={<DeleteOutlined />}
+              onClick={() => {
+                const id = selectedOverlay.id;
+                selectOverlay(null);
+                onOverlays(
+                  (l) => l.filter((o) => o.id !== id),
+                  "Removed a text or sticker",
+                );
+              }}
+              off={locked}
+              danger
+            />
+          </ToolRow>
+        ) : (
+          <ToolRow key="main" which="main">
+            <Tool
+              label="Split"
+              icon={<SplitCellsOutlined />}
+              onClick={split}
+              off={locked || !canSplit}
+              alwaysTappable
+            />
+            <Tool
+              label="Trim"
+              icon={<ScissorOutlined />}
+              onClick={() => selected && onOpenSheet(selected)}
+              off={locked || !selected}
+            />
+            <Tool
+              label="Speed"
+              icon={<DashboardOutlined />}
+              onClick={() => showPanel("speed")}
+              off={locked || !selected}
+              active={!!selected && clipSpeed(selected) !== 1}
+            />
+            <Tool
+              label="Volume"
+              icon={
+                selected && selected.volume === 0 ? (
+                  <AudioMutedOutlined />
+                ) : (
+                  <SoundOutlined />
+                )
+              }
+              onClick={() => showPanel("volume")}
+              off={locked || !selected}
+              active={!!selected && selected.volume !== 1}
+            />
+            <Tool
+              label="Filter"
+              icon={<BgColorsOutlined />}
+              onClick={() => showPanel("filter")}
+              off={locked || !selected}
+              active={!!selected?.filter}
+            />
+            <Tool
+              label="Adjust"
+              icon={<SlidersOutlined />}
+              onClick={() => showPanel("adjust")}
+              off={locked || !selected}
+              active={!!selected?.adjust}
+            />
+            <Tool
+              label="Transition"
+              icon={<BlockOutlined />}
+              onClick={() => {
+                if (selected && selected.id === clips[clips.length - 1]?.id) {
+                  message.info(
+                    "A transition goes between two clips. Pick a clip that has another clip after it.",
+                  );
+                  return;
+                }
+                showPanel("transition");
+              }}
+              off={locked || !selected}
+              active={!!selected?.transition}
+              alwaysTappable
+            />
+            <Tool
+              label="Text"
+              icon={<FontSizeOutlined />}
+              onClick={() => addOverlay("text", "")}
+              off={locked}
+            />
+            <Tool
+              label="Sticker"
+              icon={<SmileOutlined />}
+              onClick={() => {
+                setSelectedId(null);
+                setPanel({ kind: "stickers", owner: null });
+              }}
+              off={locked}
+            />
+            <Tool
+              label="Rotate"
+              icon={<RotateRightOutlined />}
+              onClick={() =>
+                selected &&
+                onEdit(
+                  selected,
+                  {
+                    rotate: (((selected.rotate ?? 0) + 90) % 360 || 0) as
+                      0 | 90 | 180 | 270,
+                  },
+                  `Rotated “${selected.name}”`,
+                )
+              }
+              off={locked || !selected}
+              active={!!selected && (selected.rotate ?? 0) !== 0}
+            />
+            <Tool
+              label="Mirror"
+              icon={<SwapOutlined />}
+              onClick={() =>
+                selected &&
+                onEdit(
+                  selected,
+                  { flip: selected.flip ? undefined : true },
+                  `Mirrored “${selected.name}”`,
+                )
+              }
+              off={locked || !selected}
+              active={!!selected?.flip}
+            />
+            <Tool
+              label={selected?.fill ? "Fit" : "Fill"}
+              icon={selected?.fill ? <CompressOutlined /> : <ExpandOutlined />}
+              onClick={() =>
+                selected &&
+                onEdit(
+                  selected,
+                  { fill: selected.fill ? undefined : true },
+                  `${selected.fill ? "Fit" : "Filled"} “${selected.name}”`,
+                )
+              }
+              off={locked || !selected}
+              active={!!selected?.fill}
+            />
+            <Tool
+              label="Duplicate"
+              icon={<CopyOutlined />}
+              onClick={() => selected && onDuplicate(selected)}
+              off={locked || !selected}
+            />
+            <Tool
+              label="Delete"
+              icon={<DeleteOutlined />}
+              onClick={removeSelected}
+              off={locked || !selected}
+              danger
+            />
+            <Tool
+              label="Add"
+              icon={<PlusOutlined />}
+              onClick={onAdd}
+              off={locked}
+            />
+          </ToolRow>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The bar for one text or sticker under the clips. A selected one can be dragged, and its ends stretched. */
+function OverlayBar({
+  overlay: o,
+  selected: sel,
+  left,
+  width,
+  top,
+  onDrag,
+  onTap,
+}: {
+  overlay: Overlay;
+  selected: boolean;
+  left: number;
+  width: number;
+  top: number;
+  onDrag: (
+    e: React.PointerEvent,
+    o: Overlay,
+    mode: "move" | "left" | "right",
+  ) => void;
+  onTap: () => void;
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${o.kind === "text" ? "Text" : "Sticker"} ${o.text.split("\n")[0]}${sel ? ", selected" : ""}`}
+      onPointerDown={(e) => {
+        if (sel) onDrag(e, o, "move");
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onTap();
+      }}
+      className="absolute flex items-center overflow-hidden rounded-lg px-2 text-hint font-semibold"
+      style={{
+        left,
+        width,
+        top,
+        height: OVERLAY_ROW - 4,
+        background: sel
+          ? "var(--brand)"
+          : "color-mix(in srgb, var(--brand) 22%, var(--surface))",
+        color: sel ? "var(--brand-contrast)" : "var(--brand-text)",
+        zIndex: sel ? 20 : 2,
+        touchAction: sel ? "none" : "pan-x",
+        cursor: sel ? "grab" : "pointer",
+      }}
+    >
+      <span className="min-w-0 truncate">
+        {o.kind === "sticker" ? o.text : o.text.split("\n")[0] || "Text"}
+      </span>
+      {sel &&
+        (["left", "right"] as const).map((side) => (
+          <span
+            key={side}
+            onPointerDown={(e) => onDrag(e, o, side)}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute top-0 grid w-3.5 cursor-ew-resize place-items-center"
+            style={{
+              height: OVERLAY_ROW - 4,
+              [side]: 0,
+              touchAction: "none",
+              background:
+                "color-mix(in srgb, var(--brand-contrast) 30%, transparent)",
+            }}
+          >
+            <span className="h-3 w-[2px] rounded-full bg-brand-contrast" />
+          </span>
+        ))}
+    </div>
+  );
+}
+
+/** How far each row of tool buttons was scrolled, so it comes back to the same place after a panel is closed. */
+const toolScroll = { main: 0, overlay: 0 };
+
+/** The row of tool buttons. A panel takes its place while open, so it puts the scroll position back when it returns. */
+function ToolRow({
+  which,
+  children,
+}: {
+  which: keyof typeof toolScroll;
+  children: React.ReactNode;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (el.current) el.current.scrollLeft = toolScroll[which];
+  }, [which]);
+  return (
+    <div
+      ref={el}
+      onScroll={(e) => {
+        toolScroll[which] = e.currentTarget.scrollLeft;
+      }}
+      className="flex items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** One button of the toolbar under the timeline. */
+function Tool({
+  label,
+  icon,
+  onClick,
+  off,
+  danger,
+  active,
+  alwaysTappable,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  off: boolean;
+  danger?: boolean;
+  /** Shows that the clip has this change applied (brand color). */
+  active?: boolean;
+  /** Stays tappable while dimmed, so it can say why it can't work right now. */
+  alwaysTappable?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-disabled={off}
+      disabled={off && !alwaysTappable}
+      className="flex min-w-14 flex-1 shrink-0 flex-col items-center gap-1 rounded-xl border-0 bg-transparent px-1 py-1.5"
+      style={{
+        color: danger ? "#ff7875" : active ? "var(--brand-text)" : "var(--fg)",
+        opacity: off ? 0.35 : 1,
+        cursor: off ? "not-allowed" : "pointer",
+      }}
+    >
+      <span className="text-tool-icon leading-none">{icon}</span>
+      <span className="text-tool-label leading-none">{label}</span>
+    </button>
+  );
+}

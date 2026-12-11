@@ -5,6 +5,7 @@ import {
   CloseOutlined,
   CustomerServiceOutlined,
   HolderOutlined,
+  VideoCameraOutlined,
   EditOutlined,
   LoadingOutlined,
   DownloadOutlined,
@@ -54,8 +55,17 @@ import {
 } from "@/lib/storage/editor-session";
 import LowSpaceModal from "@/components/projects/LowSpaceModal";
 import RenameModal from "@/components/projects/RenameModal";
-import { ACCEPT_ATTR } from "@/constants/limits";
-import { ImportError, importFile } from "@/lib/audio/import";
+import { ACCEPT_ATTR, VIDEO_ACCEPT_ATTR } from "@/constants/limits";
+import { ImportError, importFile, type ImportResult } from "@/lib/audio/import";
+import { clipLength, shownSize } from "@/lib/clip";
+import { edgesOf } from "@/lib/video/fx";
+import { VideoPlayer } from "@/lib/video/player";
+import { useThumbs } from "@/lib/video/thumbs";
+import VideoStage from "@/components/editor/VideoStage";
+import VideoWorkspace from "@/components/editor/VideoWorkspace";
+import dynamic from "next/dynamic";
+import type { ComponentProps, ComponentType } from "react";
+import type VideoExportSheetType from "@/components/editor/VideoExportSheet";
 import { warmMp3Worker } from "@/lib/audio/mp3-client";
 import {
   PreviewPlayer,
@@ -73,7 +83,7 @@ import { requestPersistence } from "@/lib/storage/space";
 import { currentLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { formatTime, uid } from "@/lib/utils/format";
-import type { Clip } from "@/types";
+import type { Clip, Overlay, ProjectKind } from "@/types";
 
 type Scope =
   { kind: "all" } | { kind: "clip"; id: string } | { kind: "trim" } | null;
@@ -84,7 +94,26 @@ interface FinishState {
   canShare: boolean;
 }
 
-export default function EditorClient() {
+// Video-only code is loaded on demand, and left out of the build completely while the flag is off.
+const VideoExportSheet: ComponentType<
+  ComponentProps<typeof VideoExportSheetType>
+> =
+  process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+    ? dynamic(() => import("@/components/editor/VideoExportSheet"), {
+        ssr: false,
+      })
+    : () => null;
+
+const EMPTY_OVERLAYS: Overlay[] = [];
+
+/** The editor screen. `kind` picks audio (/editor) or video (/video); everything else is the same screen. */
+export default function EditorClient({
+  kind = "audio",
+}: {
+  kind?: ProjectKind;
+}) {
+  const isVideo = kind === "video";
+  const basePath = isVideo ? "/video" : "/editor";
   const params = useSearchParams();
   const id = params.get("id");
   // "Export" in a project's ⋮ menu on the home page opens the editor with the export sheet ready.
@@ -103,7 +132,9 @@ export default function EditorClient() {
     setPeak,
   } = doc;
 
-  const [player] = useState(() => new PreviewPlayer());
+  const [player] = useState<PreviewPlayer | VideoPlayer>(() =>
+    isVideo ? new VideoPlayer() : new PreviewPlayer(),
+  );
   const playing = useSyncExternalStore(
     player.subscribe,
     () => player.playing,
@@ -191,6 +222,7 @@ export default function EditorClient() {
   const initial = useRef<{
     name: string;
     clips: Clip[];
+    overlays?: Overlay[];
     isNew: boolean;
   } | null>(null);
   useEffect(() => {
@@ -198,6 +230,7 @@ export default function EditorClient() {
       initial.current = restored?.initial ?? {
         name: project.name,
         clips: project.clips,
+        overlays: project.overlays,
         // Made a moment ago and never edited: nothing worth keeping if the user discards.
         isNew:
           project.clips.length === 0 && project.createdAt === project.updatedAt,
@@ -229,7 +262,9 @@ export default function EditorClient() {
       !!project &&
       !!first &&
       (project.name !== first.name ||
-        JSON.stringify(project.clips) !== JSON.stringify(first.clips));
+        JSON.stringify(project.clips) !== JSON.stringify(first.clips) ||
+        JSON.stringify(project.overlays ?? []) !==
+          JSON.stringify(first.overlays ?? []));
     player.stop();
     if (changed) {
       setLeaveIsNew(first?.isNew ?? false);
@@ -267,9 +302,15 @@ export default function EditorClient() {
           );
           return;
         }
-        await update((p) => ({ ...p, name: first.name, clips: first.clips }), {
-          immediate: true,
-        });
+        await update(
+          (p) => ({
+            ...p,
+            name: first.name,
+            clips: first.clips,
+            overlays: first.overlays,
+          }),
+          { immediate: true },
+        );
         // Audio added during this visit isn't needed any more.
         const keep = new Set(first.clips.map((c) => c.fileId));
         const extra = (await listFileMetas())
@@ -303,8 +344,8 @@ export default function EditorClient() {
 
   // Drop ?export=1 from the address once used, so a refresh doesn't reopen the sheet.
   useEffect(() => {
-    if (autoExport && id) router.replace(`/editor?id=${id}`);
-  }, [autoExport, id, router]);
+    if (autoExport && id) router.replace(`${basePath}?id=${id}`);
+  }, [autoExport, id, router, basePath]);
 
   // Elapsed time shown while the whole mix plays.
   useEffect(() => {
@@ -340,11 +381,31 @@ export default function EditorClient() {
 
   const clips = useMemo(() => project?.clips ?? [], [project]);
   const totalSeconds = useMemo(
-    () => clips.reduce((s, c) => s + (c.end - c.start), 0),
+    () => clips.reduce((s, c) => s + clipLength(c), 0),
     [clips],
   );
   const trimClip = clips.find((c) => c.id === trimId) ?? null;
   const splitClip = clips.find((c) => c.id === splitId) ?? null;
+
+  /* -------------------------------- video -------------------------------- */
+
+  const thumbs = useThumbs(
+    clips.map((c) => c.fileId),
+    isVideo,
+  );
+  // The picture is the shape of the first clip (the export uses the same shape).
+  const firstShown = clips[0] ? shownSize(clips[0]) : null;
+  const aspect = firstShown ? firstShown.width / firstShown.height : 16 / 9;
+  const videoPlayer = player instanceof VideoPlayer ? player : null;
+
+  // Open the wrong kind of project here? Send it to its own editor.
+  const projectKind = project?.kind === "video" ? "video" : "audio";
+  useEffect(() => {
+    if (project && projectKind !== kind)
+      router.replace(
+        `${projectKind === "video" ? "/video" : "/editor"}?id=${project.id}`,
+      );
+  }, [project, projectKind, kind, router]);
 
   /* ------------------------------- playback ------------------------------- */
 
@@ -386,9 +447,15 @@ export default function EditorClient() {
       setPaused(null);
       player
         .play(items, from)
-        .catch(() => message.error("Couldn't play this audio on this device."));
+        .catch(() =>
+          message.error(
+            isVideo
+              ? "Couldn't play this video on this device."
+              : "Couldn't play this audio on this device.",
+          ),
+        );
     },
-    [player, message],
+    [player, message, isVideo],
   );
 
   const playAll = () => {
@@ -460,11 +527,26 @@ export default function EditorClient() {
             0,
           );
           try {
-            const res = await importFile(files[i], current.id, {
-              limits: currentLimits(),
-              currentTotalSeconds: total,
-            });
-            setPeak(res.meta.id, res.peaks);
+            const video =
+              process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" && isVideo
+                ? await import("@/lib/video/import")
+                : null;
+            if (video && !video.isVideoFile(files[i]))
+              throw new ImportError(
+                "unsupported",
+                files[i].name,
+                `"${files[i].name}" isn't a video. Pick an MP4, MOV or WebM file.`,
+              );
+            const res = video
+              ? await video.importVideoFile(files[i], current.id, {
+                  limits: currentLimits(),
+                  currentTotalSeconds: total,
+                })
+              : await importFile(files[i], current.id, {
+                  limits: currentLimits(),
+                  currentTotalSeconds: total,
+                });
+            if (!isVideo) setPeak(res.meta.id, (res as ImportResult).peaks);
             await commit(
               (p) => ({ ...p, clips: [...p.clips, res.clip] }),
               `Added “${res.clip.name}”`,
@@ -525,7 +607,7 @@ export default function EditorClient() {
         setLowSpace(true);
       }
     },
-    [getLatest, player, setPeak, commit, message, modal],
+    [getLatest, player, setPeak, commit, message, modal, isVideo],
   );
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -578,6 +660,54 @@ export default function EditorClient() {
       next.splice(at + 1, 0, copy);
       return { ...p, clips: next };
     }, `Duplicated “${clip.name}”`);
+  };
+
+  /** Video timeline: dragging a clip's edge handles. */
+  const trimClipEdges = (clip: Clip, start: number, end: number) => {
+    player.stop();
+    void commit(
+      (p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === clip.id ? { ...c, start, end } : c,
+        ),
+      }),
+      `Trimmed “${clip.name}”`,
+      { immediate: true },
+    );
+  };
+
+  /** Video toolbar: speed, volume, rotate, mirror, fill. */
+  const editClip = (clip: Clip, patch: Partial<Clip>, label: string) => {
+    player.stop();
+    void commit(
+      (p) => ({
+        ...p,
+        clips: p.clips.map((c) => (c.id === clip.id ? { ...c, ...patch } : c)),
+      }),
+      label,
+      { immediate: true },
+    );
+  };
+
+  /** Text and stickers: one change to the list is one undo step. */
+  const editOverlays = (fn: (list: Overlay[]) => Overlay[], label: string) => {
+    player.stop();
+    void commit((p) => ({ ...p, overlays: fn(p.overlays ?? []) }), label, {
+      immediate: true,
+    });
+  };
+
+  /** Video timeline: a clip dropped in a new place. */
+  const moveClip = (from: number, to: number) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, clips: arrayMove(p.clips, from, to) }),
+      "Moved a clip",
+      {
+        immediate: true,
+      },
+    );
   };
 
   /** Cuts one clip into two at `at` (a time in the audio file). Both parts keep using the same file. */
@@ -782,6 +912,7 @@ export default function EditorClient() {
     );
   }
 
+  const videoWs = isVideo && clips.length > 0;
   const neededBytes = pending.reduce((s, f) => s + f.size, 0) || 1024 * 1024;
   const saveLabel =
     saveState === "saving" ? (
@@ -795,7 +926,7 @@ export default function EditorClient() {
 
   return (
     <div
-      className="flex min-h-dvh flex-col"
+      className={`flex flex-col ${videoWs ? "h-dvh overflow-hidden" : "min-h-dvh"}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDropActive(true);
@@ -842,27 +973,50 @@ export default function EditorClient() {
           >
             {saveLabel}
           </span>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => fileInput.current?.click()}
-            disabled={!!importing || editLocked}
-            aria-label="Add audio"
-            className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
-            style={{
-              boxShadow:
-                "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
-            }}
-          />
+          {videoWs ? (
+            <Button
+              type="primary"
+              icon={<DownloadOutlined />}
+              onClick={() => {
+                player.stop();
+                setExportOpen(true);
+              }}
+              disabled={damaged || !!importing}
+              className="!h-10 !shrink-0 !px-4 !font-bold"
+              style={{
+                boxShadow:
+                  "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
+              }}
+            >
+              Export
+            </Button>
+          ) : (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => fileInput.current?.click()}
+              disabled={!!importing || editLocked}
+              aria-label={isVideo ? "Add video" : "Add audio"}
+              className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
+              style={{
+                boxShadow:
+                  "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
+              }}
+            />
+          )}
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-3 pb-36 pt-3 sm:px-6">
+      <main
+        className={`mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 sm:px-6 ${
+          videoWs ? "min-h-0 gap-2 pb-0 pt-2" : "gap-3 pb-36 pt-3"
+        }`}
+      >
         {damaged && (
           <Alert
             type="warning"
             showIcon
-            title="Some audio in this project is missing"
+            title={`Some ${isVideo ? "videos" : "audio"} in this project ${isVideo ? "are" : "is"} missing`}
             description="The phone may have cleared it. Remove the missing clips to keep working, or delete the project."
             action={
               <div className="flex flex-col gap-2">
@@ -939,66 +1093,69 @@ export default function EditorClient() {
           </div>
         )}
 
-        {(clips.length > 0 || history.undoLabel || history.redoLabel) && (
-          // Two separate soft cards side by side. Stays under the header while the clip list scrolls.
-          <div
-            className="sticky top-14 z-10 -mx-3 -mt-3 bg-header px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6"
-            style={{ borderBottom: "1px solid var(--line)" }}
-          >
-            <div className="grid grid-cols-2 gap-2.5">
-              {(
-                [
+        {!videoWs &&
+          (clips.length > 0 || history.undoLabel || history.redoLabel) && (
+            // Two separate soft cards side by side. Stays under the header while the clip list scrolls.
+            <div
+              className="sticky top-14 z-10 -mx-3 -mt-3 bg-header px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6"
+              style={{ borderBottom: "1px solid var(--line)" }}
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                {(
                   [
-                    "Undo",
-                    history.undoLabel,
-                    doUndo,
-                    <UndoOutlined key="u" />,
-                    history.undoCount,
-                  ],
-                  [
-                    "Redo",
-                    history.redoLabel,
-                    doRedo,
-                    <RedoOutlined key="r" />,
-                    history.redoCount,
-                  ],
-                ] as const
-              ).map(([word, label, run, icon, count]) => {
-                const off = !label || editLocked;
-                return (
-                  <button
-                    key={word}
-                    type="button"
-                    onClick={run}
-                    disabled={off}
-                    aria-label={label ? `${word} (${count}): ${label}` : word}
-                    className="flex min-w-0 items-center justify-center gap-2 rounded-xl border-0 bg-surface px-3 py-3 text-fg"
-                    style={{
-                      cursor: off ? "not-allowed" : "pointer",
-                      opacity: off ? 0.5 : 1,
-                      boxShadow: "var(--shadow-card)",
-                    }}
-                  >
-                    <span className="text-heading opacity-80">{icon}</span>
-                    <span className="text-section-title font-bold">{word}</span>
-                    {count > 0 && (
-                      <span
-                        className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-badge font-bold leading-none tabular-nums"
-                        style={{
-                          background:
-                            "color-mix(in srgb, var(--brand) 16%, transparent)",
-                          color: "var(--brand-text)",
-                        }}
-                      >
-                        {count}
+                    [
+                      "Undo",
+                      history.undoLabel,
+                      doUndo,
+                      <UndoOutlined key="u" />,
+                      history.undoCount,
+                    ],
+                    [
+                      "Redo",
+                      history.redoLabel,
+                      doRedo,
+                      <RedoOutlined key="r" />,
+                      history.redoCount,
+                    ],
+                  ] as const
+                ).map(([word, label, run, icon, count]) => {
+                  const off = !label || editLocked;
+                  return (
+                    <button
+                      key={word}
+                      type="button"
+                      onClick={run}
+                      disabled={off}
+                      aria-label={label ? `${word} (${count}): ${label}` : word}
+                      className="flex min-w-0 items-center justify-center gap-2 rounded-xl border-0 bg-surface px-3 py-3 text-fg"
+                      style={{
+                        cursor: off ? "not-allowed" : "pointer",
+                        opacity: off ? 0.5 : 1,
+                        boxShadow: "var(--shadow-card)",
+                      }}
+                    >
+                      <span className="text-heading opacity-80">{icon}</span>
+                      <span className="text-section-title font-bold">
+                        {word}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
+                      {count > 0 && (
+                        <span
+                          className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-badge font-bold leading-none tabular-nums"
+                          style={{
+                            background:
+                              "color-mix(in srgb, var(--brand) 16%, transparent)",
+                            color: "var(--brand-text)",
+                          }}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {clips.length === 0 ? (
           <button
@@ -1010,162 +1167,214 @@ export default function EditorClient() {
             } cursor-pointer`}
           >
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-empty-icon leading-3xl text-brand-contrast">
-              <CustomerServiceOutlined />
+              {isVideo ? <VideoCameraOutlined /> : <CustomerServiceOutlined />}
             </span>
-            <span className="text-empty-title leading-xl font-bold">Add your audio</span>
+            <span className="text-empty-title leading-xl font-bold">
+              {isVideo ? "Add your videos" : "Add your audio"}
+            </span>
             <span className="max-w-xs text-message leading-sm text-muted">
-              Tap to choose songs, voice notes or ringtones. You can pick
-              several at once, and videos too (we keep only the sound).
+              {isVideo
+                ? "Tap to choose videos from your phone. You can pick several at once, then cut, order and save them as one video."
+                : "Tap to choose songs, voice notes or ringtones. You can pick several at once, and videos too (we keep only the sound)."}
             </span>
           </button>
+        ) : videoWs && videoPlayer ? (
+          <VideoWorkspace
+            player={videoPlayer}
+            clips={clips}
+            thumbs={thumbs}
+            aspect={aspect}
+            following={active?.kind === "all"}
+            locked={editLocked}
+            undo={{
+              onClick: doUndo,
+              count: history.undoCount,
+              label: history.undoLabel,
+            }}
+            redo={{
+              onClick: doRedo,
+              count: history.redoCount,
+              label: history.redoLabel,
+            }}
+            onPlay={(from) =>
+              startPlayback(
+                clips.map((c, i) => ({
+                  ...toItem(c),
+                  ...edgesOf(clips, i, clipLength),
+                })),
+                { kind: "all" },
+                from,
+              )
+            }
+            onPause={() => player.stop()}
+            onSplit={splitClipAt}
+            onTrim={trimClipEdges}
+            onOpenSheet={(clip) => {
+              player.stop();
+              setRestoreSheet(null);
+              setTrimId(clip.id);
+            }}
+            onDuplicate={duplicate}
+            onDelete={(clip) => void removeClips([clip.id], true)}
+            onMove={moveClip}
+            onEdit={editClip}
+            overlays={project.overlays ?? EMPTY_OVERLAYS}
+            onOverlays={editOverlays}
+            onAdd={() => fileInput.current?.click()}
+          />
         ) : (
           <>
-          {reorderTip && clips.length > 1 && (
-            <div
-              className="flex items-center gap-2 rounded-xl border border-line bg-soft py-1.5 pl-3 pr-1.5 text-hint text-muted"
-              role="note"
-            >
-              <HolderOutlined
-                aria-hidden="true"
-                className="shrink-0 text-tile-icon text-brand-text"
-              />
-              <span className="min-w-0 flex-1">
-                Hold the dotted handle on a clip and drag it up or down to
-                change the order.
-              </span>
-              <button
-                type="button"
-                onClick={closeReorderTip}
-                aria-label="Got it, hide this tip"
-                className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-close-icon text-muted"
+            {reorderTip && clips.length > 1 && (
+              <div
+                className="flex items-center gap-2 rounded-xl border border-line bg-soft py-1.5 pl-3 pr-1.5 text-hint text-muted"
+                role="note"
               >
-                <CloseOutlined />
-              </button>
-            </div>
-          )}
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={onDragEnd}
-          >
-            <SortableContext
-              items={clips.map((c) => c.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              <div className="flex flex-col gap-2.5">
-                {clips.map((clip, i) => (
-                  <ClipCard
-                    key={clip.id}
-                    clip={clip}
-                    index={i}
-                    peaks={peaks[clip.fileId]}
-                    reorderable={clips.length > 1}
-                    playing={active?.kind === "clip" && active.id === clip.id}
-                    current={
-                      active?.kind === "clip"
-                        ? active.id === clip.id
-                        : active?.kind === "all" && nowId === clip.id
-                    }
-                    live={playing}
-                    getPosition={getPosition}
-                    onPlay={() => playClip(clip)}
-                    onSeek={(t) => seekClip(clip, t)}
-                    onTrim={() => {
-                      player.stop();
-                      setRestoreSheet(null);
-                      setTrimId(clip.id);
-                    }}
-                    onSplit={() => {
-                      player.stop();
-                      setRestoreSheet(null);
-                      setSplitId(clip.id);
-                    }}
-                    onRename={() => setRenameClipId(clip.id)}
-                    onDuplicate={() => duplicate(clip)}
-                    onRemove={() => confirmRemove(clip)}
-                  />
-                ))}
+                <HolderOutlined
+                  aria-hidden="true"
+                  className="shrink-0 text-tile-icon text-brand-text"
+                />
+                <span className="min-w-0 flex-1">
+                  Hold the dotted handle on a clip and drag it up or down to
+                  change the order.
+                </span>
+                <button
+                  type="button"
+                  onClick={closeReorderTip}
+                  aria-label="Got it, hide this tip"
+                  className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-close-icon text-muted"
+                >
+                  <CloseOutlined />
+                </button>
               </div>
-            </SortableContext>
-          </DndContext>
+            )}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onDragEnd}
+            >
+              <SortableContext
+                items={clips.map((c) => c.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="flex flex-col gap-2.5">
+                  {clips.map((clip, i) => (
+                    <ClipCard
+                      key={clip.id}
+                      clip={clip}
+                      index={i}
+                      peaks={peaks[clip.fileId]}
+                      reorderable={clips.length > 1}
+                      filmstrip={
+                        isVideo ? (thumbs[clip.fileId] ?? []) : undefined
+                      }
+                      playing={active?.kind === "clip" && active.id === clip.id}
+                      current={
+                        active?.kind === "clip"
+                          ? active.id === clip.id
+                          : active?.kind === "all" && nowId === clip.id
+                      }
+                      live={playing}
+                      getPosition={getPosition}
+                      onPlay={() => playClip(clip)}
+                      onSeek={(t) => seekClip(clip, t)}
+                      onTrim={() => {
+                        player.stop();
+                        setRestoreSheet(null);
+                        setTrimId(clip.id);
+                      }}
+                      onSplit={() => {
+                        player.stop();
+                        setRestoreSheet(null);
+                        setSplitId(clip.id);
+                      }}
+                      onRename={() => setRenameClipId(clip.id)}
+                      onDuplicate={() => duplicate(clip)}
+                      onRemove={() => confirmRemove(clip)}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
           </>
         )}
       </main>
 
-      <div
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pb-2.5 pt-2 sm:px-6">
-          {/* Seek slider for the whole mix: drag the dot, the song jumps there when you let go */}
-          <div className="px-1">
-            <Slider
-              className="player-slider !my-1"
-              min={0}
-              max={Math.max(totalSeconds, 0.1)}
-              step={0.1}
-              value={Math.min(shownSeconds, totalSeconds)}
-              disabled={clips.length === 0 || damaged}
-              tooltip={{ open: false }}
-              onChange={(v) => setScrubTo(v)}
-              onChangeComplete={(v) => {
-                setScrubTo(null);
-                seekAll(v);
-              }}
-              aria-label="Playback position"
-            />
-            <div className="flex justify-between text-caption tabular-nums text-muted">
-              <span>{formatTime(shownSeconds)}</span>
-              <span>{formatTime(totalSeconds)}</span>
+      {!videoWs && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pb-2.5 pt-2 sm:px-6">
+            {/* Seek slider for the whole mix: drag the dot, the song jumps there when you let go */}
+            <div className="px-1">
+              <Slider
+                className="player-slider !my-1"
+                min={0}
+                max={Math.max(totalSeconds, 0.1)}
+                step={0.1}
+                value={Math.min(shownSeconds, totalSeconds)}
+                disabled={clips.length === 0 || damaged}
+                tooltip={{ open: false }}
+                onChange={(v) => setScrubTo(v)}
+                onChangeComplete={(v) => {
+                  setScrubTo(null);
+                  seekAll(v);
+                }}
+                aria-label="Playback position"
+              />
+              <div className="flex justify-between text-caption tabular-nums text-muted">
+                <span>{formatTime(shownSeconds)}</span>
+                <span>{formatTime(totalSeconds)}</span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="large"
+                type="primary"
+                icon={
+                  active?.kind === "all" ? (
+                    <PauseOutlined />
+                  ) : (
+                    <PlayCircleOutlined />
+                  )
+                }
+                onClick={playAll}
+                disabled={clips.length === 0 || damaged}
+                className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
+                style={{
+                  boxShadow:
+                    clips.length === 0 || damaged
+                      ? undefined
+                      : "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
+                }}
+              >
+                {active?.kind === "all"
+                  ? "Pause"
+                  : resumeAt !== null
+                    ? "Resume"
+                    : "Play all"}
+              </Button>
+              <Button
+                size="large"
+                icon={<DownloadOutlined />}
+                onClick={() => {
+                  player.stop();
+                  setExportOpen(true);
+                }}
+                disabled={clips.length === 0 || damaged}
+                className="!h-11 !min-w-0 !flex-1 !px-3 !font-bold"
+              >
+                Download
+              </Button>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="large"
-              type="primary"
-              icon={
-                active?.kind === "all" ? (
-                  <PauseOutlined />
-                ) : (
-                  <PlayCircleOutlined />
-                )
-              }
-              onClick={playAll}
-              disabled={clips.length === 0 || damaged}
-              className="!h-11 !min-w-0 !flex-1 !border-0 !px-3 !font-bold"
-              style={{
-                boxShadow:
-                  clips.length === 0 || damaged
-                    ? undefined
-                    : "0 6px 16px color-mix(in srgb, var(--brand) 32%, transparent)",
-              }}
-            >
-              {active?.kind === "all"
-                ? "Pause"
-                : resumeAt !== null
-                  ? "Resume"
-                  : "Play all"}
-            </Button>
-            <Button
-              size="large"
-              icon={<DownloadOutlined />}
-              onClick={() => {
-                player.stop();
-                setExportOpen(true);
-              }}
-              disabled={clips.length === 0 || damaged}
-              className="!h-11 !min-w-0 !flex-1 !px-3 !font-bold"
-            >
-              Download
-            </Button>
-          </div>
         </div>
-      </div>
+      )}
 
       <input
         ref={fileInput}
         type="file"
-        accept={ACCEPT_ATTR}
+        accept={isVideo ? VIDEO_ACCEPT_ATTR : ACCEPT_ATTR}
         multiple
         hidden
         onChange={onPick}
@@ -1174,6 +1383,16 @@ export default function EditorClient() {
       <TrimSheet
         clip={trimClip}
         peaks={trimClip ? peaks[trimClip.fileId] : undefined}
+        media={
+          videoPlayer && trimClip
+            ? {
+                filmstrip: thumbs[trimClip.fileId] ?? [],
+                stage: (
+                  <VideoStage player={videoPlayer} aspect={aspect} maxVh={30} />
+                ),
+              }
+            : undefined
+        }
         playing={active?.kind === "trim"}
         getPosition={getPosition}
         onPlaySelection={(edit) => {
@@ -1217,6 +1436,16 @@ export default function EditorClient() {
       <SplitSheet
         clip={splitClip}
         peaks={splitClip ? peaks[splitClip.fileId] : undefined}
+        media={
+          videoPlayer && splitClip
+            ? {
+                filmstrip: thumbs[splitClip.fileId] ?? [],
+                stage: (
+                  <VideoStage player={videoPlayer} aspect={aspect} maxVh={30} />
+                ),
+              }
+            : undefined
+        }
         playing={active?.kind === "trim"}
         getPosition={getPosition}
         onPreview={(from, to) => {
@@ -1254,12 +1483,21 @@ export default function EditorClient() {
         }}
       />
 
-      <ExportSheet
-        open={exportOpen}
-        project={project}
-        onClose={() => setExportOpen(false)}
-        onExported={onExported}
-      />
+      {isVideo ? (
+        <VideoExportSheet
+          open={exportOpen}
+          project={project}
+          onClose={() => setExportOpen(false)}
+          onExported={onExported}
+        />
+      ) : (
+        <ExportSheet
+          open={exportOpen}
+          project={project}
+          onClose={() => setExportOpen(false)}
+          onExported={onExported}
+        />
+      )}
 
       <RenameModal
         kind="clip"

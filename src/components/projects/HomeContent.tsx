@@ -10,6 +10,7 @@ import { Alert, App, Badge, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FilterDrawer from "@/components/projects/FilterDrawer";
+import NewProjectModal from "@/components/projects/NewProjectModal";
 import ProjectList from "@/components/projects/ProjectList";
 import { useCategories } from "@/components/projects/useCategories";
 import {
@@ -19,13 +20,16 @@ import {
 } from "@/lib/projects/filters";
 import StorageNote from "@/components/projects/StorageNote";
 import { APP_NAME } from "@/constants/app";
+import { VIDEO_ENABLED } from "@/lib/features";
 import { createProject } from "@/lib/storage/projects";
+import type { ProjectKind } from "@/types";
 import { looksLikePrivateMode } from "@/lib/storage/space";
 
 export default function HomeContent() {
   const router = useRouter();
   const { message } = App.useApp();
   const [creating, setCreating] = useState(false);
+  const [chooseOpen, setChooseOpen] = useState(false);
   const [broken, setBroken] = useState(false);
   const [privateMode, setPrivateMode] = useState(false);
   const [query, setQuery] = useState("");
@@ -48,11 +52,14 @@ export default function HomeContent() {
     });
   }, []);
 
-  async function newProject() {
+  async function newProject(kind: ProjectKind = "audio") {
     setCreating(true);
     try {
-      const p = await createProject();
-      router.push(`/editor?id=${p.id}`);
+      const p = await createProject(
+        kind === "video" ? "Untitled video" : "Untitled mix",
+        kind,
+      );
+      router.push(`${kind === "video" ? "/video" : "/editor"}?id=${p.id}`);
     } catch {
       setBroken(true);
       setCreating(false);
@@ -110,7 +117,7 @@ export default function HomeContent() {
           icon={<PlusOutlined />}
           loading={creating}
           disabled={broken}
-          onClick={newProject}
+          onClick={() => (VIDEO_ENABLED ? setChooseOpen(true) : void newProject())}
           className="!h-11 !border-0 !text-button !leading-sm !font-bold"
           style={{
             background: "var(--brand-grad)",
@@ -190,6 +197,15 @@ export default function HomeContent() {
           onCount={setCount}
         />
       </section>
+
+      {VIDEO_ENABLED && (
+        <NewProjectModal
+          open={chooseOpen}
+          busy={creating}
+          onPick={(kind) => void newProject(kind)}
+          onClose={() => setChooseOpen(false)}
+        />
+      )}
 
       <FilterDrawer
         open={filterOpen}

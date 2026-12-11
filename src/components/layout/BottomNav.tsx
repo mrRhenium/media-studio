@@ -6,7 +6,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { MoreIcon } from "@/components/layout/icons";
+import NewProjectModal from "@/components/projects/NewProjectModal";
+import { VIDEO_ENABLED } from "@/lib/features";
 import { createProject } from "@/lib/storage/projects";
+import type { ProjectKind } from "@/types";
 
 /** Bottom navigation for the main pages (Projects, More). The raised middle button starts a new project. */
 export default function BottomNav() {
@@ -14,13 +17,18 @@ export default function BottomNav() {
   const router = useRouter();
   const { message } = App.useApp();
   const [creating, setCreating] = useState(false);
+  // With video switched on, the + button asks what to make first (audio or video).
+  const [chooseOpen, setChooseOpen] = useState(false);
 
-  async function newProject() {
+  async function newProject(kind: ProjectKind = "audio") {
     if (creating) return;
     setCreating(true);
     try {
-      const p = await createProject();
-      router.push(`/editor?id=${p.id}`);
+      const p =
+        kind === "video"
+          ? await createProject("Untitled video", "video")
+          : await createProject();
+      router.push(`${kind === "video" ? "/video" : "/editor"}?id=${p.id}`);
     } catch {
       setCreating(false);
       message.error(
@@ -56,7 +64,9 @@ export default function BottomNav() {
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={() => void newProject()}
+            onClick={() =>
+              VIDEO_ENABLED ? setChooseOpen(true) : void newProject()
+            }
             disabled={creating}
             aria-label="New project"
             className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-display-xs leading-2xl text-brand-contrast active:scale-95"
@@ -74,6 +84,14 @@ export default function BottomNav() {
 
         <NavTab {...tabs[1]} current={pathname === tabs[1].href} />
       </div>
+      {VIDEO_ENABLED && (
+        <NewProjectModal
+          open={chooseOpen}
+          busy={creating}
+          onPick={(kind) => void newProject(kind)}
+          onClose={() => setChooseOpen(false)}
+        />
+      )}
     </nav>
   );
 }

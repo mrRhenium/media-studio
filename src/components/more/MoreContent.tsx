@@ -4,6 +4,8 @@ import {
   BgColorsOutlined,
   BulbOutlined,
   DeleteOutlined,
+  FontColorsOutlined,
+  FontSizeOutlined,
   FolderOpenOutlined,
   QuestionCircleOutlined,
   RightOutlined,
@@ -15,11 +17,12 @@ import { MoreIcon } from "@/components/layout/icons";
 import CategoriesModal from "@/components/more/CategoriesModal";
 import BinModal from "@/components/more/BinModal";
 import HelpModal from "@/components/more/HelpModal";
+import { FontFamilyModal, FontSizeModal } from "@/components/more/FontModals";
 import ThemeModal from "@/components/more/ThemeModal";
 import { listBin } from "@/lib/storage/bin";
 
 interface Item {
-  key: "theme" | "categories" | "bin" | "help";
+  key: "theme" | "fontSize" | "fontFamily" | "categories" | "bin" | "help";
   title: string;
   description: string;
   icon: React.ReactNode;
@@ -44,6 +47,18 @@ const ITEMS: Item[] = [
     title: "App Theme",
     description: "App theme & appearance",
     icon: <BgColorsOutlined />,
+  },
+  {
+    key: "fontSize",
+    title: "Font Size",
+    description: "Make text smaller or larger",
+    icon: <FontSizeOutlined />,
+  },
+  {
+    key: "fontFamily",
+    title: "Font Family",
+    description: "Choose the typeface of the app",
+    icon: <FontColorsOutlined />,
   },
 ];
 
@@ -148,7 +163,9 @@ export default function MoreContent() {
                 style={{ borderLeft: "1.5px solid var(--brand)", opacity: 0.5 }}
               />
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-section-title-sm font-bold">Need Help?</span>
+                <span className="block text-section-title-sm font-bold">
+                  Need Help?
+                </span>
                 <span className="mt-0.5 block text-card-meta-sm text-muted">
                   Tips for using MediaStudio.
                 </span>
@@ -170,6 +187,11 @@ export default function MoreContent() {
       />
       <HelpModal open={open === "help"} onClose={() => setOpen(null)} />
       <ThemeModal open={open === "theme"} onClose={() => setOpen(null)} />
+      <FontSizeModal open={open === "fontSize"} onClose={() => setOpen(null)} />
+      <FontFamilyModal
+        open={open === "fontFamily"}
+        onClose={() => setOpen(null)}
+      />
       <BinModal
         open={open === "bin"}
         onClose={() => setOpen(null)}

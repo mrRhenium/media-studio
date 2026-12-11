@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import type { Clip, Project } from "@/types";
+import type { Clip, Overlay, Project } from "@/types";
 
 /** How many steps can be undone. Each step is only a list of cut points, so this is cheap. */
 const MAX_STEPS = 50;
@@ -9,6 +9,8 @@ const MAX_STEPS = 50;
 /** The clip list as it was before an action, and a short description of that action. */
 interface Step {
   clips: Clip[];
+  /** Video projects: the text and stickers as they were. */
+  overlays: Overlay[] | undefined;
   label: string;
 }
 
@@ -77,11 +79,13 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
       label: string,
       opts: { immediate?: boolean; reset?: boolean } = {},
     ) => {
-      const before = getLatest()?.clips;
-      if (!before) return;
+      const was = getLatest();
+      const before = was?.clips;
+      if (!was || !before) return;
       const saving = update(fn, { immediate: opts.immediate });
-      const after = getLatest()?.clips ?? before;
-      if (after !== before) {
+      const now = getLatest();
+      const after = now?.clips ?? before;
+      if (after !== before || now?.overlays !== was.overlays) {
         track(before, after);
         if (opts.reset) {
           for (const step of [...past.current, ...future.current])
@@ -89,7 +93,7 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
           past.current = [];
           future.current = [];
         } else {
-          past.current.push({ clips: before, label });
+          past.current.push({ clips: before, overlays: was.overlays, label });
           if (past.current.length > MAX_STEPS) {
             // the oldest step falls out of reach; its files may now be free to delete
             const dropped = past.current.shift();
@@ -111,12 +115,21 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
     (dir: "undo" | "redo"): string | null => {
       const from = dir === "undo" ? past : future;
       const to = dir === "undo" ? future : past;
-      const current = getLatest()?.clips;
-      if (!current || from.current.length === 0) return null;
+      const now = getLatest();
+      const current = now?.clips;
+      if (!now || !current || from.current.length === 0) return null;
       const step = from.current.pop()!;
-      to.current.push({ clips: current, label: step.label });
+      to.current.push({
+        clips: current,
+        overlays: now.overlays,
+        label: step.label,
+      });
       track(current, step.clips);
-      void update((p) => ({ ...p, clips: step.clips }));
+      void update((p) => ({
+        ...p,
+        clips: step.clips,
+        overlays: step.overlays,
+      }));
       publish();
       return step.label;
     },
