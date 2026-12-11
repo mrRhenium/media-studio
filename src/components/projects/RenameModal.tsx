@@ -37,7 +37,7 @@ export default function RenameModal({
       closable={false}
       title={
         <span className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-tile-icon leading-base text-brand-text">
             <EditOutlined />
           </span>
           Rename {noun.toLowerCase()}
@@ -70,7 +70,7 @@ function RenameBody({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <div className="mb-1.5 text-[14px] text-muted">{noun} name</div>
+        <div className="mb-1.5 text-field-label text-muted">{noun} name</div>
         <Input
           autoFocus
           size="large"
@@ -83,7 +83,7 @@ function RenameBody({
           onPressEnter={submit}
           disabled={busy}
         />
-        <div className="mt-1 text-right text-xs tabular-nums text-muted">
+        <div className="mt-1 text-right text-hint leading-xs tabular-nums text-muted">
           {value.length} / {MAX_NAME_LENGTH}
         </div>
       </div>

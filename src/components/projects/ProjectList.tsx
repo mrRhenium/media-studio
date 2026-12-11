@@ -323,14 +323,14 @@ export default function ProjectList({
         className="rounded-3xl border border-line bg-surface px-5 py-4"
         style={{ boxShadow: "var(--shadow-card)" }}
       >
-        <div className="mb-3 text-[14px] font-semibold uppercase tracking-wider text-muted">
+        <div className="mb-3 text-overline-xl font-semibold uppercase tracking-wider text-muted">
           How it works
         </div>
         <ol className="m-0 flex list-none flex-col p-0">
           {steps.map(([title, text], i) => (
             <li key={title} className="flex gap-3.5">
               <div className="flex flex-col items-center">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-brand-contrast">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-body leading-sm font-bold text-brand-contrast">
                   {i + 1}
                 </span>
                 {i < steps.length - 1 && (
@@ -340,10 +340,10 @@ export default function ProjectList({
               <div
                 className={`min-w-0 pt-0.5 ${i < steps.length - 1 ? "pb-4" : ""}`}
               >
-                <div className="text-[16px] font-semibold leading-tight">
+                <div className="text-card-title font-semibold leading-tight">
                   {title}
                 </div>
-                <div className="mt-0.5 text-[14px] leading-snug text-muted">
+                <div className="mt-0.5 text-card-meta-lg leading-snug text-muted">
                   {text}
                 </div>
               </div>
@@ -366,7 +366,7 @@ export default function ProjectList({
   return (
     <div className="flex flex-col gap-2.5">
       {shown.length === 0 && (
-        <div className="rounded-2xl border border-line bg-surface px-4 py-8 text-center text-sm text-muted">
+        <div className="rounded-2xl border border-line bg-surface px-4 py-8 text-center text-message leading-sm text-muted">
           <div>
             No project matches
             {needle ? (
@@ -407,12 +407,12 @@ export default function ProjectList({
               <span
                 className={`flex min-w-0 items-center gap-2.5 ${categoryName(project.categoryId) ? "" : "pr-8"}`}
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-lg text-brand-text">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-heading-lg leading-lg text-brand-text">
                   <CustomerServiceFilled />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-center gap-2">
-                    <span className="truncate text-base font-semibold">
+                    <span className="truncate text-card-title-lg leading-base font-semibold">
                       {project.name}
                     </span>
                     {project.pendingFinish && (
@@ -424,7 +424,7 @@ export default function ProjectList({
                       </Tag>
                     )}
                   </span>
-                  <span className="text-xs text-muted">
+                  <span className="text-card-meta leading-xs text-muted">
                     {project.clips.length} clip
                     {project.clips.length === 1 ? "" : "s"} ·{" "}
                     {formatTime(length)} · {formatBytes(s.sizeBytes)}
@@ -433,7 +433,7 @@ export default function ProjectList({
                 {/* Category badge: right side, under the ⋮ button. */}
                 {categoryName(project.categoryId) && (
                   <span className="flex max-w-[40%] shrink-0 self-stretch items-end pl-1 pt-[34px]">
-                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-[12px] font-semibold text-brand-text">
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-badge font-semibold text-brand-text">
                       <FolderOpenOutlined className="shrink-0" />
                       <span className="truncate">
                         {categoryName(project.categoryId)}
@@ -443,7 +443,7 @@ export default function ProjectList({
                 )}
               </span>
               <span
-                className="flex items-center justify-between gap-3 pt-1.5 text-xs text-muted"
+                className="flex items-center justify-between gap-3 pt-1.5 text-card-meta leading-xs text-muted"
                 style={{ borderTop: "1px solid var(--line)" }}
               >
                 <span>Created {formatDate(project.createdAt)}</span>

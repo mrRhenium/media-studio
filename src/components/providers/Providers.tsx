@@ -25,6 +25,7 @@ export default function Providers({
   initialTheme,
   brand,
   radius,
+  fonts,
 }: {
   children: React.ReactNode;
   initialTheme: ThemeMode;
@@ -32,6 +33,8 @@ export default function Providers({
   brand: string;
   /** The corner size, read from globals.css on the server. */
   radius: number;
+  /** Ant Design font sizes, read from the --fs-* typography tokens in globals.css on the server. */
+  fonts: { ui: number; button: number; buttonLg: number };
 }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
 
@@ -69,7 +72,7 @@ export default function Providers({
             colorPrimary: brand,
             colorBgBase: dark ? "#0c0b16" : "#ffffff",
             borderRadius: radius,
-            fontSize: 16,
+            fontSize: fonts.ui,
             fontFamily:
               "var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
           },
@@ -78,8 +81,8 @@ export default function Providers({
               controlHeight: 38,
               controlHeightLG: 44,
               fontWeight: 600,
-              contentFontSize: 15,
-              contentFontSizeLG: 15,
+              contentFontSize: fonts.button,
+              contentFontSizeLG: fonts.buttonLg,
             },
             Input: { controlHeightLG: 44 },
           },

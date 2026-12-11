@@ -97,8 +97,8 @@ export default function ExportSheet({
       mask={{ closable: !running }}
       closable={false}
       title={
-        <span className="flex items-center gap-2.5 text-[18px] font-bold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-modal-title font-bold">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <DownloadOutlined />
           </span>
           Download
@@ -166,7 +166,7 @@ export default function ExportSheet({
             ))}
           </div>
           {wavTooLong && (
-            <div className="mt-1 text-[13px] text-muted">
+            <div className="mt-1 text-hint text-muted">
               WAV files are large, so WAV is limited to {WAV_TOTAL_MINUTES}{" "}
               minutes. Use MP3 for this mix.
             </div>
@@ -193,19 +193,19 @@ export default function ExportSheet({
                 </Tile>
               ))}
             </div>
-            <div className="mt-2 flex items-center gap-2 text-[14px] text-muted">
+            <div className="mt-2 flex items-center gap-2 text-message-sm text-muted">
               <InfoCircleOutlined />
               Higher sounds better and makes a bigger file.
             </div>
           </div>
         )}
 
-        <div className="flex items-center gap-2.5 rounded-xl bg-soft px-3.5 py-3 text-[14px] text-muted">
-          <FileTextOutlined className="text-[18px]" />
+        <div className="flex items-center gap-2.5 rounded-xl bg-soft px-3.5 py-3 text-message-sm text-muted">
+          <FileTextOutlined className="text-heading" />
           <span>
             {project.clips.length} clip{project.clips.length === 1 ? "" : "s"} ·{" "}
             {formatTime(total)} · about{" "}
-            <b className="text-[15px] text-fg">{formatBytes(estimate)}</b>
+            <b className="text-body text-fg">{formatBytes(estimate)}</b>
           </span>
         </div>
 
@@ -229,7 +229,7 @@ export default function ExportSheet({
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mb-1.5 text-[13px] font-semibold uppercase tracking-wider text-muted">
+    <div className="mb-1.5 text-overline-lg font-semibold uppercase tracking-wider text-muted">
       {children}
     </div>
   );
@@ -257,7 +257,7 @@ function Tile({
       disabled={disabled}
       onClick={onClick}
       style={selected && soft ? { background: "var(--brand-grad)" } : undefined}
-      className={`rounded-xl border py-3 text-[15px] ${
+      className={`rounded-xl border py-3 text-body ${
         soft ? "bg-soft" : "bg-transparent"
       } ${
         selected

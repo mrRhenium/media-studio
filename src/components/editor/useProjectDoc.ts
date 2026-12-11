@@ -125,9 +125,11 @@ export function useProjectDoc(id: string | null) {
     };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush); // fires first on a refresh, so the save gets the most time
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
       flush();
     };
   }, [writeNow]);

@@ -63,7 +63,7 @@ export function SheetFooter({
         icon={left.icon}
         disabled={left.disabled}
         onClick={left.onClick}
-        className="!h-12 !min-w-0 !flex-1 !rounded-xl !text-[16px] !font-semibold !text-fg"
+        className="!h-12 !min-w-0 !flex-1 !rounded-xl !text-button-lg !font-semibold !text-fg"
       >
         {left.label}
       </Button>
@@ -79,7 +79,7 @@ export function SheetFooter({
         disabled={right.disabled}
         loading={right.loading}
         onClick={right.onClick}
-        className="!h-12 !min-w-0 !flex-[1.7] !rounded-xl !text-[16px] !font-semibold"
+        className="!h-12 !min-w-0 !flex-[1.7] !rounded-xl !text-button-lg !font-semibold"
         style={{
           boxShadow: right.disabled
             ? undefined
@@ -145,7 +145,7 @@ export function SheetSection({
       style={{ borderTop: "1px solid var(--line)" }}
     >
       {label && (
-        <div className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-muted">
+        <div className="mb-1 text-overline font-semibold uppercase tracking-wider text-muted">
           {label}
         </div>
       )}
@@ -164,7 +164,7 @@ export function SheetFooterSingle({ button }: { button: ButtonProps }) {
       disabled={button.disabled}
       loading={button.loading}
       onClick={button.onClick}
-      className="!h-12 !rounded-none !text-[16px]"
+      className="!h-12 !rounded-none !text-button-lg"
     >
       {button.label}
     </Button>

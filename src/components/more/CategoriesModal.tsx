@@ -38,8 +38,8 @@ export default function CategoriesModal({ open, onClose }: Props) {
       width={420}
       closable={false}
       title={
-        <span className="flex items-center gap-2.5 text-[16px] font-bold">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-[15px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-modal-title-sm font-bold">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-tile-icon-sm text-brand-text">
             <FolderOpenOutlined />
           </span>
           Categories
@@ -133,7 +133,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex flex-col gap-3 pt-1">
-      <p className="m-0 text-[13px] text-muted">
+      <p className="m-0 text-hint text-muted">
         Group your projects, then filter by category on the home page.
       </p>
 
@@ -150,13 +150,13 @@ function Body({ onClose }: { onClose: () => void }) {
             }}
             onPressEnter={() => void add()}
             size="large"
-            className="!text-[14px]"
+            className="!text-compact"
             prefix={<EditOutlined className="text-muted" />}
           />
           <Button
             size="large"
             type="primary"
-            className="!px-5 !text-[14px] !font-bold"
+            className="!px-5 !text-button-sm !font-bold"
             disabled={!name.trim()}
             loading={busy && editing === null}
             onClick={() => void add()}
@@ -165,12 +165,12 @@ function Body({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
         {error && editing === null && (
-          <div className="mt-1.5 text-[12px] text-[#ff4d4f]">{error}</div>
+          <div className="mt-1.5 text-hint-sm text-[#ff4d4f]">{error}</div>
         )}
       </div>
 
       {items === null ? null : items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[13px] text-muted">
+        <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-hint text-muted">
           No categories yet. Add your first one above.
         </div>
       ) : (
@@ -186,7 +186,7 @@ function Body({ onClose }: { onClose: () => void }) {
             >
               {/* Sr. no. */}
               <span
-                className="grid h-8 min-w-8 shrink-0 place-items-center rounded-lg bg-brand/[0.12] px-1 text-[14px] font-semibold tabular-nums text-fg"
+                className="grid h-8 min-w-8 shrink-0 place-items-center rounded-lg bg-brand/[0.12] px-1 text-compact font-semibold tabular-nums text-fg"
                 aria-label={`Number ${i + 1}`}
               >
                 {i + 1}
@@ -203,7 +203,7 @@ function Body({ onClose }: { onClose: () => void }) {
                       setError("");
                     }}
                     onPressEnter={() => void saveEdit(c)}
-                    className="!min-w-0 !flex-1 !text-[14px]"
+                    className="!min-w-0 !flex-1 !text-compact"
                   />
                   <Button
                     type="text"
@@ -224,10 +224,10 @@ function Body({ onClose }: { onClose: () => void }) {
               ) : (
                 <>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate text-[14px] font-bold">
+                    <span className="block truncate text-card-title-sm font-bold">
                       {c.name}
                     </span>
-                    <span className="block text-[12px] text-muted">
+                    <span className="block text-card-meta-sm text-muted">
                       {counts.get(c.id) ?? 0} project
                       {(counts.get(c.id) ?? 0) === 1 ? "" : "s"}
                     </span>
@@ -260,14 +260,14 @@ function Body({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {error && editing !== null && (
-        <div className="text-xs text-[#ff4d4f]">{error}</div>
+        <div className="text-hint text-[#ff4d4f]">{error}</div>
       )}
 
       <Button
         block
         size="large"
         onClick={onClose}
-        className="!text-[14px] !font-bold"
+        className="!text-button-sm !font-bold"
       >
         Done
       </Button>

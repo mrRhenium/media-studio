@@ -45,6 +45,11 @@ import SplitSheet from "@/components/editor/SplitSheet";
 import TrimSheet, { type ClipEdit } from "@/components/editor/TrimSheet";
 import { useClipHistory } from "@/components/editor/useClipHistory";
 import { useProjectDoc } from "@/components/editor/useProjectDoc";
+import {
+  clearSession,
+  patchSession,
+  readSession,
+} from "@/lib/storage/editor-session";
 import LowSpaceModal from "@/components/projects/LowSpaceModal";
 import RenameModal from "@/components/projects/RenameModal";
 import { ACCEPT_ATTR } from "@/constants/limits";
@@ -108,8 +113,15 @@ export default function EditorClient() {
   // Which clip the whole-mix playback is on right now (for the highlight).
   const [nowId, setNowId] = useState<string | null>(null);
 
-  const [trimId, setTrimId] = useState<string | null>(null);
-  const [splitId, setSplitId] = useState<string | null>(null);
+  // After a page refresh, the sheet that was open comes back with the values the user had not applied yet.
+  const [restored] = useState(() => (id ? readSession(id) : null));
+  const [restoreSheet, setRestoreSheet] = useState(restored?.sheet ?? null);
+  const [trimId, setTrimId] = useState<string | null>(
+    restored?.sheet?.kind === "trim" ? restored.sheet.clipId : null,
+  );
+  const [splitId, setSplitId] = useState<string | null>(
+    restored?.sheet?.kind === "split" ? restored.sheet.clipId : null,
+  );
   const [exportOpen, setExportOpen] = useState(autoExport);
   const [renameOpen, setRenameOpen] = useState(false);
   const [finish, setFinish] = useState<FinishState | null>(null);
@@ -163,14 +175,30 @@ export default function EditorClient() {
   } | null>(null);
   useEffect(() => {
     if (project && !initial.current)
-      initial.current = {
+      initial.current = restored?.initial ?? {
         name: project.name,
         clips: project.clips,
         // Made a moment ago and never edited: nothing worth keeping if the user discards.
         isNew:
           project.clips.length === 0 && project.createdAt === project.updatedAt,
       };
-  }, [project]);
+  }, [project, restored]);
+
+  // Keep what a refresh needs: the starting point for Back > Discard, and whether a sheet is open.
+  useEffect(() => {
+    if (id && project && initial.current)
+      patchSession(id, { initial: initial.current });
+  }, [id, project]);
+  useEffect(() => {
+    if (id && !trimId && !splitId) patchSession(id, { sheet: null });
+  }, [id, trimId, splitId]);
+  // Leaving the editor on purpose forgets it all; only a refresh keeps it.
+  useEffect(
+    () => () => {
+      if (id) clearSession(id);
+    },
+    [id],
+  );
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveIsNew, setLeaveIsNew] = useState(false);
   const [leaveBusy, setLeaveBusy] = useState(false);
@@ -773,10 +801,10 @@ export default function EditorClient() {
             aria-label={`Project name: ${project.name}. Tap to rename.`}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent px-1 py-1 text-left text-fg"
           >
-            <span className="min-w-0 truncate text-[17px] font-bold">
+            <span className="min-w-0 truncate text-sheet-title font-bold">
               {project.name}
             </span>
-            <EditOutlined className="shrink-0 text-[15px] text-muted" />
+            <EditOutlined className="shrink-0 text-body text-muted" />
           </button>
           <RenameModal
             name={renameOpen ? project.name : null}
@@ -788,7 +816,7 @@ export default function EditorClient() {
             onCancel={() => setRenameOpen(false)}
           />
           <span
-            className="shrink-0 whitespace-nowrap text-xs text-muted"
+            className="shrink-0 whitespace-nowrap text-hint leading-xs text-muted"
             aria-live="polite"
           >
             {saveLabel}
@@ -799,7 +827,7 @@ export default function EditorClient() {
             onClick={() => fileInput.current?.click()}
             disabled={!!importing || editLocked}
             aria-label="Add audio"
-            className="!h-10 !w-10 !shrink-0 !p-0 !text-[18px]"
+            className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
             style={{
               boxShadow:
                 "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
@@ -881,7 +909,7 @@ export default function EditorClient() {
             role="status"
           >
             <Spin />
-            <div className="min-w-0 text-sm">
+            <div className="min-w-0 text-message leading-sm">
               <div className="font-semibold">
                 Adding {importing.index} of {importing.total}…
               </div>
@@ -930,11 +958,11 @@ export default function EditorClient() {
                       boxShadow: "var(--shadow-card)",
                     }}
                   >
-                    <span className="text-[18px] opacity-80">{icon}</span>
-                    <span className="text-[15px] font-bold">{word}</span>
+                    <span className="text-heading opacity-80">{icon}</span>
+                    <span className="text-section-title font-bold">{word}</span>
                     {count > 0 && (
                       <span
-                        className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-[12px] font-bold leading-none tabular-nums"
+                        className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-badge font-bold leading-none tabular-nums"
                         style={{
                           background:
                             "color-mix(in srgb, var(--brand) 16%, transparent)",
@@ -960,11 +988,11 @@ export default function EditorClient() {
               dropActive ? "border-brand bg-brand/10" : "border-line bg-soft"
             } cursor-pointer`}
           >
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-3xl text-brand-contrast">
+            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-empty-icon leading-3xl text-brand-contrast">
               <CustomerServiceOutlined />
             </span>
-            <span className="text-xl font-bold">Add your audio</span>
-            <span className="max-w-xs text-sm text-muted">
+            <span className="text-empty-title leading-xl font-bold">Add your audio</span>
+            <span className="max-w-xs text-message leading-sm text-muted">
               Tap to choose songs, voice notes or ringtones. You can pick
               several at once, and videos too (we keep only the sound).
             </span>
@@ -998,10 +1026,12 @@ export default function EditorClient() {
                     onSeek={(t) => seekClip(clip, t)}
                     onTrim={() => {
                       player.stop();
+                      setRestoreSheet(null);
                       setTrimId(clip.id);
                     }}
                     onSplit={() => {
                       player.stop();
+                      setRestoreSheet(null);
                       setSplitId(clip.id);
                     }}
                     onRename={() => setRenameClipId(clip.id)}
@@ -1037,7 +1067,7 @@ export default function EditorClient() {
               }}
               aria-label="Playback position"
             />
-            <div className="flex justify-between text-[12px] tabular-nums text-muted">
+            <div className="flex justify-between text-caption tabular-nums text-muted">
               <span>{formatTime(shownSeconds)}</span>
               <span>{formatTime(totalSeconds)}</span>
             </div>
@@ -1106,12 +1136,23 @@ export default function EditorClient() {
           });
         }}
         onStop={() => player.stop()}
+        restoreEdit={
+          restoreSheet?.kind === "trim" && restoreSheet.clipId === trimId
+            ? restoreSheet.edit
+            : undefined
+        }
+        onDraft={(edit) => {
+          if (id && trimId)
+            patchSession(id, { sheet: { kind: "trim", clipId: trimId, edit } });
+        }}
         onCancel={() => {
           player.stop();
+          setRestoreSheet(null);
           setTrimId(null);
         }}
         onApply={(edit: ClipEdit) => {
           const target = trimId;
+          setRestoreSheet(null);
           setTrimId(null);
           void commit(
             (p) => ({
@@ -1144,12 +1185,23 @@ export default function EditorClient() {
           );
         }}
         onStop={() => player.stop()}
+        restoreAt={
+          restoreSheet?.kind === "split" && restoreSheet.clipId === splitId
+            ? restoreSheet.at
+            : undefined
+        }
+        onDraft={(at) => {
+          if (id && splitId)
+            patchSession(id, { sheet: { kind: "split", clipId: splitId, at } });
+        }}
         onCancel={() => {
           player.stop();
+          setRestoreSheet(null);
           setSplitId(null);
         }}
         onApply={(at) => {
           const target = splitClip;
+          setRestoreSheet(null);
           setSplitId(null);
           if (target) splitClipAt(target, at);
         }}

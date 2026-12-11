@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { Inter } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
-import { getBrandColor, getRadius } from "@/lib/brand";
+import { getBrandColor, getFontSizes, getRadius } from "@/lib/brand";
 import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import { APP_NAME, APP_TAGLINE } from "@/constants/app";
 import "./globals.css";
@@ -60,6 +60,7 @@ export default async function RootLayout({
             initialTheme={theme}
             brand={getBrandColor()}
             radius={getRadius()}
+            fonts={getFontSizes()}
           >
             {children}
           </Providers>

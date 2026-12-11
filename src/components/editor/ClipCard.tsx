@@ -114,7 +114,7 @@ export default function ClipCard({
         <button
           type="button"
           aria-label={`Drag to reorder ${clip.name}`}
-          className="grid h-9 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-0 bg-brand/[0.12] p-0 text-[16px] font-bold text-brand-text active:cursor-grabbing"
+          className="grid h-9 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-0 bg-brand/[0.12] p-0 text-card-title font-bold text-brand-text active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >
@@ -126,10 +126,10 @@ export default function ClipCard({
           className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg"
           aria-label={`Edit ${clip.name}`}
         >
-          <span className="block truncate text-[16px] font-bold leading-tight">
+          <span className="block truncate text-card-title font-bold leading-tight">
             {clip.name}
           </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted">
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-card-meta text-muted">
             <span className="font-semibold tabular-nums text-fg">
               {formatTime(length, true)}
             </span>
@@ -142,7 +142,7 @@ export default function ClipCard({
             {effects.map((e) => (
               <span
                 key={e}
-                className="rounded-md bg-brand/10 px-1.5 py-px text-[11px] font-medium text-brand-text"
+                className="rounded-md bg-brand/10 px-1.5 py-px text-badge-sm font-medium text-brand-text"
               >
                 {e}
               </span>
@@ -156,11 +156,9 @@ export default function ClipCard({
           className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0"
         >
           {playing ? (
-            <PauseCircleFilled
-              style={{ fontSize: 36, color: "var(--brand)" }}
-            />
+            <PauseCircleFilled className="text-play-icon !text-brand" />
           ) : (
-            <PlayCircleFilled style={{ fontSize: 36, color: "var(--brand)" }} />
+            <PlayCircleFilled className="text-play-icon !text-brand" />
           )}
         </button>
         <Dropdown

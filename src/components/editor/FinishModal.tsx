@@ -42,10 +42,10 @@ export default function FinishModal({
     >
       <div className="flex flex-col gap-4">
         <div>
-          <div className="text-base font-semibold">
+          <div className="text-card-title-lg leading-base font-semibold">
             {blob ? "Did it download?" : "You downloaded this project earlier."}
           </div>
-          <div className="mt-1 break-all text-sm text-muted">{fileName}</div>
+          <div className="mt-1 break-all text-message leading-sm text-muted">{fileName}</div>
         </div>
 
         <Alert
@@ -91,7 +91,7 @@ export default function FinishModal({
             )}
           </div>
         ) : (
-          <div className="text-center text-xs text-muted">
+          <div className="text-center text-hint leading-xs text-muted">
             Not sure? Choose &ldquo;No, keep it&rdquo; and download again from
             the editor.
           </div>

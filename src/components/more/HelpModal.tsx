@@ -47,8 +47,8 @@ export default function HelpModal({ open, onClose }: Props) {
       closable={false}
       width={420}
       title={
-        <span className="flex items-center gap-2.5 text-[18px] font-bold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-modal-title font-bold">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <BulbOutlined />
           </span>
           Need Help?
@@ -66,8 +66,8 @@ export default function HelpModal({ open, onClose }: Props) {
               className="px-3.5 py-3"
               style={i > 0 ? { borderTop: "1px solid var(--line)" } : undefined}
             >
-              <div className="text-[15px] font-bold">{t.title}</div>
-              <div className="mt-0.5 text-[13px] leading-snug text-muted">
+              <div className="text-section-title font-bold">{t.title}</div>
+              <div className="mt-0.5 text-hint leading-snug text-muted">
                 {t.text}
               </div>
             </div>

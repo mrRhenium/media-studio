@@ -22,6 +22,106 @@
   --radius-sheet: calc(var(--radius) * 1.75);
 }
 
+/*
+ * TYPOGRAPHY: every font size in the app comes from THIS block. Never write `text-[15px]`, `text-sm` or
+ * `fontSize: 16` in a component (eslint rejects it). Use the tokens below as Tailwind classes:
+ * `text-card-title`, `text-modal-title`, `text-hint`, `text-button`, ...
+ *
+ *   1. SCALE (--fs-micro ... --fs-display-xl): the only place a pixel number is written. Change one and every
+ *      role that points at it follows.
+ *   2. ROLES (--fs-card-title, --fs-modal-title, ...): what a size is FOR. Components use roles. To resize
+ *      all card titles, edit the one role line; to restyle a whole step, edit the scale.
+ *   3. Ant Design reads --fs-ui and --fs-button* from here too (src/lib/brand.ts), so its own text matches.
+ *
+ * Keep each `--fs-xxx: Npx;` / `var(--fs-yyy);` on ONE line, because src/lib/brand.ts parses them.
+ * Adding something new? Pick an existing role. If none fits, add a role (never a raw px) and use it.
+ * Font weight, letter spacing and line height are not part of this system; they stay as normal Tailwind classes.
+ */
+:root {
+  /* 1. Scale */
+  --fs-micro: 10px;
+  --fs-tiny: 11px;
+  --fs-caption: 12px;
+  --fs-small: 13px;
+  --fs-compact: 14px;
+  --fs-body: 15px;
+  --fs-subtitle: 16px;
+  --fs-title: 17px;
+  --fs-heading: 18px;
+  --fs-heading-lg: 19px;
+  --fs-headline: 20px;
+  --fs-headline-lg: 21px;
+  --fs-metric: 22px;
+  --fs-display-xs: 25px;
+  --fs-display-sm: 26px;
+  --fs-display-md: 31px;
+  --fs-display-lg: 36px;
+  --fs-display-xl: 37px;
+  --fs-display-2xl: 3rem; /* the big emoji on the offline page */
+  --fs-hero: 1.65rem; /* home page title; --fs-hero-sm is the same title on very narrow phones */
+  --fs-hero-sm: 1.4rem;
+
+  /* 2. Roles: titles */
+  --fs-page-title: var(--fs-heading); /* big title at the top of a page (More) */
+  --fs-modal-title: var(--fs-heading); /* title of the big popups and bottom sheets (Filter, Download, Theme, Help) */
+  --fs-modal-title-sm: var(--fs-subtitle); /* title of the compact popups (Categories, Recycle Bin, Move to category, Rename) */
+  --fs-sheet-title: var(--fs-title); /* title of the full-height editor sheets (Edit Clip, Split Clip) and the editor header */
+  --fs-sheet-subtitle: var(--fs-caption); /* the grey line under a sheet title */
+  --fs-site-brand: var(--fs-headline-lg); /* "MediaStudio" in the site header */
+  --fs-site-tagline: var(--fs-tiny);
+  --fs-empty-title: var(--fs-headline-lg); /* "Add your audio" and other empty-state headings */
+  --fs-player-title: var(--fs-headline); /* project name in the player */
+
+  /* Roles: sections and cards */
+  --fs-section-title: var(--fs-body); /* bold heading of a block inside a sheet or list row title (Audio Waveform) */
+  --fs-section-title-sm: var(--fs-compact);
+  --fs-section-title-lg: var(--fs-subtitle);
+  --fs-card-title: var(--fs-subtitle); /* name on a clip card, a list row or an option card */
+  --fs-card-title-sm: var(--fs-compact);
+  --fs-card-title-lg: var(--fs-title); /* project name on a project card */
+  --fs-card-meta: var(--fs-small); /* grey details under a card title (length, date) */
+  --fs-card-meta-lg: var(--fs-compact);
+  --fs-card-meta-sm: var(--fs-caption);
+  --fs-card-caption: var(--fs-tiny);
+
+  /* Roles: text blocks, labels, hints */
+  --fs-message: var(--fs-body); /* sentence in a dialog or empty state */
+  --fs-message-sm: var(--fs-compact);
+  --fs-field-label: var(--fs-compact); /* label above an input */
+  --fs-field-label-lg: var(--fs-body);
+  --fs-overline: var(--fs-caption); /* small UPPERCASE label */
+  --fs-overline-lg: var(--fs-small);
+  --fs-overline-xl: var(--fs-compact);
+  --fs-overline-sm: var(--fs-micro);
+  --fs-hint: var(--fs-small); /* grey helper text, counters */
+  --fs-hint-sm: var(--fs-caption);
+
+  /* Roles: numbers, badges, chips */
+  --fs-value-xl: var(--fs-metric); /* the big number on a card (split position) */
+  --fs-value-lg: var(--fs-heading-lg);
+  --fs-value: var(--fs-title);
+  --fs-value-sm: var(--fs-subtitle);
+  --fs-badge: var(--fs-caption); /* pill or count bubble */
+  --fs-badge-sm: var(--fs-tiny);
+  --fs-chip: var(--fs-body); /* filter chip */
+
+  /* Roles: navigation and buttons */
+  --fs-nav-label: var(--fs-small);
+  --fs-button: var(--fs-body); /* every normal button */
+  --fs-button-lg: var(--fs-subtitle); /* sheet footer and other big buttons */
+  --fs-button-sm: var(--fs-compact);
+  --fs-button-xs: var(--fs-small);
+  --fs-ui: var(--fs-subtitle); /* Ant Design base size: inputs, selects, menus */
+
+  /* Roles: icons (icons are text, so they follow the same scale) */
+  --fs-tile-icon: var(--fs-title); /* icon inside a rounded tile next to a title */
+  --fs-tile-icon-sm: var(--fs-body);
+  --fs-tile-icon-lg: var(--fs-heading);
+  --fs-close-icon: var(--fs-tiny); /* the little x in a close button */
+  --fs-play-icon: var(--fs-display-lg); /* play button on a clip card */
+  --fs-empty-icon: var(--fs-display-md);
+}
+
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
@@ -65,15 +165,87 @@
 }
 
 @theme inline {
-  /* Type scale (each step is about 1px bigger than Tailwind's default). */
-  --text-xs: 13px;
-  --text-sm: 15px;
-  --text-base: 17px;
-  --text-lg: 19px;
-  --text-xl: 21px;
-  --text-2xl: 25px;
-  --text-3xl: 31px;
-  --text-4xl: 37px;
+  /* Font sizes: every `text-<name>` class maps to a --fs-<name> variable defined in the TYPOGRAPHY block above.
+     Tailwind's own text-xs/sm/base/... are removed on purpose so nobody uses them by accident. */
+  --text-*: initial;
+  /* Line heights that used to come bundled with Tailwind's text-xs/sm/base/... Spots that had them carry the matching
+     `leading-*` class so their height is unchanged. New text should NOT need one (it inherits the page's line height). */
+  --leading-xs: calc(1 / 0.75);
+  --leading-sm: calc(1.25 / 0.875);
+  --leading-base: 1.5;
+  --leading-lg: calc(1.75 / 1.125);
+  --leading-xl: calc(1.75 / 1.25);
+  --leading-2xl: calc(2 / 1.5);
+  --leading-3xl: calc(2.25 / 1.875);
+  --text-micro: var(--fs-micro);
+  --text-tiny: var(--fs-tiny);
+  --text-caption: var(--fs-caption);
+  --text-small: var(--fs-small);
+  --text-compact: var(--fs-compact);
+  --text-body: var(--fs-body);
+  --text-subtitle: var(--fs-subtitle);
+  --text-title: var(--fs-title);
+  --text-heading: var(--fs-heading);
+  --text-heading-lg: var(--fs-heading-lg);
+  --text-headline: var(--fs-headline);
+  --text-headline-lg: var(--fs-headline-lg);
+  --text-metric: var(--fs-metric);
+  --text-display-xs: var(--fs-display-xs);
+  --text-display-sm: var(--fs-display-sm);
+  --text-display-md: var(--fs-display-md);
+  --text-display-lg: var(--fs-display-lg);
+  --text-display-xl: var(--fs-display-xl);
+  --text-display-2xl: var(--fs-display-2xl);
+  --text-hero: var(--fs-hero);
+  --text-hero-sm: var(--fs-hero-sm);
+  --text-page-title: var(--fs-page-title);
+  --text-modal-title: var(--fs-modal-title);
+  --text-modal-title-sm: var(--fs-modal-title-sm);
+  --text-sheet-title: var(--fs-sheet-title);
+  --text-sheet-subtitle: var(--fs-sheet-subtitle);
+  --text-site-brand: var(--fs-site-brand);
+  --text-site-tagline: var(--fs-site-tagline);
+  --text-empty-title: var(--fs-empty-title);
+  --text-player-title: var(--fs-player-title);
+  --text-section-title: var(--fs-section-title);
+  --text-section-title-sm: var(--fs-section-title-sm);
+  --text-section-title-lg: var(--fs-section-title-lg);
+  --text-card-title: var(--fs-card-title);
+  --text-card-title-sm: var(--fs-card-title-sm);
+  --text-card-title-lg: var(--fs-card-title-lg);
+  --text-card-meta: var(--fs-card-meta);
+  --text-card-meta-lg: var(--fs-card-meta-lg);
+  --text-card-meta-sm: var(--fs-card-meta-sm);
+  --text-card-caption: var(--fs-card-caption);
+  --text-message: var(--fs-message);
+  --text-message-sm: var(--fs-message-sm);
+  --text-field-label: var(--fs-field-label);
+  --text-field-label-lg: var(--fs-field-label-lg);
+  --text-overline: var(--fs-overline);
+  --text-overline-lg: var(--fs-overline-lg);
+  --text-overline-xl: var(--fs-overline-xl);
+  --text-overline-sm: var(--fs-overline-sm);
+  --text-hint: var(--fs-hint);
+  --text-hint-sm: var(--fs-hint-sm);
+  --text-value-xl: var(--fs-value-xl);
+  --text-value-lg: var(--fs-value-lg);
+  --text-value: var(--fs-value);
+  --text-value-sm: var(--fs-value-sm);
+  --text-badge: var(--fs-badge);
+  --text-badge-sm: var(--fs-badge-sm);
+  --text-chip: var(--fs-chip);
+  --text-nav-label: var(--fs-nav-label);
+  --text-button: var(--fs-button);
+  --text-button-lg: var(--fs-button-lg);
+  --text-button-sm: var(--fs-button-sm);
+  --text-button-xs: var(--fs-button-xs);
+  --text-ui: var(--fs-ui);
+  --text-tile-icon: var(--fs-tile-icon);
+  --text-tile-icon-sm: var(--fs-tile-icon-sm);
+  --text-tile-icon-lg: var(--fs-tile-icon-lg);
+  --text-close-icon: var(--fs-close-icon);
+  --text-play-icon: var(--fs-play-icon);
+  --text-empty-icon: var(--fs-empty-icon);
   --radius-md: calc(var(--radius) * 0.5);
   --radius-lg: calc(var(--radius) * 0.75);
   --radius-xl: var(--radius);
@@ -296,7 +468,7 @@ img {
   border-radius: 50%;
   background: var(--close-bg);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--fs-close-icon);
   transition: background 0.15s;
 }
 .ant-drawer-close:hover .close-dot { background: var(--close-bg-hover); }
@@ -313,7 +485,7 @@ img {
   z-index: 2;
 }
 .ant-modal .ant-modal-close:hover { background: var(--close-bg-hover) !important; color: #fff !important; }
-.ant-modal .ant-modal-close .anticon, .ant-modal .ant-modal-close svg { font-size: 11px; color: #fff; }
+.ant-modal .ant-modal-close .anticon, .ant-modal .ant-modal-close svg { font-size: var(--fs-close-icon); color: #fff; }
 
 /* Compact dialogs (rename, move to category, categories, theme, "did it download?"): small padding,
    thin line under the title, content padded 14px. Footers that need to touch the edges use -mx-[14px]. */
@@ -323,7 +495,7 @@ img {
   padding: 10px 14px !important;
   border-bottom: 1px solid var(--line);
 }
-.dialog-modal .ant-modal-title { font-size: 16px !important; font-weight: 700; }
+.dialog-modal .ant-modal-title { font-size: var(--fs-modal-title-sm) !important; font-weight: 700; }
 .dialog-modal .ant-modal-body { padding: 12px 14px 14px !important; }
 .dialog-modal .ant-modal-close { top: 14px !important; }
 .dialog-modal:has(.ant-modal-close) .ant-modal-header { padding-right: 48px !important; }

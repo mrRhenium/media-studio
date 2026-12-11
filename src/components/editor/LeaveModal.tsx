@@ -45,7 +45,7 @@ export default function LeaveModal({
       mask={{ closable: !busy }}
       title={
         <span className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-tile-icon leading-base text-brand-text">
             <SaveOutlined />
           </span>
           {title}
@@ -53,7 +53,7 @@ export default function LeaveModal({
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="m-0 text-[14px] leading-snug text-muted">
+        <p className="m-0 text-message-sm leading-snug text-muted">
           {message ??
             (isNew
               ? "Save this project, or discard it. Discarding deletes this new project."

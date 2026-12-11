@@ -59,7 +59,7 @@ export default function BottomNav() {
             onClick={() => void newProject()}
             disabled={creating}
             aria-label="New project"
-            className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-2xl text-brand-contrast active:scale-95"
+            className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-display-xs leading-2xl text-brand-contrast active:scale-95"
             style={{
               borderColor: "var(--nav-bg)",
               background: "var(--brand-grad)",
@@ -97,11 +97,11 @@ function NavTab({
       aria-current={current ? "page" : undefined}
       // The `!` matters: antd's global link color would otherwise win over these classes.
       // Same gray for every tab; the current one is marked by its filled icon and bold label.
-      className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-xs no-underline !text-nav-gray ${
+      className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-nav-label leading-xs no-underline !text-nav-gray ${
         current ? "font-bold" : "font-medium"
       }`}
     >
-      <span className="text-[22px] leading-none">
+      <span className="text-metric leading-none">
         {current ? active : icon}
       </span>
       <span>{label}</span>

@@ -35,6 +35,10 @@ interface Props {
   onStop: () => void;
   onCancel: () => void;
   onApply: (at: number) => void;
+  /** Split point to start from instead of the middle (after a page refresh). */
+  restoreAt?: number;
+  /** Called with the split point after every change, so it can survive a refresh. */
+  onDraft?: (at: number) => void;
 }
 
 const MIN_SPAN = 4; // closest zoom: 4 seconds across the screen
@@ -52,16 +56,16 @@ export default function SplitSheet(props: Props) {
       onClose={() => (guard.current ? guard.current() : onCancel())}
       title={
         <span className="flex w-full items-center gap-2.5 pr-9">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <ScissorOutlined />
           </span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-[17px] font-bold">Split Clip</span>
-            <span className="block truncate text-[12px] font-normal text-muted">
+            <span className="block text-sheet-title font-bold">Split Clip</span>
+            <span className="block truncate text-sheet-subtitle font-normal text-muted">
               {clip?.name ?? ""}
             </span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-[12px] font-semibold text-brand-text">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
             <span className="h-1.5 w-1.5 rounded-full bg-brand" />
             Editing
           </span>
@@ -91,6 +95,8 @@ function SplitBody({
   onStop,
   onCancel,
   onApply,
+  restoreAt,
+  onDraft,
   mount,
   guardRef,
 }: Props & {
@@ -105,15 +111,28 @@ function SplitBody({
     return pos && pos.key === "trim" ? pos.sourceTime : null;
   }, [getPosition]);
 
-  const [at, setAt] = useState(
-    Math.min(
-      Math.max(
-        start + MIN_CLIP_SECONDS,
-        Math.round((start + length / 2) * 10) / 10,
-      ),
-      end - MIN_CLIP_SECONDS,
+  const middle = Math.min(
+    Math.max(
+      start + MIN_CLIP_SECONDS,
+      Math.round((start + length / 2) * 10) / 10,
     ),
+    end - MIN_CLIP_SECONDS,
   );
+  const [at, setAt] = useState(
+    restoreAt === undefined
+      ? middle
+      : Math.min(
+          Math.max(start + MIN_CLIP_SECONDS, restoreAt),
+          end - MIN_CLIP_SECONDS,
+        ),
+  );
+  const draftRef = useRef(onDraft);
+  useEffect(() => {
+    draftRef.current = onDraft;
+  });
+  useEffect(() => {
+    draftRef.current?.(at);
+  }, [at]);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(start);
 
@@ -129,7 +148,7 @@ function SplitBody({
   const place = (t: number) =>
     setAt(Math.min(Math.max(lo, Math.round(t * 10) / 10), hi));
   // Closing after moving the split point asks first: split there, or throw it away.
-  const [at0] = useState(at);
+  const [at0] = useState(middle);
   const [ask, setAsk] = useState(false);
   const moved = Math.abs(at - at0) > 0.04;
   useEffect(() => {
@@ -241,11 +260,11 @@ function SplitBody({
               boxShadow: "var(--shadow-card)",
             }}
           >
-            <span className="text-[17px] opacity-80">{icon}</span>
-            <span className="text-[15px] font-bold">{word}</span>
+            <span className="text-tile-icon opacity-80">{icon}</span>
+            <span className="text-section-title font-bold">{word}</span>
             {count > 0 && (
               <span
-                className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-[12px] font-bold leading-none tabular-nums"
+                className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-badge font-bold leading-none tabular-nums"
                 style={{
                   background:
                     "color-mix(in srgb, var(--brand) 16%, transparent)",
@@ -260,8 +279,8 @@ function SplitBody({
       </div>
 
       <div className="-mb-1.5 flex items-center justify-between">
-        <span className="text-[15px] font-bold">Audio Waveform</span>
-        <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
+        <span className="text-section-title font-bold">Audio Waveform</span>
+        <span className="inline-flex items-center gap-1.5 text-hint text-muted">
           <SearchOutlined />
           Zoom {zoom.toFixed(1)}×
         </span>
@@ -286,10 +305,10 @@ function SplitBody({
         label="Tap or drag to choose where to split"
       />
       {/* Times at both ends, and the split time as a tag under the marker */}
-      <div className="relative -mt-1.5 flex h-7 items-start justify-between text-[12px] tabular-nums text-muted">
+      <div className="relative -mt-1.5 flex h-7 items-start justify-between text-caption tabular-nums text-muted">
         <span>{formatTime(viewFrom, true)}</span>
         <span
-          className="absolute top-0 whitespace-nowrap rounded-full bg-brand/15 px-2.5 py-0.5 text-[12px] font-semibold text-brand-text"
+          className="absolute top-0 whitespace-nowrap rounded-full bg-brand/15 px-2.5 py-0.5 text-badge font-semibold text-brand-text"
           style={{
             left: `${Math.min(86, Math.max(14, ((at - viewFrom) / span) * 100))}%`,
             transform: "translateX(-50%)",
@@ -304,7 +323,7 @@ function SplitBody({
       {maxZoom > 1.05 && (
         <div className="-mt-1 flex flex-col gap-0.5">
           <div className="flex items-center gap-2.5">
-            <ZoomOutOutlined className="text-[16px] text-muted" />
+            <ZoomOutOutlined className="text-subtitle text-muted" />
             <Slider
               className="player-slider !my-1.5 min-w-0 flex-1"
               min={1}
@@ -315,11 +334,11 @@ function SplitBody({
               tooltip={{ formatter: (v) => `${(v ?? 1).toFixed(1)}×` }}
               aria-label="Zoom"
             />
-            <ZoomInOutlined className="text-[16px] text-muted" />
+            <ZoomInOutlined className="text-subtitle text-muted" />
           </div>
           {zoom > 1.05 && (
             <div className="flex items-center gap-2.5">
-              <span className="w-4 shrink-0 text-center text-[13px] text-muted">
+              <span className="w-4 shrink-0 text-center text-hint text-muted">
                 ↔
               </span>
               <Slider
@@ -340,8 +359,8 @@ function SplitBody({
 
       {/* Where to split, with fine steps */}
       <div className="rounded-xl border border-line bg-soft p-3 text-center">
-        <div className="text-[13px] font-semibold">Split Position</div>
-        <div className="mb-2 text-[22px] font-bold leading-tight tabular-nums">
+        <div className="text-small font-semibold">Split Position</div>
+        <div className="mb-2 text-value-xl font-bold leading-tight tabular-nums">
           {formatTime(at, true)}
         </div>
         <div className="grid grid-cols-4 gap-1.5">
@@ -355,7 +374,7 @@ function SplitBody({
           ).map(([label, delta, words]) => (
             <Button
               key={label}
-              className="!min-w-0 !px-0 !text-[14px]"
+              className="!min-w-0 !px-0 !text-button-sm"
               onClick={() => nudge(delta)}
               aria-label={`Split point ${words}`}
             >
@@ -377,14 +396,14 @@ function SplitBody({
             key={name}
             className="rounded-xl border border-line bg-soft px-2 py-2.5"
           >
-            <div className="text-[12px] text-muted">
+            <div className="text-card-meta-sm text-muted">
               <span
                 className={`mr-1.5 inline-block h-2 w-2 rounded-full ${dot}`}
               />
               {name}
             </div>
-            <b className="text-[16px] tabular-nums">{formatTime(secs, true)}</b>
-            <div className="text-[11px] text-muted">{note}</div>
+            <b className="text-value-sm tabular-nums">{formatTime(secs, true)}</b>
+            <div className="text-card-caption text-muted">{note}</div>
           </div>
         ))}
       </div>
@@ -392,9 +411,9 @@ function SplitBody({
       <SheetSection>
         {/* Preview Playback: pick where the sound starts, so there's no need to hear a whole part */}
         <div className="mb-2.5">
-          <div className="text-[14px] font-bold">Preview Playback</div>
+          <div className="text-section-title-sm font-bold">Preview Playback</div>
           <div className="flex items-center gap-3">
-            <b className="w-[52px] shrink-0 text-[15px] tabular-nums">
+            <b className="w-[52px] shrink-0 text-body tabular-nums">
               {formatTime(listenAt - start, true)}
             </b>
             <Slider
@@ -411,7 +430,7 @@ function SplitBody({
               onChangeComplete={seek}
               aria-label="Start listening at"
             />
-            <span className="w-[52px] shrink-0 text-right text-[14px] tabular-nums text-muted">
+            <span className="w-[52px] shrink-0 text-right text-compact tabular-nums text-muted">
               {formatTime(length, true)}
             </span>
           </div>

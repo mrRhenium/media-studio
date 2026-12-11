@@ -113,9 +113,9 @@ function PlayerBody({
         ? "Paused"
         : "Ready";
   const small =
-    "!h-9 !w-9 !border-0 !bg-soft !text-[12px] !font-bold !text-muted";
+    "!h-9 !w-9 !border-0 !bg-soft !text-caption !font-bold !text-muted";
   const step =
-    "grid h-10 w-10 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[22px] text-fg active:scale-95";
+    "grid h-10 w-10 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-metric text-fg active:scale-95";
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -140,8 +140,8 @@ function PlayerBody({
 
       {/* Title */}
       <div className="min-w-0 leading-tight">
-        <div className="truncate text-[20px] font-bold">{project.name}</div>
-        <div className="mt-1 text-xs text-muted">
+        <div className="truncate text-player-title font-bold">{project.name}</div>
+        <div className="mt-1 text-hint leading-xs text-muted">
           {status} · {clips.length} clip{clips.length === 1 ? "" : "s"}
         </div>
       </div>
@@ -162,7 +162,7 @@ function PlayerBody({
           }}
           aria-label="Playback position"
         />
-        <div className="flex justify-between text-[11px] tabular-nums text-muted">
+        <div className="flex justify-between text-badge-sm tabular-nums text-muted">
           <span>{formatTime(shown)}</span>
           <span>-{formatTime(Math.max(0, total - shown))}</span>
         </div>
@@ -190,7 +190,7 @@ function PlayerBody({
           type="button"
           onClick={toggle}
           aria-label={playing ? "Pause" : "Play"}
-          className="grid h-16 w-16 cursor-pointer place-items-center rounded-full border-0 text-[26px] text-brand-contrast active:scale-95"
+          className="grid h-16 w-16 cursor-pointer place-items-center rounded-full border-0 text-display-sm text-brand-contrast active:scale-95"
           style={{
             background: "var(--brand-grad)",
             boxShadow:
