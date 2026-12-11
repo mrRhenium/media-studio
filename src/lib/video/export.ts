@@ -4,6 +4,7 @@ import {
   AudioBufferSource,
   BlobSource,
   BufferTarget,
+  StreamTarget,
   CanvasSink,
   CanvasSource,
   Input,
@@ -25,7 +26,9 @@ import {
   fxAt,
   overlayActive,
 } from "@/lib/video/fx";
-import type { Clip, Overlay } from "@/types";
+import { openVideoTemp } from "@/lib/video/temp";
+import { decodeBlob } from "@/lib/audio/decode";
+import type { AudioTrack, Clip, Overlay } from "@/types";
 
 export type VideoResolution = "original" | 1080 | 720 | 480;
 export type VideoQuality = "low" | "medium" | "high";
@@ -80,10 +83,82 @@ export interface VideoExportOptions {
   clips: Clip[];
   /** Text and stickers on top of the picture. */
   overlays?: Overlay[];
+  /** Music and voice-overs mixed in with the clips' own sound. */
+  audioTracks?: AudioTrack[];
   resolution: VideoResolution;
   quality: VideoQuality;
   onProgress: (fraction: number) => void;
   signal: AbortSignal;
+}
+
+/**
+ * Whether this browser can put sound in the video. Safari and some phones can't encode the usual sound
+ * formats yet, and then the video comes out silent, so the Download sheet warns about it first.
+ */
+export async function canEncodeAudio(): Promise<boolean> {
+  try {
+    if (typeof AudioEncoder === "undefined") return false;
+    const codec = await getFirstEncodableAudioCodec(
+      new Mp4OutputFormat().getSupportedAudioCodecs(),
+      { numberOfChannels: 2, sampleRate: SAMPLE_RATE },
+    );
+    return !!codec;
+  } catch {
+    return false;
+  }
+}
+
+/** Music that is long enough to need a lot of memory while it is mixed in (decoded at 48 kHz stereo). */
+export const MAX_TRACK_SECONDS = 20 * 60;
+
+/** Decodes the music and gives back a function that adds its sound to a stretch of the finished video's sound. */
+async function prepareTracks(tracks: AudioTrack[], check: () => void) {
+  const parts: Array<{ t: AudioTrack; a: Float32Array; b: Float32Array }> = [];
+  for (const t of tracks) {
+    if (t.end - t.start <= 0.01) continue;
+    check();
+    try {
+      const buf = await decodeBlob(await getAudioBlob(t.fileId), SAMPLE_RATE);
+      const a = buf.getChannelData(0);
+      parts.push({
+        t,
+        a,
+        b: buf.numberOfChannels > 1 ? buf.getChannelData(1) : a,
+      });
+    } catch {
+      throw new Error(`The music "${t.name}" can't be read on this browser.`);
+    }
+  }
+  if (parts.length === 0) return null;
+  /** Adds the music to samples `from` .. `from + n` of the finished sound. */
+  return (l: Float32Array, r: Float32Array, from: number, n: number) => {
+    for (const { t, a, b } of parts) {
+      const len = t.end - t.start;
+      const fi = Math.min(t.fadeIn, len / 2);
+      const fo = Math.min(t.fadeOut, len / 2);
+      const at = Math.round(t.at * SAMPLE_RATE);
+      const count = Math.round(len * SAMPLE_RATE);
+      const src = Math.round(t.start * SAMPLE_RATE);
+      const lo = Math.max(from, at);
+      const hi = Math.min(from + n, at + count);
+      for (let j = lo; j < hi; j++) {
+        const o = j - at;
+        const i = src + o;
+        if (i >= a.length) break;
+        const time = o / SAMPLE_RATE;
+        let g = Math.max(0, t.volume);
+        if (fi > 0) g *= Math.min(1, time / fi);
+        if (fo > 0) g *= Math.min(1, (len - time) / fo);
+        const k = j - from;
+        l[k] += a[i] * g;
+        r[k] += b[i] * g;
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      l[k] = Math.max(-1, Math.min(1, l[k]));
+      r[k] = Math.max(-1, Math.min(1, r[k]));
+    }
+  };
 }
 
 const aborted = () => new DOMException("Export canceled", "AbortError");
@@ -114,7 +189,13 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality },
   );
 
-  const target = new BufferTarget();
+  // The finished file goes to disk when this browser allows it, so a long video doesn't fill up memory.
+  const temp = await openVideoTemp();
+  const target = temp
+    ? new StreamTarget(temp.writable as WritableStream<never>, {
+        chunked: true,
+      })
+    : new BufferTarget();
   const output = new Output({ format, target });
   const canvas = new OffscreenCanvas(width, height);
   const g = canvas.getContext("2d");
@@ -194,7 +275,11 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         const rel = into / speed;
         const ts = offset + rel;
         if (ts <= last) continue;
-        const fx = fxAt(edges, rel, length);
+        const fx = fxAt(
+          { ...edges, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
+          rel,
+          length,
+        );
         g.fillStyle = "#000";
         g.fillRect(0, 0, width, height);
         let picture = frame.canvas as CanvasImageSource;
@@ -235,7 +320,11 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
 
   const audioPipeline = async () => {
     if (!audioSource) return;
+    const mix = await prepareTracks(opts.audioTracks ?? [], check);
+    let sent = 0; // samples of sound sent so far, i.e. where the next piece begins in the finished video
     const send = async (l: Float32Array, r: Float32Array, n: number) => {
+      mix?.(l, r, sent, n);
+      sent += n;
       const buffer = new AudioBuffer({
         length: n,
         numberOfChannels: 2,
@@ -329,10 +418,24 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     await output.finalize();
   } catch (err) {
     await output.cancel().catch(() => {});
+    await temp?.discard();
+    if (
+      err instanceof RangeError ||
+      (err instanceof DOMException && err.name === "QuotaExceededError")
+    )
+      throw new Error(
+        "This device ran out of memory or space while making the video. Try a smaller size or lower quality, or a shorter video.",
+      );
     throw err;
   }
   opts.onProgress(1);
-  const buffer = target.buffer;
+  if (temp) {
+    const file = await temp.finish();
+    return file.type === "video/mp4"
+      ? file
+      : new Blob([file], { type: "video/mp4" });
+  }
+  const buffer = target instanceof BufferTarget ? target.buffer : null;
   if (!buffer) throw new Error("Couldn't finish the video.");
   return new Blob([buffer], { type: "video/mp4" });
 }

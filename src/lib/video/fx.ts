@@ -277,11 +277,18 @@ export function edgesOf(
 
 /** The effect on a frame `r` seconds into a clip that lasts `length` seconds. */
 export function fxAt(
-  fx: { fxIn?: ItemFx; fxOut?: ItemFx },
+  fx: { fxIn?: ItemFx; fxOut?: ItemFx; fadeIn?: number; fadeOut?: number },
   r: number,
   length: number,
 ): EdgeFx {
   let out = NO_FX;
+  // The clip's own Fade (in and out) darkens the picture to black, the same way it lowers the sound.
+  const fi = Math.min(fx.fadeIn ?? 0, length / 2);
+  const fo = Math.min(fx.fadeOut ?? 0, length / 2);
+  let fade = 1;
+  if (fi > 0) fade *= Math.min(1, Math.max(0, r / fi));
+  if (fo > 0) fade *= Math.min(1, Math.max(0, (length - r) / fo));
+  if (fade < 1) out = { ...NO_FX, alpha: fade };
   if (fx.fxIn && fx.fxIn.half > 0 && r < fx.fxIn.half) {
     out = edgeFx(fx.fxIn.type, 1 - r / fx.fxIn.half, "in");
   }

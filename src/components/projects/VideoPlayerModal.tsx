@@ -58,7 +58,11 @@ export default function VideoPlayerModal(props: Props) {
 function Body({ project, onExport }: Props & { project: Project }) {
   const clips = project.clips;
   const overlays = project.overlays ?? NO_OVERLAYS;
-  const [player] = useState(() => new VideoPlayer());
+  const [player] = useState(() => {
+    const p = new VideoPlayer();
+    p.setTracks(project.audioTracks);
+    return p;
+  });
   useEffect(() => () => player.dispose(), [player]);
   const playing = useSyncExternalStore(
     player.subscribe,

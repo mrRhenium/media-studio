@@ -8,6 +8,7 @@ import {
   removePeaksOnly,
 } from "@/lib/storage/file-store";
 import { purgeExpired } from "@/lib/storage/bin";
+import { clearVideoTemp } from "@/lib/video/temp";
 import type { Project } from "@/types";
 
 const FRESH_MS = 10 * 60_000; // anything newer than this might belong to a tab that is mid-save
@@ -51,7 +52,12 @@ async function check(): Promise<void> {
   const live = projects.filter((p) => p.status !== "deleting");
 
   // 2. leftovers
-  const referenced = new Set(live.flatMap((p) => p.clips.map((c) => c.fileId)));
+  const referenced = new Set(
+    live.flatMap((p) => [
+      ...p.clips.map((c) => c.fileId),
+      ...(p.audioTracks ?? []).map((t) => t.fileId),
+    ]),
+  );
   const remainingMetas = (await listFileMetas()).filter(
     (m) => !deleting.some((p) => p.id === m.projectId),
   );
@@ -72,7 +78,7 @@ async function check(): Promise<void> {
   // 3. damaged projects
   const blobIds = new Set((await listAllBlobEntries()).map((b) => b.id));
   const changed = live.filter((p) => {
-    const damaged = p.clips.some(
+    const damaged = [...p.clips, ...(p.audioTracks ?? [])].some(
       (c) => !metaIds.has(c.fileId) || !blobIds.has(c.fileId),
     );
     if (damaged === !!p.damaged) return false;
@@ -88,4 +94,7 @@ async function check(): Promise<void> {
 
   // 4. the Recycle Bin: remove what has been there for 7 days
   await purgeExpired();
+
+  // 5. video files left on disk by earlier downloads
+  await clearVideoTemp(60 * 60_000);
 }

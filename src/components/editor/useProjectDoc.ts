@@ -47,7 +47,12 @@ export function useProjectDoc(id: string | null) {
         }
         const map: Record<string, Uint8Array> = {};
         await Promise.all(
-          [...new Set(p.clips.map((c) => c.fileId))].map(async (fid) => {
+          [
+            ...new Set([
+              ...p.clips.map((c) => c.fileId),
+              ...(p.audioTracks ?? []).map((t) => t.fileId),
+            ]),
+          ].map(async (fid) => {
             const data = await getPeaks(fid).catch(() => undefined);
             if (data) map[fid] = data;
           }),

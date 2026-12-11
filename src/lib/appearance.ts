@@ -3,7 +3,7 @@
  * can render the right look from the first paint, like the theme) and applied with an attribute on <html>:
  * `data-font-size` (see `--fs-scale` in globals.css) and `data-font` (see `--app-font` in globals.css).
  */
-export type FontSizeId = "small" | "default" | "large" | "xl";
+export type FontSizeId = "small" | "medium" | "default" | "large";
 export type FontFamilyId = "inter" | "poppins" | "nunito" | "system" | "serif";
 
 export const FONT_SIZES: Array<{
@@ -17,16 +17,21 @@ export const FONT_SIZES: Array<{
     id: "small",
     title: "Small",
     text: "Compact text, fits more on screen.",
+    scale: 0.83,
+  },
+  {
+    id: "medium",
+    title: "Medium",
+    text: "A little smaller than the default.",
     scale: 0.92,
   },
-  { id: "default", title: "Default", text: "The standard size.", scale: 1 },
-  { id: "large", title: "Large", text: "Easier to read.", scale: 1.1 },
   {
-    id: "xl",
-    title: "Extra large",
-    text: "The biggest, for the best readability.",
-    scale: 1.2,
+    id: "default",
+    title: "Default",
+    text: "The standard size, best for reading.",
+    scale: 1,
   },
+  { id: "large", title: "Large", text: "The biggest size.", scale: 1.1 },
 ];
 
 export const FONT_FAMILIES: Array<{
@@ -68,8 +73,8 @@ export const FONT_FAMILIES: Array<{
   },
 ];
 
-// "3": the sizes were redone, so an older saved choice is not carried over (it would look different).
-export const FONT_SIZE_COOKIE = "fontsize3";
+// "4": the sizes were redone, so an older saved choice is not carried over (it would look different).
+export const FONT_SIZE_COOKIE = "fontsize4";
 export const FONT_FAMILY_COOKIE = "fontfamily";
 
 export const asFontSize = (v: string | undefined): FontSizeId =>

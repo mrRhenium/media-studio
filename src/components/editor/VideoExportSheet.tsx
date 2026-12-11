@@ -8,12 +8,13 @@ import {
   ReloadOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Drawer, Input, Progress } from "antd";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Label, Tile } from "@/components/editor/ExportSheet";
 import { SheetFooter, sheetProps } from "@/components/ui/sheet";
 import {
   VIDEO_QUALITIES,
   VIDEO_RESOLUTIONS,
+  canEncodeAudio,
   estimateVideoBytes,
   outputSize,
   renderVideo,
@@ -32,6 +33,8 @@ interface Props {
 
 const DEFAULT_RES: VideoResolution = 720;
 const DEFAULT_QUALITY: VideoQuality = "medium";
+/** From this size on, the sheet suggests smaller settings. */
+const BIG_FILE = 400 * 1024 * 1024;
 
 /** The Download sheet for video projects: always an MP4, made on this device. */
 export default function VideoExportSheet({
@@ -48,6 +51,17 @@ export default function VideoExportSheet({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+
+  // Safari and some phones can't put sound in a video yet. Say so before the work starts, not after.
+  const [audioOk, setAudioOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void canEncodeAudio().then((ok) => alive && setAudioOk(ok));
+    return () => {
+      alive = false;
+    };
+  }, [open]);
 
   const total = project.clips.reduce((s, c) => s + clipLength(c), 0);
   const size = outputSize(project.clips, resolution);
@@ -70,6 +84,7 @@ export default function VideoExportSheet({
       const blob = await renderVideo({
         clips: project.clips,
         overlays: project.overlays,
+        audioTracks: project.audioTracks,
         resolution,
         quality,
         onProgress: setProgress,
@@ -217,6 +232,32 @@ export default function VideoExportSheet({
             <b className="text-body text-fg">{formatBytes(estimate)}</b>
           </span>
         </div>
+
+        {audioOk === false && (
+          <Alert
+            type="warning"
+            showIcon
+            title="This browser can't add sound to videos, so the video will have no sound (music and voice-overs too). For sound, download it with Chrome or Edge."
+          />
+        )}
+        {estimate > BIG_FILE && !running && (
+          <Alert
+            type="info"
+            showIcon
+            title={`This will be a big file (about ${formatBytes(estimate)}). A smaller size or lower quality finishes faster and is safer on a phone.`}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  setResolution(720);
+                  setQuality("low");
+                }}
+              >
+                Make it smaller
+              </Button>
+            }
+          />
+        )}
 
         {running && (
           <div className="flex flex-col gap-2">

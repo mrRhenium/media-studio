@@ -83,7 +83,7 @@ import { requestPersistence } from "@/lib/storage/space";
 import { currentLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { formatTime, uid } from "@/lib/utils/format";
-import type { Clip, Overlay, ProjectKind } from "@/types";
+import type { AudioTrack, Clip, Overlay, ProjectKind } from "@/types";
 
 type Scope =
   { kind: "all" } | { kind: "clip"; id: string } | { kind: "trim" } | null;
@@ -105,6 +105,7 @@ const VideoExportSheet: ComponentType<
     : () => null;
 
 const EMPTY_OVERLAYS: Overlay[] = [];
+const EMPTY_TRACKS: AudioTrack[] = [];
 
 /** The editor screen. `kind` picks audio (/editor) or video (/video); everything else is the same screen. */
 export default function EditorClient({
@@ -223,6 +224,7 @@ export default function EditorClient({
     name: string;
     clips: Clip[];
     overlays?: Overlay[];
+    audioTracks?: AudioTrack[];
     isNew: boolean;
   } | null>(null);
   useEffect(() => {
@@ -231,6 +233,7 @@ export default function EditorClient({
         name: project.name,
         clips: project.clips,
         overlays: project.overlays,
+        audioTracks: project.audioTracks,
         // Made a moment ago and never edited: nothing worth keeping if the user discards.
         isNew:
           project.clips.length === 0 && project.createdAt === project.updatedAt,
@@ -264,7 +267,9 @@ export default function EditorClient({
       (project.name !== first.name ||
         JSON.stringify(project.clips) !== JSON.stringify(first.clips) ||
         JSON.stringify(project.overlays ?? []) !==
-          JSON.stringify(first.overlays ?? []));
+          JSON.stringify(first.overlays ?? []) ||
+        JSON.stringify(project.audioTracks ?? []) !==
+          JSON.stringify(first.audioTracks ?? []));
     player.stop();
     if (changed) {
       setLeaveIsNew(first?.isNew ?? false);
@@ -295,7 +300,11 @@ export default function EditorClient({
       } else {
         // The audio the project started with must still be stored, or going back isn't possible.
         const stored = new Set((await listFileMetas()).map((m) => m.id));
-        if (first.clips.some((c) => !stored.has(c.fileId))) {
+        if (
+          [...first.clips, ...(first.audioTracks ?? [])].some(
+            (c) => !stored.has(c.fileId),
+          )
+        ) {
           setLeaveBusy(false);
           message.error(
             "Some of the original audio is gone, so these changes can't be discarded.",
@@ -308,11 +317,14 @@ export default function EditorClient({
             name: first.name,
             clips: first.clips,
             overlays: first.overlays,
+            audioTracks: first.audioTracks,
           }),
           { immediate: true },
         );
         // Audio added during this visit isn't needed any more.
-        const keep = new Set(first.clips.map((c) => c.fileId));
+        const keep = new Set(
+          [...first.clips, ...(first.audioTracks ?? [])].map((c) => c.fileId),
+        );
         const extra = (await listFileMetas())
           .filter((m) => m.projectId === project.id && !keep.has(m.id))
           .map((m) => m.id);
@@ -397,6 +409,11 @@ export default function EditorClient({
   const firstShown = clips[0] ? shownSize(clips[0]) : null;
   const aspect = firstShown ? firstShown.width / firstShown.height : 16 / 9;
   const videoPlayer = player instanceof VideoPlayer ? player : null;
+  // The music and voice-overs play along with the clips.
+  const tracksNow = project?.audioTracks;
+  useEffect(() => {
+    videoPlayer?.setTracks(tracksNow);
+  }, [videoPlayer, tracksNow]);
 
   // Open the wrong kind of project here? Send it to its own editor.
   const projectKind = project?.kind === "video" ? "video" : "audio";
@@ -696,6 +713,77 @@ export default function EditorClient({
     void commit((p) => ({ ...p, overlays: fn(p.overlays ?? []) }), label, {
       immediate: true,
     });
+  };
+
+  /** Music and voice-overs: one change to the list is one undo step. */
+  const editTracks = (
+    fn: (list: AudioTrack[]) => AudioTrack[],
+    label: string,
+  ) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, audioTracks: fn(p.audioTracks ?? []) }),
+      label,
+      {
+        immediate: true,
+      },
+    );
+  };
+
+  /** Adds a music file or a voice-over recording at `at` seconds. Returns the new track's id, or null if it failed. */
+  const addTrack = async (
+    file: File,
+    at: number,
+    voice: boolean,
+  ): Promise<string | null> => {
+    const current = getLatest();
+    if (!current || busy.current) return null;
+    busy.current = true;
+    player.stop();
+    setImporting({ index: 1, total: 1, name: file.name });
+    try {
+      const res = await importFile(file, current.id, {
+        limits: currentLimits(),
+        currentTotalSeconds: current.clips.reduce(
+          (s, c) => s + clipLength(c),
+          0,
+        ),
+      });
+      setPeak(res.meta.id, res.peaks);
+      const track: AudioTrack = {
+        id: uid(),
+        fileId: res.meta.id,
+        name: voice ? "Voice-over" : res.clip.name,
+        sourceDuration: res.clip.sourceDuration,
+        start: 0,
+        end: res.clip.end,
+        at,
+        volume: 1,
+        fadeIn: 0,
+        fadeOut: 0,
+        voice: voice || undefined,
+      };
+      await commit(
+        (p) => ({ ...p, audioTracks: [...(p.audioTracks ?? []), track] }),
+        `Added “${track.name}”`,
+        { immediate: true },
+      );
+      void requestPersistence();
+      return track.id;
+    } catch (err) {
+      if (err instanceof ImportError && err.code === "no_space")
+        setLowSpace(true);
+      else
+        message.error(
+          err instanceof ImportError
+            ? err.message
+            : `Couldn't add "${file.name}".`,
+        );
+      return null;
+    } finally {
+      setImporting(null);
+      busy.current = false;
+    }
   };
 
   /** Video timeline: a clip dropped in a new place. */
@@ -1220,6 +1308,10 @@ export default function EditorClient({
             onEdit={editClip}
             overlays={project.overlays ?? EMPTY_OVERLAYS}
             onOverlays={editOverlays}
+            tracks={project.audioTracks ?? EMPTY_TRACKS}
+            peaks={peaks}
+            onTracks={editTracks}
+            onAddTrack={addTrack}
             onAdd={() => fileInput.current?.click()}
           />
         ) : (

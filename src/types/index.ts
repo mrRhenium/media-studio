@@ -32,6 +32,27 @@ export interface Clip {
   transition?: ClipTransition;
 }
 
+/** Video projects: music, a sound effect or a voice-over that plays on top of the clips' own sound. */
+export interface AudioTrack {
+  id: string;
+  /** The stored audio file (pulled out of a video, or recorded). */
+  fileId: string;
+  name: string;
+  /** Length of the whole stored file, in seconds. */
+  sourceDuration: number;
+  /** The part of the file that is used, in seconds. */
+  start: number;
+  end: number;
+  /** When it begins in the video, in seconds from the start. */
+  at: number;
+  /** 0 to 2 (1 = unchanged). */
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  /** Recorded with the microphone (shown with a different label). */
+  voice?: boolean;
+}
+
 export type FilterId =
   | "none"
   | "vivid"
@@ -115,6 +136,8 @@ export interface Project {
   clips: Clip[];
   /** Video projects: text and stickers on top of the picture. */
   overlays?: Overlay[];
+  /** Video projects: music and voice-overs. */
+  audioTracks?: AudioTrack[];
   /** "deleting" projects are finished off by the start-up check. */
   status: "draft" | "deleting";
   /** Set by the start-up check when a clip's audio is missing. */

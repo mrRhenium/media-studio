@@ -1,6 +1,8 @@
 import type { PlayItem, PlayPosition } from "@/lib/audio/player";
 import { NO_FX, fxAt, type EdgeFx } from "@/lib/video/fx";
+import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
+import type { AudioTrack } from "@/types";
 
 type AudioCtor = new () => AudioContext;
 
@@ -61,6 +63,15 @@ export class VideoPlayer {
   /** What each element is showing, so the turn and a transition can be put together into one transform. */
   private shown = new WeakMap<HTMLVideoElement, { look?: Look; fx: EdgeFx }>();
   private advancing = false;
+  /** Music and voice-overs that play along with the clips. Set before `play`. */
+  private tracks: AudioTrack[] = [];
+  private buffers = new Map<string, Promise<AudioBuffer>>();
+  private voices: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
+
+  /** The music and voice-overs to play with the clips from now on. */
+  setTracks(tracks: AudioTrack[] | undefined) {
+    this.tracks = tracks ?? [];
+  }
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -165,7 +176,8 @@ export class VideoPlayer {
   private place() {
     const top = this.stages[this.stages.length - 1];
     if (!top) return;
-    for (const el of this.els) if (el.parentElement !== top) top.appendChild(el);
+    for (const el of this.els)
+      if (el.parentElement !== top) top.appendChild(el);
   }
 
   private show(el: HTMLVideoElement) {
@@ -184,8 +196,94 @@ export class VideoPlayer {
     return p;
   }
 
+  private bufferOf(fileId: string): Promise<AudioBuffer> {
+    let p = this.buffers.get(fileId);
+    if (!p) {
+      p = getAudioBlob(fileId).then((b) => decodeBlob(b));
+      p.catch(() => this.buffers.delete(fileId));
+      this.buffers.set(fileId, p);
+    }
+    return p;
+  }
+
+  /** Tracks that still have something to play from `from` seconds on. */
+  private tracksFrom(from: number) {
+    return this.tracks.filter(
+      (t) => t.end - t.start > 0.01 && t.at + (t.end - t.start) > from + 0.01,
+    );
+  }
+
+  /** Decodes the music that will be needed, so it can start at the same moment as the picture. */
+  private async warmTracks(from: number) {
+    await Promise.all(
+      this.tracksFrom(from).map((t) => this.bufferOf(t.fileId).catch(() => {})),
+    );
+  }
+
+  /** Starts every music track that overlaps the playing part. `from` is the video time that is playing now. */
+  private async startTracks(from: number, run: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const base = ctx.currentTime;
+    for (const t of this.tracksFrom(from)) {
+      let buf: AudioBuffer;
+      try {
+        buf = await this.bufferOf(t.fileId);
+      } catch {
+        continue;
+      }
+      if (run !== this.run) return;
+      const len = t.end - t.start;
+      const fi = Math.min(t.fadeIn, len / 2);
+      const fo = Math.min(t.fadeOut, len / 2);
+      let when = base + (t.at - from);
+      let o0 = 0; // seconds into the track where it starts
+      const now = ctx.currentTime;
+      if (when < now) {
+        o0 = now - when;
+        when = now;
+      }
+      if (o0 >= len) continue;
+      const vol = Math.max(0, t.volume);
+      const at0 = (o: number) => {
+        let v = vol;
+        if (fi > 0) v *= Math.min(1, o / fi);
+        if (fo > 0) v *= Math.min(1, (len - o) / fo);
+        return v;
+      };
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(at0(o0), when);
+      if (fi > 0 && o0 < fi)
+        gain.gain.linearRampToValueAtTime(vol, when + fi - o0);
+      if (fo > 0) {
+        if (o0 < len - fo) gain.gain.setValueAtTime(vol, when + len - fo - o0);
+        gain.gain.linearRampToValueAtTime(0, when + len - o0);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(when, t.start + o0, len - o0);
+      this.voices.push({ src, gain });
+    }
+  }
+
+  private stopTracks() {
+    for (const v of this.voices) {
+      try {
+        v.src.stop();
+      } catch {
+        /* already stopped */
+      }
+      v.src.disconnect();
+      v.gain.disconnect();
+    }
+    this.voices = [];
+  }
+
   /** Drops a file (call after its clip is removed). */
   forget(fileId: string) {
+    this.buffers.delete(fileId);
     const p = this.urls.get(fileId);
     this.urls.delete(fileId);
     for (const el of this.els) {
@@ -269,9 +367,7 @@ export class VideoPlayer {
         continue;
       }
       list.push(
-        skip > 0
-          ? { ...item, start: item.start + skip * sp, fadeIn: 0 }
-          : item,
+        skip > 0 ? { ...item, start: item.start + skip * sp, fadeIn: 0 } : item,
       );
       before.push(at);
       at += length - skip;
@@ -284,6 +380,7 @@ export class VideoPlayer {
     await this.ctx?.resume().catch(() => {});
     const el = this.els[this.cur];
     await this.prepare(el, list[0], list[0].start);
+    await this.warmTracks(from);
     if (run !== this.run) return;
 
     this.queue = list;
@@ -302,6 +399,7 @@ export class VideoPlayer {
       return;
     }
     this.playing = true;
+    void this.startTracks(Math.max(0, from), run);
     this.emit();
     this.preloadNext();
     this.timer = setInterval(() => this.tick(run), 40);
@@ -313,7 +411,11 @@ export class VideoPlayer {
     if (run !== this.run || !this.playing) return;
     const el = this.els[this.cur];
     const item = this.queue[this.qi];
-    if (el && item && (item.fxIn || item.fxOut)) {
+    if (
+      el &&
+      item &&
+      (item.fxIn || item.fxOut || item.fadeIn > 0 || item.fadeOut > 0)
+    ) {
       const sp = item.speed ?? 1;
       const r = (el.currentTime - item.start) / sp;
       const length = (item.end - item.start) / sp;
@@ -371,6 +473,7 @@ export class VideoPlayer {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     cancelAnimationFrame(this.raf);
+    this.stopTracks();
     for (const el of this.els) {
       el.pause();
       // A transition caught half way is put back to normal, so a paused picture is never faded or shifted.
@@ -414,6 +517,7 @@ export class VideoPlayer {
     this.ctx = null;
     this.els = [];
     this.gains.clear();
+    this.buffers.clear();
     this.stages = [];
   }
 }

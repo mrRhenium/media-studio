@@ -10,6 +10,7 @@
 :root {
   --brand: #ee6a1f;
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
+  --danger: #e5484d; /* recording, errors and other things that need attention */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
   --brand-grad: linear-gradient(135deg, color-mix(in srgb, var(--brand) 78%, white) 0%, var(--brand) 100%); /* fill of every main button */
@@ -41,27 +42,27 @@
  */
 :root {
   /* 1. Scale */
-  --fs-micro: calc(9px * var(--fs-scale, 1));
-  --fs-tiny: calc(9.5px * var(--fs-scale, 1));
-  --fs-caption: calc(10.5px * var(--fs-scale, 1));
-  --fs-small: calc(10.5px * var(--fs-scale, 1));
-  --fs-compact: calc(11.5px * var(--fs-scale, 1));
-  --fs-body: calc(12px * var(--fs-scale, 1));
-  --fs-subtitle: calc(12px * var(--fs-scale, 1));
-  --fs-title: calc(13px * var(--fs-scale, 1));
-  --fs-heading: calc(14px * var(--fs-scale, 1));
-  --fs-heading-lg: calc(15px * var(--fs-scale, 1));
-  --fs-headline: calc(16px * var(--fs-scale, 1));
-  --fs-headline-lg: calc(17px * var(--fs-scale, 1));
-  --fs-metric: calc(18px * var(--fs-scale, 1));
-  --fs-display-xs: calc(20px * var(--fs-scale, 1));
-  --fs-display-sm: calc(20px * var(--fs-scale, 1));
-  --fs-display-md: calc(24px * var(--fs-scale, 1));
-  --fs-display-lg: calc(28px * var(--fs-scale, 1));
-  --fs-display-xl: calc(28px * var(--fs-scale, 1));
+  --fs-micro: calc(10.8px * var(--fs-scale, 1));
+  --fs-tiny: calc(11.4px * var(--fs-scale, 1));
+  --fs-caption: calc(12.6px * var(--fs-scale, 1));
+  --fs-small: calc(12.6px * var(--fs-scale, 1));
+  --fs-compact: calc(13.8px * var(--fs-scale, 1));
+  --fs-body: calc(14.4px * var(--fs-scale, 1));
+  --fs-subtitle: calc(14.4px * var(--fs-scale, 1));
+  --fs-title: calc(15.6px * var(--fs-scale, 1));
+  --fs-heading: calc(16.8px * var(--fs-scale, 1));
+  --fs-heading-lg: calc(18px * var(--fs-scale, 1));
+  --fs-headline: calc(19.2px * var(--fs-scale, 1));
+  --fs-headline-lg: calc(20.4px * var(--fs-scale, 1));
+  --fs-metric: calc(21.6px * var(--fs-scale, 1));
+  --fs-display-xs: calc(24px * var(--fs-scale, 1));
+  --fs-display-sm: calc(24px * var(--fs-scale, 1));
+  --fs-display-md: calc(28.8px * var(--fs-scale, 1));
+  --fs-display-lg: calc(33.6px * var(--fs-scale, 1));
+  --fs-display-xl: calc(33.6px * var(--fs-scale, 1));
   --fs-display-2xl: 3rem; /* the big emoji on the offline page */
-  --fs-hero: calc(20px * var(--fs-scale, 1)); /* home page title; --fs-hero-sm is the same title on very narrow phones */
-  --fs-hero-sm: calc(18px * var(--fs-scale, 1));
+  --fs-hero: calc(24px * var(--fs-scale, 1)); /* home page title; --fs-hero-sm is the same title on very narrow phones */
+  --fs-hero-sm: calc(21.6px * var(--fs-scale, 1));
 
   /* 2. Roles: titles */
   --fs-page-title: var(--fs-heading); /* big title at the top of a page (More) */
@@ -298,6 +299,7 @@
   --color-brand-light: var(--brand-light);
   --color-brand-dark: var(--brand-dark);
   --color-brand-contrast: var(--brand-contrast);
+  --color-danger: var(--danger);
   --color-brand-text: var(--brand-text);
   --color-brand-alt: var(--brand-alt);
   --color-fg: var(--fg);
@@ -330,9 +332,9 @@ html[data-font="nunito"] { --app-font: var(--ff-nunito); }
 html[data-font="system"] { --app-font: var(--ff-system); }
 html[data-font="serif"] { --app-font: var(--ff-serif); }
 /* Keep these numbers in step with FONT_SIZES in src/lib/appearance.ts. */
-html[data-font-size="small"] { --fs-scale: 0.92; }
+html[data-font-size="small"] { --fs-scale: 0.83; }
+html[data-font-size="medium"] { --fs-scale: 0.92; }
 html[data-font-size="large"] { --fs-scale: 1.1; }
-html[data-font-size="xl"] { --fs-scale: 1.2; }
 
 html,
 body {

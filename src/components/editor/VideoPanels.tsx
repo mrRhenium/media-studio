@@ -5,13 +5,16 @@ import {
   AlignLeftOutlined,
   AlignRightOutlined,
   AudioMutedOutlined,
+  AudioOutlined,
   BoldOutlined,
+  CustomerServiceOutlined,
   ItalicOutlined,
   SoundOutlined,
 } from "@ant-design/icons";
 import { Slider } from "antd";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_SPEED, MIN_SPEED, clipSpeed } from "@/lib/clip";
+import { formatTime } from "@/lib/utils/format";
+import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
   DEFAULT_STICKER_SIZE,
   DEFAULT_STROKE_WIDTH,
@@ -30,6 +33,7 @@ import {
   textLook,
 } from "@/lib/video/fx";
 import type {
+  AudioTrack,
   Clip,
   ClipAdjust,
   ClipFilter,
@@ -306,6 +310,62 @@ export function VolumePanel({
           aria-label="Volume"
         />
       </Scale>
+    </Panel>
+  );
+}
+
+/** Fade in and fade out of a clip: the picture goes from and to black, and the sound rises and falls with it. */
+export function FadePanel({
+  clip,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  onChange: (fade: { fadeIn: number; fadeOut: number }) => void;
+  onClose: () => void;
+}) {
+  const max = Math.max(0.1, Math.min(3, clipLength(clip) / 2));
+  const [fin, setFin] = useState(Math.min(clip.fadeIn, max));
+  const [fout, setFout] = useState(Math.min(clip.fadeOut, max));
+  const text = (v: number) => (v > 0 ? `${v.toFixed(1)}s` : "Off");
+  const slider = (
+    label: string,
+    v: number,
+    set: (n: number) => void,
+    done: (n: number) => void,
+  ) => (
+    <Row label={label} value={text(v)}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={0}
+        max={max}
+        step={0.1}
+        value={v}
+        tooltip={{ open: false }}
+        onChange={set}
+        onChangeComplete={done}
+        aria-label={label}
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title="Fade"
+      hint="picture and sound"
+      canReset={fin > 0 || fout > 0}
+      onReset={() => {
+        setFin(0);
+        setFout(0);
+        onChange({ fadeIn: 0, fadeOut: 0 });
+      }}
+      onClose={onClose}
+    >
+      {slider("Fade in", fin, setFin, (n) =>
+        onChange({ fadeIn: n, fadeOut: fout }),
+      )}
+      {slider("Fade out", fout, setFout, (n) =>
+        onChange({ fadeIn: fin, fadeOut: n }),
+      )}
     </Panel>
   );
 }
@@ -1035,6 +1095,290 @@ export function StickerPicker({
           </button>
         ))}
       </div>
+    </Panel>
+  );
+}
+
+/* ------------------------------ music and voice-overs ------------------------------ */
+
+/** Volume and fades of one music or voice-over track. */
+export function TrackPanel({
+  track,
+  onChange,
+  onClose,
+}: {
+  track: AudioTrack;
+  onChange: (patch: Pick<AudioTrack, "volume" | "fadeIn" | "fadeOut">) => void;
+  onClose: () => void;
+}) {
+  const len = track.end - track.start;
+  const max = Math.max(0.1, Math.min(5, len / 2));
+  const [vol, setVol] = useState(track.volume);
+  const [fin, setFin] = useState(Math.min(track.fadeIn, max));
+  const [fout, setFout] = useState(Math.min(track.fadeOut, max));
+  const text = (v: number) => (v > 0 ? `${v.toFixed(1)}s` : "Off");
+  const save = (
+    p: Partial<Pick<AudioTrack, "volume" | "fadeIn" | "fadeOut">>,
+  ) => onChange({ volume: vol, fadeIn: fin, fadeOut: fout, ...p });
+  const line = (
+    label: string,
+    value: string,
+    hi: number,
+    v: number,
+    set: (n: number) => void,
+    done: (n: number) => void,
+    step: number,
+  ) => (
+    <Row label={label} value={value}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={0}
+        max={hi}
+        step={step}
+        value={v}
+        tooltip={{ open: false }}
+        onChange={set}
+        onChangeComplete={done}
+        aria-label={label}
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title={track.voice ? "Voice-over" : "Music"}
+      value={vol === 0 ? "Muted" : `${Math.round(vol * 100)}%`}
+      canReset={Math.abs(vol - 1) > 0.001 || fin > 0 || fout > 0}
+      onReset={() => {
+        setVol(1);
+        setFin(0);
+        setFout(0);
+        onChange({ volume: 1, fadeIn: 0, fadeOut: 0 });
+      }}
+      onClose={onClose}
+    >
+      {line(
+        "Volume",
+        `${Math.round(vol * 100)}%`,
+        MAX_VOLUME,
+        vol,
+        setVol,
+        (n) => {
+          setVol(n);
+          save({ volume: n });
+        },
+        0.01,
+      )}
+      {line(
+        "Fade in",
+        text(fin),
+        max,
+        fin,
+        setFin,
+        (n) => save({ fadeIn: n }),
+        0.1,
+      )}
+      {line(
+        "Fade out",
+        text(fout),
+        max,
+        fout,
+        setFout,
+        (n) => save({ fadeOut: n }),
+        0.1,
+      )}
+    </Panel>
+  );
+}
+
+/** The two ways to add sound: a music file, or a recording of your own voice. */
+export function AddAudioPanel({
+  onMusic,
+  onVoice,
+  onClose,
+}: {
+  onMusic: () => void;
+  onVoice: () => void;
+  onClose: () => void;
+}) {
+  const card = (
+    icon: ReactNode,
+    title: string,
+    hint: string,
+    go: () => void,
+  ) => (
+    <button
+      type="button"
+      onClick={go}
+      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-left"
+    >
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand/15 text-tool-icon text-brand-text">
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-button-sm font-bold">{title}</span>
+        <span className="block truncate text-hint text-muted">{hint}</span>
+      </span>
+    </button>
+  );
+  return (
+    <Panel title="Add audio" onClose={onClose}>
+      <div className="flex gap-2">
+        {card(<CustomerServiceOutlined />, "Music", "From your files", onMusic)}
+        {card(<AudioOutlined />, "Voice-over", "Record with the mic", onVoice)}
+      </div>
+    </Panel>
+  );
+}
+
+/** Records your voice while the video plays, then puts it on the timeline where you started. */
+export function VoicePanel({
+  startAt,
+  playing,
+  onPlayFrom,
+  onPause,
+  onRecorded,
+  onClose,
+}: {
+  /** Where on the timeline (seconds) the recording begins. */
+  startAt: number;
+  /** The video is playing (the recording stops with it). */
+  playing: boolean;
+  onPlayFrom: (from: number) => void;
+  onPause: () => void;
+  onRecorded: (file: File, at: number) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [state, setState] = useState<"idle" | "recording" | "saving">("idle");
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const job = useRef<{
+    mr: MediaRecorder;
+    stream: MediaStream;
+    discard: boolean;
+    sawPlaying: boolean;
+  } | null>(null);
+
+  const stop = () => {
+    const j = job.current;
+    if (j && j.mr.state === "recording") j.mr.stop();
+    onPause();
+  };
+
+  const start = async () => {
+    setError(null);
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setError("This browser can't record sound.");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch {
+      setError(
+        "The microphone is blocked. Allow it for this site in the browser settings, then try again.",
+      );
+      return;
+    }
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
+      (m) => MediaRecorder.isTypeSupported(m),
+    );
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks: Blob[] = [];
+    const at = startAt;
+    mr.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+    mr.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const j = job.current;
+      if (!j || j.discard || chunks.length === 0) {
+        setState("idle");
+        return;
+      }
+      const type = mr.mimeType || mime || "audio/webm";
+      const file = new File(
+        [new Blob(chunks, { type })],
+        `Voice-over.${type.includes("mp4") ? "m4a" : "webm"}`,
+        { type },
+      );
+      setState("saving");
+      void onRecorded(file, at).finally(() => setState("idle"));
+    };
+    job.current = { mr, stream, discard: false, sawPlaying: false };
+    mr.start(250);
+    setSeconds(0);
+    setState("recording");
+    onPlayFrom(at);
+  };
+
+  // The clock, and stopping together with the video (it reached its end, or something paused it).
+  useEffect(() => {
+    if (state !== "recording") return;
+    const t0 = Date.now();
+    const timer = setInterval(() => setSeconds((Date.now() - t0) / 1000), 200);
+    return () => clearInterval(timer);
+  }, [state]);
+  useEffect(() => {
+    const j = job.current;
+    if (state !== "recording" || !j) return;
+    if (playing) j.sawPlaying = true;
+    else if (j.sawPlaying && j.mr.state === "recording") j.mr.stop();
+  }, [playing, state]);
+  // Leaving the panel while recording throws the recording away and frees the microphone.
+  useEffect(
+    () => () => {
+      const j = job.current;
+      if (!j) return;
+      j.discard = true;
+      if (j.mr.state === "recording") j.mr.stop();
+      j.stream.getTracks().forEach((t) => t.stop());
+    },
+    [],
+  );
+
+  const recording = state === "recording";
+  return (
+    <Panel
+      title="Voice-over"
+      value={recording ? formatTime(seconds, true) : undefined}
+      hint={recording ? undefined : `starts at ${formatTime(startAt, true)}`}
+      onClose={() => {
+        if (recording) stop();
+        onClose();
+      }}
+    >
+      <div className="flex items-center gap-3 px-1">
+        <button
+          type="button"
+          onClick={recording ? stop : start}
+          disabled={state === "saving"}
+          aria-label={recording ? "Stop recording" : "Start recording"}
+          className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full border-0 text-tool-icon text-white disabled:opacity-50"
+          style={{
+            background: "var(--danger)",
+            boxShadow: "var(--shadow-card)",
+          }}
+        >
+          {recording ? (
+            <span className="h-4 w-4 rounded-sm bg-white" />
+          ) : (
+            <AudioOutlined />
+          )}
+        </button>
+        <div className="min-w-0 flex-1 text-hint text-muted">
+          {state === "saving"
+            ? "Saving your recording…"
+            : recording
+              ? "Recording… the video plays while you talk. Tap the square to stop."
+              : "The video plays while you record. Use headphones so the video's sound isn't picked up."}
+        </div>
+      </div>
+      {error && <div className="px-1 text-hint text-danger">{error}</div>}
     </Panel>
   );
 }
