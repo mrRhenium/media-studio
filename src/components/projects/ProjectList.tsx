@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
   CustomerServiceFilled,
   DeleteOutlined,
@@ -104,7 +105,7 @@ export default function ProjectList({
   );
   const [playerFor, setPlayerFor] = useState<ProjectSummary | null>(null);
   const [videoFor, setVideoFor] = useState<ProjectSummary | null>(null);
-  useEffect(() => () => player.dispose(), [player]);
+  useDisposeOnUnmount(player);
 
   const startPlayer = (s: ProjectSummary, from = 0) => {
     player

@@ -23,6 +23,13 @@ const inter = localFont({
   display: "swap",
 });
 
+// The app name's own font, Righteous (a small file, loaded right away so the name never jumps).
+const brandFont = localFont({
+  src: "../fonts/righteous-latin-400-normal.woff2",
+  weight: "400",
+  variable: "--font-brand",
+  display: "swap",
+});
 const poppins = localFont({
   src: [
     { path: "../fonts/poppins-latin-400-normal.woff2", weight: "400", style: "normal" },
@@ -135,7 +142,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={[inter, ...textFonts].map((f) => f.variable).join(" ")}
+      className={[inter, brandFont, ...textFonts].map((f) => f.variable).join(" ")}
       data-theme={theme}
       data-font-size={fontSize === "default" ? undefined : fontSize}
       data-font={fontFamily === "inter" ? undefined : fontFamily}

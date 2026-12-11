@@ -23,10 +23,12 @@ export default function SiteHeader() {
             className="h-9 w-9 rounded-[22%]"
           />
           <span className="flex flex-col leading-none">
-            <span className="font-brand text-site-brand font-semibold leading-[1.1] tracking-tight text-fg">
-              {APP_NAME}
+            {/* The name as a wordmark: "KiNi" in the brand colour, "Studio" in the text colour. */}
+            <span className="font-brand text-site-brand leading-[1.1] text-fg">
+              <span className="text-brand">{APP_NAME.slice(0, 4)}</span>
+              {APP_NAME.slice(4)}
             </span>
-            <span className="mt-px whitespace-nowrap text-site-tagline font-medium leading-tight tracking-wide text-muted">
+            <span className="font-brand mt-px whitespace-nowrap text-site-tagline leading-tight tracking-wide text-muted">
               {POWERED_BY}
             </span>
           </span>

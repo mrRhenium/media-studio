@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
   ArrowLeftOutlined,
   CloseOutlined,
@@ -363,7 +364,7 @@ export default function EditorClient({
     }
   };
 
-  useEffect(() => () => player.dispose(), [player]);
+  useDisposeOnUnmount(player);
 
   // Load the MP3 encoder script while idle, so exporting also works offline later.
   useEffect(() => {

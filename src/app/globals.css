@@ -373,9 +373,11 @@ img {
   max-width: 100%;
 }
 
-/* App name font (loaded in layout.tsx). */
+/* App name font, Righteous (loaded in layout.tsx). It has one weight only. */
 .font-brand {
-  font-family: var(--font-inter), "Inter", sans-serif;
+  font-family: var(--font-brand), var(--font-inter), "Inter", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.01em;
 }
 
 /* Pop-up menus (the ⋮ menus): tighter corners, and a thin line between the options. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
   CaretRightOutlined,
   DownloadOutlined,
@@ -67,7 +68,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
     p.setPips(project.pips);
     return p;
   });
-  useEffect(() => () => player.dispose(), [player]);
+  useDisposeOnUnmount(player);
   const playing = useSyncExternalStore(
     player.subscribe,
     () => player.playing,
