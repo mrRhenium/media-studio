@@ -4,6 +4,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  HolderOutlined,
   MoreOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
@@ -27,6 +28,8 @@ interface Props {
   clip: Clip;
   index: number;
   peaks?: Uint8Array;
+  /** There is more than one clip, so the card shows a grip: this is where to hold it to drag it elsewhere. */
+  reorderable?: boolean;
   /** This clip is the one being previewed on its own (shows the stop icon). */
   playing: boolean;
   /** This clip is the one being heard right now (highlighted). */
@@ -48,6 +51,7 @@ export default function ClipCard({
   clip,
   index,
   peaks,
+  reorderable,
   playing,
   current,
   live,
@@ -103,120 +107,137 @@ export default function ClipCard({
         zIndex: isDragging ? 10 : undefined,
         boxShadow: isDragging ? "0 10px 30px rgba(0,0,0,.35)" : undefined,
       }}
-      className={`rounded-xl border p-2 transition-colors ${
+      className={`flex items-stretch gap-1 rounded-xl border p-2 transition-colors ${
         current
           ? "border-brand bg-brand/[0.07] shadow-md ring-1 ring-brand"
           : "border-line/60 bg-surface shadow-[0_2px_10px_rgba(30,30,70,0.07)]"
       }`}
     >
-      <div className="flex items-center gap-2.5 px-0.5">
-        {/* The number tile is also the handle for dragging the clip to a new place. */}
+      {/* The grip runs the full height of the card and sits in the middle of it. It is a handle for dragging the clip. */}
+      {reorderable && (
         <button
           type="button"
           aria-label={`Drag to reorder ${clip.name}`}
-          className="grid h-9 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-0 bg-brand/[0.12] p-0 text-card-title font-bold text-brand-text active:cursor-grabbing"
+          className="flex w-5 shrink-0 cursor-grab touch-none items-center justify-center self-stretch border-0 bg-transparent p-0 text-muted active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >
-          {index + 1}
+          <HolderOutlined aria-hidden="true" className="text-tile-icon" />
         </button>
-        <button
-          type="button"
-          onClick={onTrim}
-          className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg"
-          aria-label={`Edit ${clip.name}`}
-        >
-          <span className="block truncate text-card-title font-bold leading-tight">
-            {clip.name}
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-card-meta text-muted">
-            <span className="font-semibold tabular-nums text-fg">
-              {formatTime(length, true)}
+      )}
+      {/* Everything else sits to the right of the grip, lined up under the number tile. */}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2.5">
+          {/* The number tile is a handle too (people already drag it). With only one clip there is nothing to move. */}
+          <button
+            type="button"
+            className="grid h-9 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-0 bg-brand/[0.12] p-0 text-card-title font-bold text-brand-text active:cursor-grabbing"
+            {...(reorderable ? {} : attributes)}
+            {...listeners}
+            {...(reorderable
+              ? { "aria-hidden": true, tabIndex: -1 }
+              : { "aria-label": `Drag to reorder ${clip.name}` })}
+          >
+            {index + 1}
+          </button>
+          <button
+            type="button"
+            onClick={onTrim}
+            className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left text-fg"
+            aria-label={`Edit ${clip.name}`}
+          >
+            <span className="block truncate text-card-title font-bold leading-tight">
+              {clip.name}
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">
-              {trimmed
-                ? `cut ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
-                : "full length"}
-            </span>
-            {effects.map((e) => (
-              <span
-                key={e}
-                className="rounded-md bg-brand/10 px-1.5 py-px text-badge-sm font-medium text-brand-text"
-              >
-                {e}
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-card-meta text-muted">
+              <span className="font-semibold tabular-nums text-fg">
+                {formatTime(length, true)}
               </span>
-            ))}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={onPlay}
-          aria-label={playing ? `Stop ${clip.name}` : `Play ${clip.name}`}
-          className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0"
-        >
-          {playing ? (
-            <PauseCircleFilled className="text-play-icon !text-brand" />
-          ) : (
-            <PlayCircleFilled className="text-play-icon !text-brand" />
-          )}
-        </button>
-        <Dropdown
-          trigger={["click"]}
-          placement="bottomRight"
-          menu={{
-            items: [
-              {
-                key: "trim",
-                icon: <ScissorOutlined />,
-                label: "Trim, volume & fades",
-              },
-              {
-                key: "split",
-                icon: <SplitCellsOutlined />,
-                label: "Split into two",
-                disabled: length < MIN_SPLIT_LENGTH,
-              },
-              { key: "rename", icon: <EditOutlined />, label: "Rename" },
-              { key: "dup", icon: <CopyOutlined />, label: "Duplicate" },
-              {
-                key: "rm",
-                icon: <DeleteOutlined />,
-                label: "Remove",
-                danger: true,
-              },
-            ],
-            onClick: ({ key }) =>
-              key === "trim"
-                ? onTrim()
-                : key === "split"
-                  ? onSplit()
-                  : key === "rename"
-                    ? onRename()
-                    : key === "dup"
-                      ? onDuplicate()
-                      : onRemove(),
-          }}
-        >
-          <Button
-            type="text"
-            shape="circle"
-            icon={<MoreOutlined />}
-            aria-label={`More options for ${clip.name}`}
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {trimmed
+                  ? `cut ${formatTime(clip.start, true)}–${formatTime(clip.end, true)}`
+                  : "full length"}
+              </span>
+              {effects.map((e) => (
+                <span
+                  key={e}
+                  className="rounded-md bg-brand/10 px-1.5 py-px text-badge-sm font-medium text-brand-text"
+                >
+                  {e}
+                </span>
+              ))}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onPlay}
+            aria-label={playing ? `Stop ${clip.name}` : `Play ${clip.name}`}
+            className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0"
+          >
+            {playing ? (
+              <PauseCircleFilled className="text-play-icon !text-brand" />
+            ) : (
+              <PlayCircleFilled className="text-play-icon !text-brand" />
+            )}
+          </button>
+          <Dropdown
+            trigger={["click"]}
+            placement="bottomRight"
+            menu={{
+              items: [
+                {
+                  key: "trim",
+                  icon: <ScissorOutlined />,
+                  label: "Trim, volume & fades",
+                },
+                {
+                  key: "split",
+                  icon: <SplitCellsOutlined />,
+                  label: "Split into two",
+                  disabled: length < MIN_SPLIT_LENGTH,
+                },
+                { key: "rename", icon: <EditOutlined />, label: "Rename" },
+                { key: "dup", icon: <CopyOutlined />, label: "Duplicate" },
+                {
+                  key: "rm",
+                  icon: <DeleteOutlined />,
+                  label: "Remove",
+                  danger: true,
+                },
+              ],
+              onClick: ({ key }) =>
+                key === "trim"
+                  ? onTrim()
+                  : key === "split"
+                    ? onSplit()
+                    : key === "rename"
+                      ? onRename()
+                      : key === "dup"
+                        ? onDuplicate()
+                        : onRemove(),
+            }}
+          >
+            <Button
+              type="text"
+              shape="circle"
+              icon={<MoreOutlined />}
+              aria-label={`More options for ${clip.name}`}
+            />
+          </Dropdown>
+        </div>
+        <div className="mt-2">
+          <Waveform
+            peaks={peaks}
+            viewStart={clip.start}
+            viewEnd={clip.end}
+            height={40}
+            playing={live}
+            getPlayhead={getPlayhead}
+            onSeek={onSeek}
+            label={`Waveform of ${clip.name}`}
           />
-        </Dropdown>
-      </div>
-      <div className="mt-2">
-        <Waveform
-          peaks={peaks}
-          viewStart={clip.start}
-          viewEnd={clip.end}
-          height={40}
-          playing={live}
-          getPlayhead={getPlayhead}
-          onSeek={onSeek}
-          label={`Waveform of ${clip.name}`}
-        />
+        </div>
       </div>
     </div>
   );

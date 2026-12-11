@@ -2,7 +2,9 @@
 
 import {
   ArrowLeftOutlined,
+  CloseOutlined,
   CustomerServiceOutlined,
+  HolderOutlined,
   EditOutlined,
   LoadingOutlined,
   DownloadOutlined,
@@ -138,6 +140,24 @@ export default function EditorClient() {
   const [missing, setMissing] = useState<string[]>([]);
   const busy = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  // A one-time tip that clips can be dragged (people didn't notice). Gone for good once closed or used.
+  // (Only shown after the project has loaded in the browser, so reading localStorage here can't differ from the server HTML.)
+  const [reorderTip, setReorderTip] = useState(() => {
+    try {
+      return !localStorage.getItem("media-studio-reorder-tip");
+    } catch {
+      return true; // private mode or the server: nothing to read, so show it
+    }
+  });
+  const closeReorderTip = useCallback(() => {
+    setReorderTip(false);
+    try {
+      localStorage.setItem("media-studio-reorder-tip", "1");
+    } catch {
+      /* nothing to remember it with */
+    }
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -525,6 +545,7 @@ export default function EditorClient() {
   const onDragEnd = (e: DragEndEvent) => {
     const { active: a, over } = e;
     if (!over || a.id === over.id) return;
+    closeReorderTip();
     player.stop();
     void commit((p) => {
       const from = p.clips.findIndex((c) => c.id === a.id);
@@ -998,6 +1019,30 @@ export default function EditorClient() {
             </span>
           </button>
         ) : (
+          <>
+          {reorderTip && clips.length > 1 && (
+            <div
+              className="flex items-center gap-2 rounded-xl border border-line bg-soft py-1.5 pl-3 pr-1.5 text-hint text-muted"
+              role="note"
+            >
+              <HolderOutlined
+                aria-hidden="true"
+                className="shrink-0 text-tile-icon text-brand-text"
+              />
+              <span className="min-w-0 flex-1">
+                Hold the dotted handle on a clip and drag it up or down to
+                change the order.
+              </span>
+              <button
+                type="button"
+                onClick={closeReorderTip}
+                aria-label="Got it, hide this tip"
+                className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-close-icon text-muted"
+              >
+                <CloseOutlined />
+              </button>
+            </div>
+          )}
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
@@ -1014,6 +1059,7 @@ export default function EditorClient() {
                     clip={clip}
                     index={i}
                     peaks={peaks[clip.fileId]}
+                    reorderable={clips.length > 1}
                     playing={active?.kind === "clip" && active.id === clip.id}
                     current={
                       active?.kind === "clip"
@@ -1042,6 +1088,7 @@ export default function EditorClient() {
               </div>
             </SortableContext>
           </DndContext>
+          </>
         )}
       </main>
 
