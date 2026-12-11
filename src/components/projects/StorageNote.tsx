@@ -32,7 +32,7 @@ export default function StorageNote({ refreshKey }: { refreshKey: number }) {
   }, [refreshKey]);
 
   return (
-    <div className="flex flex-col items-center gap-1 px-4 text-center text-xs text-muted">
+    <div className="flex flex-col items-center gap-1 px-4 text-center text-hint leading-xs text-muted">
       {text && <div>{text}</div>}
       <div>
         <LockOutlined /> Your audio never leaves this phone.

@@ -6,6 +6,7 @@ import {
   CheckCircleFilled,
   CheckOutlined,
   CustomerServiceFilled,
+  DownOutlined,
   PauseCircleFilled,
   PlayCircleFilled,
   RedoOutlined,
@@ -49,6 +50,10 @@ interface Props {
   onStop: () => void;
   onCancel: () => void;
   onApply: (edit: ClipEdit) => void;
+  /** Values to start from instead of the clip's own (after a page refresh). */
+  restoreEdit?: ClipEdit;
+  /** Called with the current values after every change, so they can survive a refresh. */
+  onDraft?: (edit: ClipEdit) => void;
 }
 
 const MAX_FADE = 10; // seconds
@@ -70,16 +75,16 @@ export default function TrimSheet(props: Props) {
       onClose={() => (guard.current ? guard.current() : onCancel())}
       title={
         <span className="flex w-full items-center gap-2.5 pr-9">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <ScissorOutlined />
           </span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-[17px] font-bold">Edit Clip</span>
-            <span className="block truncate text-[12px] font-normal text-muted">
+            <span className="block text-sheet-title font-bold">Edit Clip</span>
+            <span className="block truncate text-sheet-subtitle font-normal text-muted">
               {clip?.name ?? ""}
             </span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-[12px] font-semibold text-brand-text">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
             <span className="h-1.5 w-1.5 rounded-full bg-brand" />
             Editing
           </span>
@@ -118,6 +123,8 @@ function TrimBody({
   onStop,
   onApply,
   onCancel,
+  restoreEdit,
+  onDraft,
   mount,
   guardRef,
 }: Props & {
@@ -130,13 +137,23 @@ function TrimBody({
     const pos = getPosition();
     return pos && pos.key === "trim" ? pos.sourceTime : null;
   }, [getPosition]);
-  const [start, setStart] = useState(clip.start);
-  const [end, setEnd] = useState(clip.end);
-  const [volume, setVolume] = useState(clip.volume);
-  const [fadeIn, setFadeIn] = useState(clip.fadeIn);
-  const [fadeOut, setFadeOut] = useState(clip.fadeOut);
+  const [start, setStart] = useState(restoreEdit?.start ?? clip.start);
+  const [end, setEnd] = useState(restoreEdit?.end ?? clip.end);
+  const [volume, setVolume] = useState(restoreEdit?.volume ?? clip.volume);
+  const [fadeIn, setFadeIn] = useState(restoreEdit?.fadeIn ?? clip.fadeIn);
+  const [fadeOut, setFadeOut] = useState(restoreEdit?.fadeOut ?? clip.fadeOut);
+  // Report every change so the editor can keep it across a page refresh.
+  const draftRef = useRef(onDraft);
+  useEffect(() => {
+    draftRef.current = onDraft;
+  });
+  useEffect(() => {
+    draftRef.current?.({ start, end, volume, fadeIn, fadeOut });
+  }, [start, end, volume, fadeIn, fadeOut]);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
+  // Sound settings start folded so a first-time user sees only the essentials; the header still shows a summary.
+  const [soundOpen, setSoundOpen] = useState(false);
 
   const maxZoom = Math.max(1, duration / Math.min(duration, MIN_SPAN));
   const span = duration / zoom;
@@ -265,11 +282,11 @@ function TrimBody({
               boxShadow: "var(--shadow-card)",
             }}
           >
-            <span className="text-[17px] opacity-80">{icon}</span>
-            <span className="text-[15px] font-bold">{word}</span>
+            <span className="text-tile-icon opacity-80">{icon}</span>
+            <span className="text-section-title font-bold">{word}</span>
             {count > 0 && (
               <span
-                className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-[12px] font-bold leading-none tabular-nums"
+                className="grid h-[20px] min-w-[20px] place-items-center rounded-full px-1.5 text-badge font-bold leading-none tabular-nums"
                 style={{
                   background:
                     "color-mix(in srgb, var(--brand) 16%, transparent)",
@@ -284,8 +301,8 @@ function TrimBody({
       </div>
 
       <div className="-mb-1.5 flex items-center justify-between">
-        <span className="text-[15px] font-bold">Audio Waveform</span>
-        <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
+        <span className="text-section-title font-bold">Audio Waveform</span>
+        <span className="inline-flex items-center gap-1.5 text-hint text-muted">
           <SearchOutlined />
           Zoom {zoom.toFixed(1)}×
         </span>
@@ -311,7 +328,7 @@ function TrimBody({
         getPlayhead={getPlayhead}
         label="Drag the handles to choose what to keep"
       />
-      <div className="-mt-1.5 flex justify-between text-[12px] tabular-nums text-muted">
+      <div className="-mt-1.5 flex justify-between text-caption tabular-nums text-muted">
         <span>{formatTime(viewFrom, true)}</span>
         <span>{formatTime(viewFrom + span, true)}</span>
       </div>
@@ -320,7 +337,7 @@ function TrimBody({
       {maxZoom > 1.05 && (
         <div className="-mt-1 flex flex-col gap-0.5">
           <div className="flex items-center gap-2.5">
-            <ZoomOutOutlined className="text-[16px] text-muted" />
+            <ZoomOutOutlined className="text-subtitle text-muted" />
             <Slider
               className="player-slider !my-1.5 min-w-0 flex-1"
               min={1}
@@ -331,11 +348,11 @@ function TrimBody({
               tooltip={{ open: false }}
               aria-label="Zoom"
             />
-            <ZoomInOutlined className="text-[16px] text-muted" />
+            <ZoomInOutlined className="text-subtitle text-muted" />
           </div>
           {zoom > 1.05 && (
             <div className="flex items-center gap-2.5">
-              <span className="w-4 shrink-0 text-center text-[13px] text-muted">
+              <span className="w-4 shrink-0 text-center text-hint text-muted">
                 ↔
               </span>
               <Slider
@@ -369,23 +386,23 @@ function TrimBody({
                 className="mb-2 w-full cursor-pointer border-0 bg-transparent p-0 text-fg"
                 aria-label={`Show the ${which} handle`}
               >
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                <div className="text-overline-sm font-semibold uppercase tracking-wider text-muted">
                   {which === "start" ? "Start" : "End"}
                 </div>
-                <div className="text-[17px] font-bold leading-tight tabular-nums">
+                <div className="text-value font-bold leading-tight tabular-nums">
                   {formatTime(value, true)}
                 </div>
               </button>
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
-                  className="!h-8 !min-w-0 !px-0 !text-[13px]"
+                  className="!h-8 !min-w-0 !px-0 !text-button-xs"
                   onClick={() => nudge(which, -0.1)}
                   aria-label={`${which} 0.1 seconds earlier`}
                 >
                   −0.1s
                 </Button>
                 <Button
-                  className="!h-8 !min-w-0 !px-0 !text-[13px]"
+                  className="!h-8 !min-w-0 !px-0 !text-button-xs"
                   onClick={() => nudge(which, 0.1)}
                   aria-label={`${which} 0.1 seconds later`}
                 >
@@ -397,57 +414,85 @@ function TrimBody({
         })}
       </div>
 
-      {/* Sound settings */}
+      {/* Sound settings (folded by default) */}
       <div
-        className="rounded-xl border border-line bg-surface px-3 pb-1 pt-2.5"
+        className={`rounded-xl border border-line bg-surface px-3 pt-2.5 ${soundOpen ? "pb-1" : "pb-2.5"}`}
         style={{ boxShadow: "var(--shadow-card)" }}
       >
-        <div className="mb-2 flex items-center gap-2 text-[14px] font-bold">
-          <span className="grid h-6 w-6 place-items-center rounded-md bg-brand/15 text-[13px] text-brand-text">
+        <button
+          type="button"
+          aria-expanded={soundOpen}
+          aria-controls="sound-settings-body"
+          onClick={() => setSoundOpen((o) => !o)}
+          className={`flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-fg ${soundOpen ? "mb-2" : ""}`}
+        >
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-brand/15 text-small text-brand-text">
             <AudioOutlined />
           </span>
-          Sound Settings
-        </div>
-        <div onPointerDownCapture={remember}>
-          <SoundSlider
-            icon={<SoundOutlined />}
-            label="Volume"
-            min={0}
-            max={150}
-            step={5}
-            value={Math.round(volume * 100)}
-            format={(v) => `${v}%`}
-            onChange={(v) => {
-              onStop();
-              setVolume(v / 100);
-            }}
+          <span className="shrink-0 text-section-title-sm font-bold">
+            Sound Settings
+          </span>
+          {!soundOpen && (
+            <span className="min-w-0 flex-1 truncate text-card-meta-sm text-muted">
+              {Math.round(volume * 100)}% ·{" "}
+              {fadeInShown > 0 || fadeOutShown > 0
+                ? [
+                    fadeInShown > 0 && `fade in ${fadeInShown.toFixed(1)}s`,
+                    fadeOutShown > 0 && `fade out ${fadeOutShown.toFixed(1)}s`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : "no fades"}
+            </span>
+          )}
+          <DownOutlined
+            className={`ml-auto shrink-0 text-caption text-muted transition-transform ${soundOpen ? "rotate-180" : ""}`}
           />
-        </div>
-        <FadeRow
-          label="Fade in"
-          note="Gradually increase volume"
-          value={fadeInShown}
-          max={fadeMax}
-          onBegin={remember}
-          onChange={(v) => {
-            onStop();
-            setFadeIn(v);
-          }}
-        />
-        <FadeRow
-          label="Fade out"
-          note="Gradually decrease volume"
-          value={fadeOutShown}
-          max={fadeMax}
-          onBegin={remember}
-          onChange={(v) => {
-            onStop();
-            setFadeOut(v);
-          }}
-        />
-        {volume > 1 && (
-          <div className="pb-1 text-[12px] text-muted">
-            Above 100% can sound distorted on loud audio.
+        </button>
+        {soundOpen && (
+          <div id="sound-settings-body">
+            <div onPointerDownCapture={remember}>
+              <SoundSlider
+                icon={<SoundOutlined />}
+                label="Volume"
+                min={0}
+                max={150}
+                step={5}
+                value={Math.round(volume * 100)}
+                format={(v) => `${v}%`}
+                onChange={(v) => {
+                  onStop();
+                  setVolume(v / 100);
+                }}
+              />
+            </div>
+            <FadeRow
+              label="Fade in"
+              note="Gradually increase volume"
+              value={fadeInShown}
+              max={fadeMax}
+              onBegin={remember}
+              onChange={(v) => {
+                onStop();
+                setFadeIn(v);
+              }}
+            />
+            <FadeRow
+              label="Fade out"
+              note="Gradually decrease volume"
+              value={fadeOutShown}
+              max={fadeMax}
+              onBegin={remember}
+              onChange={(v) => {
+                onStop();
+                setFadeOut(v);
+              }}
+            />
+            {volume > 1 && (
+              <div className="pb-1 text-card-meta-sm text-muted">
+                Above 100% can sound distorted on loud audio.
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -455,12 +500,14 @@ function TrimBody({
       {/* What will be kept */}
       <div className="rounded-xl bg-brand/10 px-3 py-2.5">
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand/15 text-[18px] text-brand">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand/15 text-tile-icon-lg text-brand">
             <CustomerServiceFilled />
           </span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-[12px] text-muted">Selected Audio</span>
-            <span className="block whitespace-nowrap text-[19px] font-bold tabular-nums">
+            <span className="block text-card-meta-sm text-muted">
+              Selected Audio
+            </span>
+            <span className="block whitespace-nowrap text-value-lg font-bold tabular-nums">
               {formatTime(length, true)}
             </span>
           </span>
@@ -494,11 +541,11 @@ function TrimBody({
               style={{ width: `${retained}%`, background: "var(--brand-grad)" }}
             />
           </span>
-          <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">
+          <span className="shrink-0 whitespace-nowrap text-card-caption text-muted">
             Original {formatTime(duration, true)}
           </span>
           <span
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-badge-sm font-semibold"
             style={{ background: "rgba(34,160,90,.14)", color: "#1f8a50" }}
           >
             <CheckCircleFilled />
@@ -571,10 +618,10 @@ function SoundSlider({
       className="flex items-center gap-2.5 py-2"
       style={{ borderTop: "1px solid var(--line)" }}
     >
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-[14px]">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-compact">
         {icon}
       </span>
-      <span className="w-[52px] shrink-0 text-[13px] font-medium">{label}</span>
+      <span className="w-[52px] shrink-0 text-small font-medium">{label}</span>
       <Slider
         className="player-slider !my-1 min-w-0 flex-1"
         min={min}
@@ -585,7 +632,7 @@ function SoundSlider({
         tooltip={{ open: false }}
         aria-label={label}
       />
-      <span className="w-11 shrink-0 text-right text-[13px] font-bold tabular-nums">
+      <span className="w-11 shrink-0 text-right text-small font-bold tabular-nums">
         {format(value)}
       </span>
     </div>
@@ -612,15 +659,15 @@ function FadeRow({
   return (
     <div style={{ borderTop: "1px solid var(--line)" }} className="py-2">
       <div className="flex items-center gap-2.5">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-[14px]">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-compact">
           <BarChartOutlined />
         </span>
         <span className="min-w-0 flex-1 leading-tight">
-          <span className="block text-[13px] font-medium">{label}</span>
-          <span className="block text-[11px] text-muted">{note}</span>
+          <span className="block text-small font-medium">{label}</span>
+          <span className="block text-tiny text-muted">{note}</span>
         </span>
         <span
-          className={`text-[12px] font-semibold tabular-nums ${on ? "text-brand-text" : "text-muted"}`}
+          className={`text-caption font-semibold tabular-nums ${on ? "text-brand-text" : "text-muted"}`}
         >
           {on ? `${value.toFixed(1)}s` : "Off"}
         </span>

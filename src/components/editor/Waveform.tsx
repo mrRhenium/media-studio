@@ -107,6 +107,9 @@ export default function Waveform({
     const dim = read("--wave-dim", "currentColor");
     const second = read("--brand-alt", "currentColor");
     const onBrand = read("--brand-contrast", "#ffffff");
+    const brand = read("--brand", "#ee6a1f");
+    const halo = read("--surface", "#ffffff");
+    const line = read("--fg", "#16142a");
 
     const mid = height / 2;
     if (peaks && peaks.length > 0) {
@@ -148,15 +151,33 @@ export default function Waveform({
     if (markerMode) {
       if (marker! >= viewStart - 0.001 && marker! <= viewEnd + 0.001) {
         const x = ((marker! - viewStart) / span) * width;
-        g.fillStyle = onBrand;
+        // White halo + dark core so the line stands out on both light and dark waveforms (and over any bar color).
+        g.fillStyle = halo;
+        g.fillRect(x - 3.5, 0, 7, height);
+        g.fillStyle = line;
         g.fillRect(x - 1.5, 0, 3, height);
-        g.fillStyle = onBrand;
-        g.beginPath();
-        g.arc(x, 9, 7, 0, Math.PI * 2);
-        g.fill();
-        g.beginPath();
-        g.arc(x, height - 9, 7, 0, Math.PI * 2);
-        g.fill();
+        // Round handles at the top and bottom, with arrows to show the marker can be dragged sideways.
+        for (const y of [13, height - 13]) {
+          g.fillStyle = brand;
+          g.strokeStyle = halo;
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(x, y, 9, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+          g.strokeStyle = onBrand;
+          g.lineWidth = 1.6;
+          g.lineCap = "round";
+          g.lineJoin = "round";
+          g.beginPath();
+          g.moveTo(x - 1.5, y - 3.5);
+          g.lineTo(x - 5, y);
+          g.lineTo(x - 1.5, y + 3.5);
+          g.moveTo(x + 1.5, y - 3.5);
+          g.lineTo(x + 5, y);
+          g.lineTo(x + 1.5, y + 3.5);
+          g.stroke();
+        }
       }
     } else if (interactive) {
       for (const t of [selStart!, selEnd!]) {
@@ -307,7 +328,7 @@ export default function Waveform({
       />
       <div
         ref={head}
-        className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-white"
+        className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-fg shadow-[0_0_0_1.5px_var(--surface)]"
         style={{ display: "none", boxShadow: "0 0 6px rgba(0,0,0,.6)" }}
       />
     </div>

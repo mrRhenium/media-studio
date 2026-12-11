@@ -61,8 +61,8 @@ export default function FilterDrawer({
       open={open}
       onClose={onClose}
       title={
-        <span className="flex items-center gap-2.5 text-[18px] font-bold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-modal-title font-bold">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <FilterOutlined />
           </span>
           Filter Projects
@@ -96,7 +96,7 @@ export default function FilterDrawer({
             onChange={(v) => set({ categories: v })}
           />
           {categories.length === 0 && (
-            <div className="mt-1.5 text-[13px] text-muted">
+            <div className="mt-1.5 text-hint text-muted">
               No categories yet. Move a project into a new one from its ⋮ menu.
             </div>
           )}
@@ -123,7 +123,7 @@ export default function FilterDrawer({
           {/* Always shown, but only usable after choosing "Date picker". */}
           <div className="mt-3 grid grid-cols-2 gap-3">
             <div className="min-w-0">
-              <div className="mb-1 text-[15px] font-medium">From</div>
+              <div className="mb-1 text-field-label-lg font-medium">From</div>
               <DatePicker
                 className="w-full"
                 size="large"
@@ -145,7 +145,7 @@ export default function FilterDrawer({
               />
             </div>
             <div className="min-w-0">
-              <div className="mb-1 text-[15px] font-medium">To</div>
+              <div className="mb-1 text-field-label-lg font-medium">To</div>
               <DatePicker
                 className="w-full"
                 size="large"
@@ -169,8 +169,8 @@ export default function FilterDrawer({
             </div>
           </div>
           {/* A short line saying what the dates will do. */}
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-brand/10 px-3 py-2.5 text-[14px] text-muted">
-            <InfoCircleOutlined className="text-[15px]" />
+          <div className="mt-3 flex items-center gap-2 rounded-lg bg-brand/10 px-3 py-2.5 text-message-sm text-muted">
+            <InfoCircleOutlined className="text-body" />
             {datesOn && (draft.from || draft.to)
               ? `Projects created ${draft.from ? `from ${draft.from.format("D MMM YYYY")} ` : ""}${draft.to ? `to ${draft.to.format("D MMM YYYY")}` : ""}`.trim()
               : "Select a date range to filter projects"}
@@ -189,8 +189,8 @@ function SectionTitle({
   children: React.ReactNode;
 }) {
   return (
-    <div className="mb-2 flex items-center gap-2 text-[16px] font-bold">
-      <span className="text-[17px]">{icon}</span>
+    <div className="mb-2 flex items-center gap-2 text-section-title-lg font-bold">
+      <span className="text-tile-icon">{icon}</span>
       {children}
     </div>
   );
@@ -213,7 +213,7 @@ function Chip({
       onClick={onClick}
       aria-pressed={selected}
       style={selected ? { background: "var(--brand-grad)" } : undefined}
-      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[15px] font-semibold ${
+      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-chip font-semibold ${
         selected
           ? "border-transparent text-brand-contrast"
           : "border-line bg-surface text-fg"
@@ -273,7 +273,7 @@ function CategorySelect({
             />
           </div>
           {options.length === 0 ? (
-            <div className="px-3 py-4 text-center text-[15px] text-muted">
+            <div className="px-3 py-4 text-center text-message text-muted">
               No category found
             </div>
           ) : (
@@ -292,7 +292,7 @@ function CategorySelect({
                   : "border-line bg-surface"
               }`}
             >
-              {on && <CheckOutlined className="text-[10px]" />}
+              {on && <CheckOutlined className="text-micro" />}
             </span>
             <span className={`truncate ${on ? "font-semibold" : ""}`}>
               {o.label}

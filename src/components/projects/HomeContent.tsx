@@ -72,7 +72,7 @@ export default function HomeContent() {
             "linear-gradient(180deg, color-mix(in srgb, var(--brand) 9%, transparent) 0%, transparent 60%)",
         }}
       >
-        <h1 className="m-0 text-[1.65rem] max-[381px]:text-[1.4rem] font-bold leading-tight tracking-tight text-fg sm:text-4xl">
+        <h1 className="m-0 text-hero max-[381px]:text-hero-sm font-bold leading-tight tracking-tight text-fg sm:text-display-xl">
           Cut &amp;{" "}
           <span
             className="bg-clip-text text-transparent"
@@ -81,12 +81,12 @@ export default function HomeContent() {
             merge audio
           </span>
         </h1>
-        <p className="mx-auto mb-0 mt-2 max-w-sm text-[16px] max-[381px]:text-[13px] leading-snug text-muted">
+        <p className="mx-auto mb-0 mt-2 max-w-sm text-subtitle max-[381px]:text-small leading-snug text-muted">
           Trim songs, voice notes and ringtones, put them in order and save them
           as one file.
         </p>
 
-        <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 text-left text-[14px] max-[381px]:gap-x-2 max-[381px]:text-[12px] max-[340px]:text-[11px] text-fg">
+        <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 text-left text-compact max-[381px]:gap-x-2 max-[381px]:text-caption max-[340px]:text-tiny text-fg">
           {[
             "Free, no sign-up",
             "Works offline",
@@ -111,7 +111,7 @@ export default function HomeContent() {
           loading={creating}
           disabled={broken}
           onClick={newProject}
-          className="!h-11 !border-0 !text-sm !font-bold"
+          className="!h-11 !border-0 !text-button !leading-sm !font-bold"
           style={{
             background: "var(--brand-grad)",
             color: "var(--brand-contrast)",
@@ -131,7 +131,7 @@ export default function HomeContent() {
               aria-label="Search your projects"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="!h-11 !min-w-0 !flex-1 !rounded-xl !bg-surface !text-[16px]"
+              className="!h-11 !min-w-0 !flex-1 !rounded-xl !bg-surface !text-button-lg"
               style={{ boxShadow: "var(--shadow-card)" }}
             />
             <Badge

@@ -23,10 +23,10 @@ export default function SiteHeader() {
             className="h-9 w-9 rounded-[22%]"
           />
           <span className="flex flex-col leading-none">
-            <span className="font-brand text-xl font-semibold leading-[1.1] tracking-tight text-fg">
+            <span className="font-brand text-site-brand font-semibold leading-[1.1] tracking-tight text-fg">
               {APP_NAME}
             </span>
-            <span className="mt-px whitespace-nowrap text-[11px] font-medium leading-tight tracking-wide text-muted">
+            <span className="mt-px whitespace-nowrap text-site-tagline font-medium leading-tight tracking-wide text-muted">
               {POWERED_BY}
             </span>
           </span>

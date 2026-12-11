@@ -112,7 +112,7 @@ export default function LowSpaceModal({
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{project.name}</div>
-                  <div className="text-xs text-muted">
+                  <div className="text-card-meta leading-xs text-muted">
                     {formatBytes(sizeBytes)} · edited{" "}
                     {timeAgo(project.updatedAt)}
                   </div>

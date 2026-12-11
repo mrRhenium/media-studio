@@ -51,7 +51,7 @@ export default function ConfirmModal({
       title={
         <span className="flex items-center gap-2.5">
           <span
-            className={`grid h-8 w-8 place-items-center rounded-xl text-base ${danger ? "" : "bg-brand/15 text-brand-text"}`}
+            className={`grid h-8 w-8 place-items-center rounded-xl text-tile-icon leading-base ${danger ? "" : "bg-brand/15 text-brand-text"}`}
             style={
               danger
                 ? {
@@ -68,9 +68,9 @@ export default function ConfirmModal({
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="text-[15px] leading-snug text-muted">
+        <div className="text-message leading-snug text-muted">
           {subject && (
-            <div className="mb-1 break-words text-[16px] font-semibold text-fg">
+            <div className="mb-1 break-words text-card-title font-semibold text-fg">
               {subject}
             </div>
           )}

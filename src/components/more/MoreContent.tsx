@@ -72,13 +72,13 @@ export default function MoreContent() {
     <>
       <header className="border-b border-line bg-surface">
         <div className="mx-auto w-full max-w-3xl px-4 py-3 sm:px-6">
-          <h1 className="m-0 flex items-center gap-2 text-[18px] font-bold leading-tight text-fg">
-            <span className="text-[21px] text-brand">
+          <h1 className="m-0 flex items-center gap-2 text-page-title font-bold leading-tight text-fg">
+            <span className="text-headline-lg text-brand">
               <MoreIcon />
             </span>{" "}
             More
           </h1>
-          <p className="m-0 mt-1 text-[14px] leading-snug text-muted">
+          <p className="m-0 mt-1 text-message-sm leading-snug text-muted">
             Your categories and app preferences.
           </p>
         </div>
@@ -92,7 +92,7 @@ export default function MoreContent() {
           aria-label="Search More"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="!h-10 !rounded-xl !bg-soft !text-[13px]"
+          className="!h-10 !rounded-xl !bg-soft !text-small"
         />
 
         <div className="flex flex-col gap-2.5">
@@ -104,12 +104,12 @@ export default function MoreContent() {
               className="flex w-full cursor-pointer items-center gap-3.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-fg"
               style={{ boxShadow: "var(--shadow-card)" }}
             >
-              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-[18px] text-brand-text">
+              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon-lg text-brand-text">
                 {item.icon}
                 {/* Recycle Bin: how many items are waiting, as a badge on the icon */}
                 {item.key === "bin" && binCount > 0 && (
                   <span
-                    className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold leading-none tabular-nums"
+                    className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full px-1 text-badge-sm font-bold leading-none tabular-nums"
                     style={{
                       background: "#e5412d",
                       color: "#ffffff",
@@ -122,16 +122,16 @@ export default function MoreContent() {
                 )}
               </span>
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-[15px] font-bold">
+                <span className="block text-section-title font-bold">
                   {item.title}
                 </span>
-                <span className="mt-0.5 block text-[12px] text-muted">
+                <span className="mt-0.5 block text-card-meta-sm text-muted">
                   {item.key === "bin"
                     ? `${binCount > 0 ? `${binCount} item${binCount === 1 ? "" : "s"}` : "Empty"} · kept for 7 days`
                     : item.description}
                 </span>
               </span>
-              <RightOutlined className="text-[12px] text-muted" />
+              <RightOutlined className="text-caption text-muted" />
             </button>
           ))}
           {!q && (
@@ -140,7 +140,7 @@ export default function MoreContent() {
               onClick={() => setOpen("help")}
               className="mt-1 flex w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-brand/10 px-3.5 py-3.5 text-left text-fg"
             >
-              <span className="text-[22px] text-brand">
+              <span className="text-metric text-brand">
                 <BulbOutlined />
               </span>
               <span
@@ -148,16 +148,16 @@ export default function MoreContent() {
                 style={{ borderLeft: "1.5px solid var(--brand)", opacity: 0.5 }}
               />
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block text-[14px] font-bold">Need Help?</span>
-                <span className="mt-0.5 block text-[12px] text-muted">
+                <span className="block text-section-title-sm font-bold">Need Help?</span>
+                <span className="mt-0.5 block text-card-meta-sm text-muted">
                   Tips for using MediaStudio.
                 </span>
               </span>
-              <QuestionCircleOutlined className="text-[18px] text-brand" />
+              <QuestionCircleOutlined className="text-heading text-brand" />
             </button>
           )}
           {shown.length === 0 && (
-            <p className="m-0 py-8 text-center text-[14px] text-muted">
+            <p className="m-0 py-8 text-center text-message-sm text-muted">
               Nothing matches “{query.trim()}”.
             </p>
           )}

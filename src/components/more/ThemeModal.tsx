@@ -22,8 +22,8 @@ export default function ThemeModal({ open, onClose }: Props) {
       closable={false}
       width={420}
       title={
-        <span className="flex items-center gap-2.5 text-[18px] font-bold">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-[17px] text-brand-text">
+        <span className="flex items-center gap-2.5 text-modal-title font-bold">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
             <BgColorsOutlined />
           </span>
           App Theme
@@ -56,7 +56,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex flex-col gap-3.5 pt-1">
-      <p className="m-0 text-[14px] text-muted">
+      <p className="m-0 text-message-sm text-muted">
         Personalize how MediaStudio looks.
       </p>
 
@@ -80,15 +80,15 @@ function Body({ onClose }: { onClose: () => void }) {
             >
               <Preview dark={o.id === "dark"} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[16px] font-bold leading-tight">
+                <span className="block text-card-title font-bold leading-tight">
                   {o.title}
                 </span>
-                <span className="mt-0.5 block text-[13px] leading-snug text-muted">
+                <span className="mt-0.5 block text-card-meta leading-snug text-muted">
                   {o.text}
                 </span>
                 {theme === o.id && (
                   <span
-                    className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+                    className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-badge font-semibold ${
                       on ? "bg-brand/20 text-brand-text" : "bg-soft text-muted"
                     }`}
                   >
@@ -97,7 +97,7 @@ function Body({ onClose }: { onClose: () => void }) {
                 )}
               </span>
               <span
-                className={`grid h-6 w-6 shrink-0 place-items-center self-start rounded-full text-[12px] ${
+                className={`grid h-6 w-6 shrink-0 place-items-center self-start rounded-full text-badge ${
                   on
                     ? "bg-brand text-brand-contrast"
                     : "border-2 border-line text-transparent"

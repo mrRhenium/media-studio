@@ -91,10 +91,10 @@ function PickerBody({
         className="flex items-center gap-2.5 px-3.5 py-2.5"
         style={{ borderBottom: "1px solid var(--line)" }}
       >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon leading-base text-brand-text">
           <FolderOpenOutlined />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">
+        <span className="min-w-0 flex-1 truncate text-modal-title-sm font-bold">
           Move to category
         </span>
         <Button
@@ -111,7 +111,7 @@ function PickerBody({
       </div>
 
       <div className="flex flex-col gap-3 p-3.5">
-        <div className="truncate text-[14px] text-muted">
+        <div className="truncate text-card-meta-lg text-muted">
           Move <b className="font-semibold text-fg">{project.name}</b> to:
         </div>
 
@@ -125,7 +125,7 @@ function PickerBody({
                 disabled={busy}
                 onClick={() => setSelected(row.id)}
                 aria-pressed={isSelected}
-                className="flex w-full cursor-pointer items-center gap-2.5 border-0 px-3 py-2.5 text-left text-[16px] text-fg"
+                className="flex w-full cursor-pointer items-center gap-2.5 border-0 px-3 py-2.5 text-left text-card-title text-fg"
                 style={{
                   borderTop: i > 0 ? "1px solid var(--line)" : undefined,
                   background: isSelected
@@ -134,7 +134,7 @@ function PickerBody({
                 }}
               >
                 <span
-                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[14px] ${
+                  className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-compact ${
                     isSelected
                       ? "bg-brand/20 text-brand-text"
                       : "bg-soft text-muted"
@@ -152,7 +152,7 @@ function PickerBody({
                   {row.label}
                 </span>
                 <span
-                  className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-[10px]"
+                  className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-micro"
                   style={
                     isSelected
                       ? {
@@ -218,7 +218,7 @@ function NewCategoryModal({
       closable={false}
       title={
         <span className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-base text-brand-text">
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-brand/15 text-tile-icon leading-base text-brand-text">
             <FolderAddOutlined />
           </span>
           New category
@@ -257,7 +257,7 @@ function NewCategoryBody({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <div className="mb-1.5 text-[14px] text-muted">Category name</div>
+        <div className="mb-1.5 text-field-label text-muted">Category name</div>
         <Input
           autoFocus
           size="large"
@@ -273,7 +273,7 @@ function NewCategoryBody({
           onPressEnter={() => void save()}
           disabled={busy}
         />
-        <div className="mt-1 flex justify-between gap-2 text-xs tabular-nums text-muted">
+        <div className="mt-1 flex justify-between gap-2 text-hint leading-xs tabular-nums text-muted">
           <span className="text-[#ff4d4f]">{error}</span>
           <span>
             {name.length} / {MAX_CATEGORY_NAME}

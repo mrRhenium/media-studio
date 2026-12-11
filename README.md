@@ -44,3 +44,14 @@ Crashes or "out of memory" with large files (especially iPhone Safari), projects
 2. (done) Per-clip volume and fade in/out controls, undo/redo (50 steps, this session only) and splitting a clip into two. Still to do: crossfade, M4A export, ringtone presets.
 3. Driven by feedback: OPFS, partial decoding of long clips, loudness normalising, project backup file.
 # media-studio
+
+## Typography (font sizes)
+
+Every font size lives in one block at the top of `src/app/globals.css` ("TYPOGRAPHY"), the same way the brand color and corner radius do.
+
+- **Scale** (`--fs-micro` … `--fs-display-xl`): the only place a pixel value is written.
+- **Roles** (`--fs-card-title`, `--fs-modal-title`, `--fs-hint`, `--fs-button`, …): what a size is *for*. Each role points at a scale step.
+- Components use roles as Tailwind classes: `text-card-title`, `text-modal-title`, `text-hint`, `text-button-lg`, `text-tile-icon`, and so on. Ant Design's own text (`--fs-ui`, `--fs-button`) is read from the same tokens by `src/lib/brand.ts`.
+- To resize one kind of thing everywhere, edit its role line. To retune a whole step, edit the scale line.
+- Don't write `text-[15px]`, `text-sm` or `fontSize: 16`: ESLint fails on them. If no role fits, add a role in `globals.css` (and its `--text-*` alias in the `@theme` block), don't hard-code a size.
+- Weight, letter spacing and line height are not tokens; keep using normal Tailwind classes for those.
