@@ -324,6 +324,58 @@ export const DEFAULT_TEXT_SIZE = 0.07;
 export const DEFAULT_STICKER_SIZE = 0.16;
 export const MIN_OVERLAY_SECONDS = 0.3;
 
+/** The values of a text or sticker `t` seconds into the video: its own, or between its two keyframes when it moves. */
+export function overlayAt(o: Overlay, t: number): Overlay {
+  const to = o.to;
+  if (!to) return o;
+  const p = Math.min(
+    1,
+    Math.max(0, (t - o.start) / Math.max(0.01, o.duration)),
+  );
+  const k = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p); // eases in and out
+  const mix = (a: number, b: number) => a + (b - a) * k;
+  return {
+    ...o,
+    x: mix(o.x, to.x),
+    y: mix(o.y, to.y),
+    size: mix(o.size, to.size),
+    opacity: mix(o.opacity ?? 1, to.opacity),
+  };
+}
+
+/* ------------------------------- green screen ------------------------------- */
+
+const hex3 = (c: string) => {
+  const n = parseInt(c.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255] as const;
+};
+const cbcr = (r: number, g: number, b: number) =>
+  [
+    -0.168736 * r - 0.331264 * g + 0.5 * b,
+    0.5 * r - 0.418688 * g - 0.081312 * b,
+  ] as const;
+
+/**
+ * Makes the pixels close to the key colour see-through. Distance is measured in colour only (not brightness), so
+ * the shadows on a green screen go too. Used by the preview and the export alike.
+ */
+export function applyChromaKey(
+  data: Uint8ClampedArray,
+  key: { color: string; similarity: number; smooth: number },
+) {
+  const [kr, kg, kb] = hex3(key.color);
+  const [kcb, kcr] = cbcr(kr, kg, kb);
+  const lo = key.similarity * 120;
+  const hi = lo + Math.max(1, key.smooth * 120);
+  for (let i = 0; i < data.length; i += 4) {
+    const [cb, cr] = cbcr(data[i], data[i + 1], data[i + 2]);
+    const d = Math.hypot(cb - kcb, cr - kcr);
+    if (d >= hi) continue;
+    const a = d <= lo ? 0 : (d - lo) / (hi - lo);
+    data[i + 3] = Math.round(data[i + 3] * a);
+  }
+}
+
 /** The sticker picker. */
 export const STICKERS = [
   "😀",

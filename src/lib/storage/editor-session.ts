@@ -1,4 +1,4 @@
-import type { AudioTrack, Clip, Overlay } from "@/types";
+import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 
 /**
  * What the editor remembers across a page refresh, per project and per browser tab (sessionStorage):
@@ -26,6 +26,8 @@ export interface EditorSession {
     clips: Clip[];
     overlays?: Overlay[];
     audioTracks?: AudioTrack[];
+    pips?: Pip[];
+    ratio?: VideoRatio;
     isNew: boolean;
   };
   sheet?: SessionSheet | null;

@@ -1,8 +1,8 @@
 "use client";
 
-import { CloseOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, CloseOutlined } from "@ant-design/icons";
 import { Button, type DrawerProps } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -181,4 +181,105 @@ export function useSheetFooterSlot() {
     slot: <div ref={setEl} />,
     mount: (node: React.ReactNode) => (el ? createPortal(node, el) : null),
   };
+}
+
+/**
+ * A full page for a long task (Edit Clip, Split Clip): a header with a Back button on the left (no close button),
+ * the content, and a footer bar. It covers the whole screen. The phone's own Back button (or the browser's) leaves
+ * it too, the same as the header's, by way of one history entry that is added while it is open.
+ */
+export function SheetPage({
+  open,
+  onBack,
+  icon,
+  title,
+  subtitle,
+  badge,
+  footer,
+  children,
+}: {
+  open: boolean;
+  /** Back was pressed. It may ask a question first; the page stays until `open` turns false. */
+  onBack: () => void;
+  icon: React.ReactNode;
+  title: string;
+  subtitle?: string;
+  badge?: React.ReactNode;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const backRef = useRef(onBack);
+  useEffect(() => {
+    backRef.current = onBack;
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const mark = { ...(window.history.state ?? {}), sheetPage: true };
+    window.history.pushState(mark, "");
+    const onPop = (e: PopStateEvent) => {
+      if (e.state?.sheetPage) return; // still on our own entry
+      // Back was pressed: stay here until the page decides (it may ask about unsaved changes first).
+      window.history.pushState(mark, "");
+      backRef.current();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector(".ant-modal-wrap"))
+        backRef.current();
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("keydown", onKey);
+      // Closing the page takes its history entry away again.
+      if (window.history.state?.sheetPage) window.history.back();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-label={title}
+      className="fixed inset-0 z-[990] flex flex-col bg-surface"
+    >
+      <header
+        className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-2 py-2"
+        style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+      >
+        <button
+          type="button"
+          onClick={() => backRef.current()}
+          aria-label="Back"
+          className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-heading text-fg hover:bg-fg/5"
+        >
+          <ArrowLeftOutlined />
+        </button>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-sheet-title font-bold">{title}</span>
+          {subtitle && (
+            <span className="block truncate text-sheet-subtitle font-normal text-muted">
+              {subtitle}
+            </span>
+          )}
+        </span>
+        {badge}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-[14px] pb-3.5 pt-3">
+        {children}
+      </div>
+      {footer && (
+        <footer
+          className="shrink-0 border-t border-line bg-surface"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          {footer}
+        </footer>
+      )}
+    </div>
+  );
 }

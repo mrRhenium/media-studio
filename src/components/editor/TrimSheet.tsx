@@ -18,7 +18,7 @@ import {
   ZoomInOutlined,
   ZoomOutOutlined,
 } from "@ant-design/icons";
-import { Button, Drawer, Slider, Switch } from "antd";
+import { Button, Slider, Switch } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PlayPosition } from "@/lib/audio/player";
 import LeaveModal from "@/components/editor/LeaveModal";
@@ -26,7 +26,7 @@ import type { SheetMedia } from "@/components/editor/sheet-media";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
-  sheetProps,
+  SheetPage,
   useSheetFooterSlot,
 } from "@/components/ui/sheet";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
@@ -70,27 +70,16 @@ export default function TrimSheet(props: Props) {
   // The body tells us whether closing needs a question first (it knows if anything changed).
   const guard = useRef<(() => void) | null>(null);
   return (
-    <Drawer
-      {...sheetProps}
-      size="100dvh"
-      style={{ borderRadius: 0 }}
+    <SheetPage
       open={!!clip}
-      onClose={() => (guard.current ? guard.current() : onCancel())}
-      title={
-        <span className="flex w-full items-center gap-2.5 pr-9">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
-            <ScissorOutlined />
-          </span>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-sheet-title font-bold">Edit Clip</span>
-            <span className="block truncate text-sheet-subtitle font-normal text-muted">
-              {clip?.name ?? ""}
-            </span>
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-            Editing
-          </span>
+      onBack={() => (guard.current ? guard.current() : onCancel())}
+      icon={<ScissorOutlined />}
+      title="Edit Clip"
+      subtitle={clip?.name ?? ""}
+      badge={
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
+          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+          Editing
         </span>
       }
       footer={slot}
@@ -104,7 +93,7 @@ export default function TrimSheet(props: Props) {
           guardRef={guard}
         />
       )}
-    </Drawer>
+    </SheetPage>
   );
 }
 

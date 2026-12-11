@@ -25,10 +25,13 @@ import {
   edgesOf,
   fxAt,
   overlayActive,
+  overlayAt,
+  applyChromaKey,
 } from "@/lib/video/fx";
 import { openVideoTemp } from "@/lib/video/temp";
 import { decodeBlob } from "@/lib/audio/decode";
-import type { AudioTrack, Clip, Overlay } from "@/types";
+import { canvasAspect } from "@/lib/video/ratio";
+import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 
 export type VideoResolution = "original" | 1080 | 720 | 480;
 export type VideoQuality = "low" | "medium" | "high";
@@ -51,12 +54,20 @@ const CHUNK_SECONDS = 4;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 /** The picture size of the finished video: the shape of the first clip, no bigger than the chosen size. */
-export function outputSize(clips: Clip[], resolution: VideoResolution) {
+export function outputSize(
+  clips: Clip[],
+  resolution: VideoResolution,
+  shape?: VideoRatio,
+) {
   const first = clips.map(shownSize).find(Boolean);
-  const w = first?.width ?? 1280;
-  const h = first?.height ?? 720;
+  const cw = first?.width ?? 1280;
+  const ch = first?.height ?? 720;
+  // The shape comes from the chosen ratio (or the first clip); the size is never more than the first clip has.
+  const aspect = canvasAspect(clips, shape);
+  const w = aspect;
+  const h = 1;
   const portrait = h > w;
-  const shortSide = Math.min(w, h);
+  const shortSide = Math.min(cw, ch);
   const target =
     resolution === "original" ? shortSide : Math.min(resolution, shortSide);
   const ratio = Math.max(w, h) / Math.min(w, h);
@@ -85,6 +96,10 @@ export interface VideoExportOptions {
   overlays?: Overlay[];
   /** Music and voice-overs mixed in with the clips' own sound. */
   audioTracks?: AudioTrack[];
+  /** Videos on top of the main one (picture in picture). */
+  pips?: Pip[];
+  /** The shape of the finished video. */
+  ratio?: VideoRatio;
   resolution: VideoResolution;
   quality: VideoQuality;
   onProgress: (fraction: number) => void;
@@ -112,7 +127,10 @@ export async function canEncodeAudio(): Promise<boolean> {
 export const MAX_TRACK_SECONDS = 20 * 60;
 
 /** Decodes the music and gives back a function that adds its sound to a stretch of the finished video's sound. */
-async function prepareTracks(tracks: AudioTrack[], check: () => void) {
+async function prepareTracks(
+  tracks: Array<AudioTrack & { optional?: boolean }>,
+  check: () => void,
+) {
   const parts: Array<{ t: AudioTrack; a: Float32Array; b: Float32Array }> = [];
   for (const t of tracks) {
     if (t.end - t.start <= 0.01) continue;
@@ -126,6 +144,8 @@ async function prepareTracks(tracks: AudioTrack[], check: () => void) {
         b: buf.numberOfChannels > 1 ? buf.getChannelData(1) : a,
       });
     } catch {
+      // A video on top with no sound of its own is fine; music that can't be read is not.
+      if (t.optional) continue;
       throw new Error(`The music "${t.name}" can't be read on this browser.`);
     }
   }
@@ -173,7 +193,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     throw new Error(
       "This browser can't make videos yet. Please try Chrome, Edge or a recent Safari.",
     );
-  const { width, height } = outputSize(clips, opts.resolution);
+  const { width, height } = outputSize(clips, opts.resolution, opts.ratio);
   const quality = new Quality(opts.quality);
   const total = clips.reduce((s, c) => s + clipLength(c), 0);
 
@@ -229,12 +249,35 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     if (signal.aborted) throw aborted();
   };
 
-  const openClip = async (clip: Clip) => {
+  const openClip = async (clip: Pick<Clip, "fileId">) => {
     const blob = await getAudioBlob(clip.fileId);
     return new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
   };
 
+  // Each video on top gets its own reader, sized to the window it is drawn in.
+  const pips = opts.pips ?? [];
+  const pipReaders = new Map<
+    string,
+    { sink: CanvasSink; w: number; h: number; scratch?: OffscreenCanvas }
+  >();
+
   const videoPipeline = async () => {
+    for (const pip of pips) {
+      check();
+      const input = await openClip(pip);
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode()))
+        throw new Error(
+          `"${pip.name}" uses a video format this browser can't read for export.`,
+        );
+      const w = even(pip.width * width);
+      const h = even(w / pip.aspect);
+      pipReaders.set(pip.id, {
+        sink: new CanvasSink(track, { width: w, height: h, fit: "fill" }),
+        w,
+        h,
+      });
+    }
     let offset = 0;
     for (const [clipIndex, clip] of clips.entries()) {
       const speed = clipSpeed(clip);
@@ -302,8 +345,41 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         if (css && nativeFilter) g.filter = css;
         g.drawImage(picture, -drawW / 2, -drawH / 2, drawW, drawH);
         g.restore();
+        for (const pip of pips) {
+          if (ts < pip.at || ts >= pip.at + (pip.end - pip.start)) continue;
+          const reader = pipReaders.get(pip.id);
+          if (!reader) continue;
+          const shot = await reader.sink.getCanvas(pip.start + (ts - pip.at));
+          if (!shot) continue;
+          let src = shot.canvas as CanvasImageSource;
+          if (pip.chroma) {
+            reader.scratch ??= new OffscreenCanvas(reader.w, reader.h);
+            const sg = reader.scratch.getContext("2d", {
+              willReadFrequently: true,
+            });
+            if (sg) {
+              sg.clearRect(0, 0, reader.w, reader.h);
+              sg.drawImage(src, 0, 0, reader.w, reader.h);
+              const px = sg.getImageData(0, 0, reader.w, reader.h);
+              applyChromaKey(px.data, pip.chroma);
+              sg.putImageData(px, 0, 0);
+              src = reader.scratch;
+            }
+          }
+          g.save();
+          g.globalAlpha = pip.opacity;
+          g.drawImage(
+            src,
+            pip.x * width - reader.w / 2,
+            pip.y * height - reader.h / 2,
+            reader.w,
+            reader.h,
+          );
+          g.restore();
+        }
         for (const o of overlays)
-          if (overlayActive(o, ts)) drawOverlay(g, o, width, height);
+          if (overlayActive(o, ts))
+            drawOverlay(g, overlayAt(o, ts), width, height);
         await videoSource.add(
           ts,
           Math.min(frame.duration / speed, length - rel),
@@ -320,7 +396,28 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
 
   const audioPipeline = async () => {
     if (!audioSource) return;
-    const mix = await prepareTracks(opts.audioTracks ?? [], check);
+    const mix = await prepareTracks(
+      [
+        ...(opts.audioTracks ?? []),
+        // The sound of the videos on top is mixed in the same way.
+        ...(opts.pips ?? [])
+          .filter((p) => p.volume > 0)
+          .map((p) => ({
+            id: p.id,
+            fileId: p.fileId,
+            name: p.name,
+            sourceDuration: p.sourceDuration,
+            start: p.start,
+            end: p.end,
+            at: p.at,
+            volume: p.volume,
+            fadeIn: 0,
+            fadeOut: 0,
+            optional: true,
+          })),
+      ],
+      check,
+    );
     let sent = 0; // samples of sound sent so far, i.e. where the next piece begins in the finished video
     const send = async (l: Float32Array, r: Float32Array, n: number) => {
       mix?.(l, r, sent, n);

@@ -64,7 +64,7 @@ export default function VideoExportSheet({
   }, [open]);
 
   const total = project.clips.reduce((s, c) => s + clipLength(c), 0);
-  const size = outputSize(project.clips, resolution);
+  const size = outputSize(project.clips, resolution, project.ratio);
   const estimate = estimateVideoBytes(total, size, quality);
 
   async function start() {
@@ -85,6 +85,8 @@ export default function VideoExportSheet({
         clips: project.clips,
         overlays: project.overlays,
         audioTracks: project.audioTracks,
+        pips: project.pips,
+        ratio: project.ratio,
         resolution,
         quality,
         onProgress: setProgress,

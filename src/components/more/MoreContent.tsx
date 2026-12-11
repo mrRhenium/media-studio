@@ -167,7 +167,7 @@ export default function MoreContent() {
                   Need Help?
                 </span>
                 <span className="mt-0.5 block text-card-meta-sm text-muted">
-                  Tips for using MediaStudio.
+                  Tips for using KiNiStudio.
                 </span>
               </span>
               <QuestionCircleOutlined className="text-heading text-brand" />

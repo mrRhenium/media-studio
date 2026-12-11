@@ -24,7 +24,7 @@ let ran: Promise<void> | null = null;
 export function runStartupCheck(): Promise<void> {
   if (!ran) {
     ran = check().catch((err) => {
-      console.warn("[media-studio] start-up check failed", err);
+      console.warn("[KiNiStudio] start-up check failed", err);
     });
   }
   return ran;
@@ -56,6 +56,7 @@ async function check(): Promise<void> {
     live.flatMap((p) => [
       ...p.clips.map((c) => c.fileId),
       ...(p.audioTracks ?? []).map((t) => t.fileId),
+      ...(p.pips ?? []).map((t) => t.fileId),
     ]),
   );
   const remainingMetas = (await listFileMetas()).filter(
@@ -78,7 +79,7 @@ async function check(): Promise<void> {
   // 3. damaged projects
   const blobIds = new Set((await listAllBlobEntries()).map((b) => b.id));
   const changed = live.filter((p) => {
-    const damaged = [...p.clips, ...(p.audioTracks ?? [])].some(
+    const damaged = [...p.clips, ...(p.audioTracks ?? []), ...(p.pips ?? [])].some(
       (c) => !metaIds.has(c.fileId) || !blobIds.has(c.fileId),
     );
     if (damaged === !!p.damaged) return false;

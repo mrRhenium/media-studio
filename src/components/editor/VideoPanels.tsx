@@ -14,6 +14,7 @@ import {
 import { Slider } from "antd";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
+import { RATIOS } from "@/lib/video/ratio";
 import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
   DEFAULT_STICKER_SIZE,
@@ -34,11 +35,15 @@ import {
 } from "@/lib/video/fx";
 import type {
   AudioTrack,
+  ChromaKey,
   Clip,
   ClipAdjust,
   ClipFilter,
   ClipTransition,
   Overlay,
+  OverlayEnd,
+  Pip,
+  VideoRatio,
 } from "@/types";
 
 const SPEED_CHIPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
@@ -619,21 +624,24 @@ function Swatches({
   onPick,
   lead,
   disabled,
+  colors = TEXT_COLORS,
 }: {
   value: string | null;
   onPick: (c: string) => void;
+  /** The ready-made colours (the text colours when left out). */
+  colors?: readonly string[];
   /** Something that goes first in the row (a "None" button). */
   lead?: ReactNode;
   disabled?: boolean;
 }) {
-  const custom = value !== null && !TEXT_COLORS.includes(value);
+  const custom = value !== null && !colors.includes(value);
   return (
     <div
       className="-mx-1 flex items-center gap-2.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       style={{ opacity: disabled ? 0.45 : 1 }}
     >
       {lead}
-      {TEXT_COLORS.map((c) => (
+      {colors.map((c) => (
         <button
           key={c}
           type="button"
@@ -1379,6 +1387,472 @@ export function VoicePanel({
         </div>
       </div>
       {error && <div className="px-1 text-hint text-danger">{error}</div>}
+    </Panel>
+  );
+}
+
+/* ------------------------------ motion (keyframes) ------------------------------ */
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** A ready-made movement. `rest` is where the text should be at rest; the preset works out the other end. */
+interface MotionPreset {
+  id: string;
+  label: string;
+  /** Gives the first keyframe and the last one, from the resting values. */
+  make: (rest: OverlayEnd) => { from: OverlayEnd; to: OverlayEnd };
+}
+const PRESETS: MotionPreset[] = [
+  {
+    id: "fade-in",
+    label: "Fade in",
+    make: (r) => ({ from: { ...r, opacity: 0 }, to: r }),
+  },
+  {
+    id: "pop",
+    label: "Pop in",
+    make: (r) => ({ from: { ...r, size: r.size * 0.25, opacity: 0 }, to: r }),
+  },
+  {
+    id: "from-left",
+    label: "From left",
+    make: (r) => ({ from: { ...r, x: clamp01(r.x - 0.3), opacity: 0 }, to: r }),
+  },
+  {
+    id: "from-right",
+    label: "From right",
+    make: (r) => ({ from: { ...r, x: clamp01(r.x + 0.3), opacity: 0 }, to: r }),
+  },
+  {
+    id: "from-below",
+    label: "From below",
+    make: (r) => ({ from: { ...r, y: clamp01(r.y + 0.2), opacity: 0 }, to: r }),
+  },
+  {
+    id: "fade-out",
+    label: "Fade out",
+    make: (r) => ({ from: r, to: { ...r, opacity: 0 } }),
+  },
+  {
+    id: "grow",
+    label: "Grow",
+    make: (r) => ({ from: r, to: { ...r, size: r.size * 1.6 } }),
+  },
+  {
+    id: "rise",
+    label: "Float up",
+    make: (r) => ({ from: r, to: { ...r, y: clamp01(r.y - 0.2) } }),
+  },
+];
+
+/**
+ * Moves a text or sticker over the time it shows: a first and a last keyframe, with smooth movement between
+ * them. Quick presets set both; the sliders change where it ends up.
+ */
+export function MotionPanel({
+  overlay,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  overlay: Overlay;
+  onLive: (patch: Partial<Overlay>) => void;
+  onCommit: (patch: Partial<Overlay>) => void;
+  onClose: () => void;
+}) {
+  const isText = overlay.kind === "text";
+  const [draft, setDraft] = useState<Partial<Overlay>>({});
+  const latest = useRef({ draft, onCommit });
+  useEffect(() => {
+    latest.current = { draft, onCommit };
+  });
+  // Closing the panel saves what was changed, as one undo step.
+  useEffect(
+    () => () => {
+      const { draft: d, onCommit: save } = latest.current;
+      if (Object.keys(d).length > 0) save(d);
+    },
+    [],
+  );
+  const set = (patch: Partial<Overlay>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    onLive(patch);
+  };
+  const cur = { ...overlay, ...draft };
+  const first: OverlayEnd = {
+    x: cur.x,
+    y: cur.y,
+    size: cur.size,
+    opacity: cur.opacity ?? 1,
+  };
+  const last = cur.to;
+  const [preset, setPreset] = useState<string | null>(null);
+  const range = isText ? [0.03, 0.2] : [0.06, 0.5];
+  const pick = (p: MotionPreset) => {
+    // The look it has when it is at rest: the last keyframe if it already moves, else its own values.
+    const rest = { ...(last ?? first) };
+    const { from, to } = p.make(rest);
+    setPreset(p.id);
+    set({
+      x: from.x,
+      y: from.y,
+      size: from.size,
+      opacity: from.opacity >= 0.995 ? undefined : from.opacity,
+      to,
+    });
+  };
+  const clear = () => {
+    const rest = last ?? first;
+    setPreset(null);
+    set({
+      x: rest.x,
+      y: rest.y,
+      size: rest.size,
+      opacity: rest.opacity >= 0.995 ? undefined : rest.opacity,
+      to: undefined,
+    });
+  };
+  const end = (patch: Partial<OverlayEnd>) =>
+    set({ to: { ...(last ?? first), ...patch } });
+  const line = (
+    label: string,
+    value: string,
+    min: number,
+    max: number,
+    v: number,
+    on: (n: number) => void,
+  ) => (
+    <Row label={label} value={value}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={min}
+        max={max}
+        step={0.005}
+        value={v}
+        tooltip={{ open: false }}
+        onChange={on}
+        aria-label={`Ends: ${label}`}
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title="Motion"
+      hint={last ? "moves while it shows" : "still"}
+      canReset={!!last}
+      onReset={clear}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-4 gap-1.5">
+        {PRESETS.map((p) => (
+          <Choice key={p.id} on={preset === p.id} onClick={() => pick(p)}>
+            {p.label}
+          </Choice>
+        ))}
+      </div>
+      {last && (
+        <div className="flex flex-col gap-2.5">
+          <div className="px-1 text-hint font-semibold text-muted">
+            Where it ends
+          </div>
+          {line(
+            "Left–right",
+            `${Math.round(last.x * 100)}`,
+            0,
+            1,
+            last.x,
+            (n) => end({ x: n }),
+          )}
+          {line("Up–down", `${Math.round(last.y * 100)}`, 0, 1, last.y, (n) =>
+            end({ y: n }),
+          )}
+          {line(
+            "Size",
+            `${Math.round(last.size * 100)}`,
+            range[0],
+            range[1] * 2,
+            last.size,
+            (n) => end({ size: n }),
+          )}
+          {line(
+            "Opacity",
+            `${Math.round(last.opacity * 100)}%`,
+            0,
+            1,
+            last.opacity,
+            (n) => end({ opacity: n }),
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/* ------------------------------ video on top ------------------------------ */
+
+/** Where a video on top sits, how big it is, how see-through, and its sound. */
+export function PipPanel({
+  pip,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  pip: Pip;
+  onLive: (patch: Partial<Pip>) => void;
+  onCommit: (patch: Partial<Pip>) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<Partial<Pip>>({});
+  const latest = useRef({ draft, onCommit });
+  useEffect(() => {
+    latest.current = { draft, onCommit };
+  });
+  // Closing the panel saves what was changed, as one undo step.
+  useEffect(
+    () => () => {
+      const { draft: d, onCommit: save } = latest.current;
+      if (Object.keys(d).length > 0) save(d);
+    },
+    [],
+  );
+  const set = (patch: Partial<Pip>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    onLive(patch);
+  };
+  const cur = { ...pip, ...draft };
+  const line = (
+    label: string,
+    value: string,
+    min: number,
+    max: number,
+    v: number,
+    on: (n: number) => void,
+  ) => (
+    <Row label={label} value={value}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={min}
+        max={max}
+        step={0.005}
+        value={v}
+        tooltip={{ open: false }}
+        onChange={on}
+        aria-label={label}
+      />
+    </Row>
+  );
+  const home = { x: 0.74, y: 0.26, width: 0.4, opacity: 1, volume: 1 };
+  return (
+    <Panel
+      title="Video on top"
+      canReset={
+        cur.x !== home.x ||
+        cur.y !== home.y ||
+        cur.width !== home.width ||
+        cur.opacity !== 1 ||
+        cur.volume !== 1
+      }
+      onReset={() => set(home)}
+      onClose={onClose}
+    >
+      {line("Size", `${Math.round(cur.width * 100)}%`, 0.1, 1, cur.width, (n) =>
+        set({ width: n }),
+      )}
+      {line("Left–right", `${Math.round(cur.x * 100)}`, 0, 1, cur.x, (n) =>
+        set({ x: n }),
+      )}
+      {line("Up–down", `${Math.round(cur.y * 100)}`, 0, 1, cur.y, (n) =>
+        set({ y: n }),
+      )}
+      {line(
+        "Opacity",
+        `${Math.round(cur.opacity * 100)}%`,
+        0.1,
+        1,
+        cur.opacity,
+        (n) => set({ opacity: n }),
+      )}
+      {line(
+        "Volume",
+        cur.volume === 0 ? "Muted" : `${Math.round(cur.volume * 100)}%`,
+        0,
+        MAX_VOLUME,
+        cur.volume,
+        (n) => set({ volume: n }),
+      )}
+    </Panel>
+  );
+}
+
+const KEY_COLORS = ["#00ff00", "#00b140", "#0000ff", "#ff00ff"] as const;
+const KEY_DEFAULT: ChromaKey = {
+  color: "#00ff00",
+  similarity: 0.35,
+  smooth: 0.15,
+};
+
+/** Green screen: makes one colour of a video on top see-through, so what is behind it shows. */
+export function ChromaPanel({
+  pip,
+  onLive,
+  onChange,
+  onClose,
+}: {
+  pip: Pip;
+  onLive: (chroma: ChromaKey | undefined) => void;
+  onChange: (chroma: ChromaKey | undefined) => void;
+  onClose: () => void;
+}) {
+  const [key, setKey] = useState<ChromaKey | undefined>(pip.chroma);
+  const on = !!key;
+  const k = key ?? KEY_DEFAULT;
+  const live = (next: ChromaKey | undefined) => {
+    setKey(next);
+    onLive(next);
+  };
+  const line = (
+    label: string,
+    v: number,
+    set: (n: number) => void,
+    done: (n: number) => void,
+  ) => (
+    <Row label={label} value={`${Math.round(v * 100)}%`} disabled={!on}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={0}
+        max={1}
+        step={0.01}
+        value={v}
+        disabled={!on}
+        tooltip={{ open: false }}
+        onChange={set}
+        onChangeComplete={done}
+        aria-label={label}
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title="Green screen"
+      value={on ? "On" : "Off"}
+      canReset={on}
+      onReset={() => {
+        setKey(undefined);
+        onChange(undefined);
+      }}
+      onClose={onClose}
+    >
+      <div className="flex items-center gap-2 px-1">
+        <Choice
+          on={!on}
+          onClick={() => {
+            setKey(undefined);
+            onChange(undefined);
+          }}
+        >
+          Off
+        </Choice>
+        <div className="min-w-0 flex-1">
+          <Swatches
+            value={on ? k.color : null}
+            colors={KEY_COLORS}
+            onPick={(c) => {
+              const next = { ...k, color: c };
+              setKey(next);
+              onChange(next);
+            }}
+          />
+        </div>
+      </div>
+      {line(
+        "Strength",
+        k.similarity,
+        (n) => live({ ...k, similarity: n }),
+        (n) => onChange({ ...k, similarity: n }),
+      )}
+      {line(
+        "Soft edge",
+        k.smooth,
+        (n) => live({ ...k, smooth: n }),
+        (n) => onChange({ ...k, smooth: n }),
+      )}
+      <div className="px-1 text-hint text-muted">
+        Pick the colour of the screen behind the person. A higher strength
+        removes more of it.
+      </div>
+    </Panel>
+  );
+}
+
+/* ------------------------------ video shape ------------------------------ */
+
+/** The shape of the finished video: Reels / Shorts, square, feed, YouTube ... Clips are fitted inside it (or filled, per clip). */
+export function RatioPanel({
+  value,
+  onChange,
+  onClose,
+}: {
+  value: VideoRatio;
+  onChange: (ratio: VideoRatio) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Panel
+      title="Video shape"
+      value={value === "original" ? "Original" : value}
+      canReset={value !== "original"}
+      onReset={() => onChange("original")}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-3 gap-1.5">
+        {RATIOS.map((r) => {
+          const on = r.id === value;
+          // A small drawing of the shape, always inside a 22px square.
+          const long = 22;
+          const w =
+            r.id === "original"
+              ? long
+              : Math.round((long * Math.min(r.w, r.h)) / Math.max(r.w, r.h));
+          const portrait = r.h > r.w;
+          const wide = r.id === "original" || !portrait;
+          const boxW = wide ? long : w;
+          const boxH = wide ? (r.id === "original" ? 16 : w) : long;
+          return (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => onChange(r.id)}
+              aria-pressed={on}
+              aria-label={`${r.label}: ${r.hint}`}
+              className={`flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg border px-1.5 py-2 ${
+                on
+                  ? "border-brand bg-brand/15 text-brand-text"
+                  : "border-line bg-surface text-fg"
+              }`}
+            >
+              <span
+                className="grid place-items-center"
+                style={{ width: long, height: long }}
+              >
+                <span
+                  className="rounded-[3px] border-2 border-current"
+                  style={{
+                    width: boxW,
+                    height: boxH,
+                    borderStyle: r.id === "original" ? "dashed" : "solid",
+                  }}
+                />
+              </span>
+              <span className="text-button-sm font-bold leading-none">
+                {r.label}
+              </span>
+              <span className="line-clamp-2 text-center text-badge-sm leading-tight text-muted">
+                {r.hint}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </Panel>
   );
 }

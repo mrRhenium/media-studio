@@ -22,11 +22,11 @@ export function getBrandColor(): string {
     if (found) color = found[1];
     else
       console.warn(
-        "[media-studio] no `--brand: #rrggbb;` line in globals.css, using the fallback color",
+        "[KiNiStudio] no `--brand: #rrggbb;` line in globals.css, using the fallback color",
       );
   } catch {
     console.warn(
-      "[media-studio] couldn't read globals.css, using the fallback brand color",
+      "[KiNiStudio] couldn't read globals.css, using the fallback brand color",
     );
   }
   // Re-read on every request while developing so a change shows up without a restart.

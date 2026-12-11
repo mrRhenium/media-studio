@@ -70,7 +70,7 @@
   --fs-modal-title-sm: var(--fs-subtitle); /* title of the compact popups (Categories, Recycle Bin, Move to category, Rename) */
   --fs-sheet-title: var(--fs-title); /* title of the full-height editor sheets (Edit Clip, Split Clip) and the editor header */
   --fs-sheet-subtitle: var(--fs-caption); /* the grey line under a sheet title */
-  --fs-site-brand: var(--fs-headline-lg); /* "MediaStudio" in the site header */
+  --fs-site-brand: var(--fs-headline-lg); /* "KiNiStudio" in the site header */
   --fs-site-tagline: var(--fs-tiny);
   --fs-empty-title: var(--fs-headline-lg); /* "Add your audio" and other empty-state headings */
   --fs-player-title: var(--fs-headline); /* project name in the player */

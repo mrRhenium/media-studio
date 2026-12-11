@@ -5,11 +5,15 @@ import {
   AudioOutlined,
   BgColorsOutlined,
   BlockOutlined,
+  BorderOutlined,
   CaretRightFilled,
   CompressOutlined,
   CopyOutlined,
   CustomerServiceOutlined,
   DashboardOutlined,
+  PictureOutlined,
+  VideoCameraOutlined,
+  ThunderboltOutlined,
   BulbOutlined,
   DeleteOutlined,
   ExpandOutlined,
@@ -38,10 +42,15 @@ import {
   useState,
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
+import PipLayer from "@/components/editor/PipLayer";
 import {
   AddAudioPanel,
   AdjustPanel,
+  ChromaPanel,
   FilterPanel,
+  MotionPanel,
+  PipPanel,
+  RatioPanel,
   TrackPanel,
   VoicePanel,
   OverlayPanel,
@@ -56,6 +65,7 @@ import {
   ACCEPT_ATTR,
   MIN_CLIP_SECONDS,
   PEAKS_PER_SECOND,
+  VIDEO_ACCEPT_ATTR,
 } from "@/constants/limits";
 import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
 import {
@@ -68,7 +78,7 @@ import {
 import { uid } from "@/lib/utils/format";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
-import type { AudioTrack, Clip, Overlay } from "@/types";
+import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 
 /** Height of the picture strip of one clip, and of the ruler above it. */
 const TRACK_H = 56;
@@ -150,6 +160,14 @@ interface Props {
     at: number,
     voice: boolean,
   ) => Promise<string | null>;
+  /** The shape of the finished video, and how to change it. */
+  ratio: VideoRatio;
+  onRatio: (ratio: VideoRatio) => void;
+  /** Videos on top of the main one (picture in picture). */
+  pips: Pip[];
+  onPips: (fn: (list: Pip[]) => Pip[], label: string) => void;
+  /** Adds a video on top at a time on the timeline. Gives back the new one's id (null if it failed). */
+  onAddPip: (file: File, at: number) => Promise<string | null>;
   onAdd: () => void;
 }
 
@@ -181,6 +199,11 @@ export default function VideoWorkspace({
   peaks,
   onTracks,
   onAddTrack,
+  ratio,
+  onRatio,
+  pips,
+  onPips,
+  onAddPip,
   onAdd,
 }: Props) {
   const { message } = App.useApp();
@@ -277,6 +300,7 @@ export default function VideoWorkspace({
 
   const previewAt = useCallback(
     (t: number) => {
+      if (!player.playing) player.syncPips(t, false);
       const hit = find(t);
       if (!hit) return;
       showAt(
@@ -286,7 +310,7 @@ export default function VideoWorkspace({
             clipSpeed(hit.clip),
       );
     },
-    [find, showAt],
+    [find, showAt, player],
   );
 
   // Pictures while the finger scrubs: at most about 14 per second.
@@ -719,7 +743,7 @@ export default function VideoWorkspace({
   // While an end of a bar is being dragged the change is only shown; it is saved when the finger lets go.
   const [liveTrack, setLiveTrack] = useState<{
     id: string;
-    patch: Partial<AudioTrack>;
+    patch: Partial<AudioTrack> & Partial<Pip>;
   } | null>(null);
   const musicInput = useRef<HTMLInputElement>(null);
   const shownTracks = useMemo(
@@ -731,13 +755,24 @@ export default function VideoWorkspace({
         : tracks,
     [tracks, liveTrack],
   );
+  const shownPips = useMemo(
+    () =>
+      liveTrack
+        ? pips.map((p) =>
+            p.id === liveTrack.id ? ({ ...p, ...liveTrack.patch } as Pip) : p,
+          )
+        : pips,
+    [pips, liveTrack],
+  );
   const selectedTrack =
     shownTracks.find((t) => t.id === selectedTrackId) ?? null;
+  const selectedPip = shownPips.find((p) => p.id === selectedTrackId) ?? null;
+  const pipInput = useRef<HTMLInputElement>(null);
   // One row per overlapping track, so bars never hide each other.
   const trackRows = useMemo(() => {
     const ends: number[] = [];
     const rowOf = new Map<string, number>();
-    [...shownTracks]
+    [...shownTracks, ...shownPips]
       .sort((a, b) => a.at - b.at)
       .forEach((t) => {
         let r = ends.findIndex((e) => e <= t.at + 1e-6);
@@ -746,13 +781,28 @@ export default function VideoWorkspace({
         rowOf.set(t.id, r);
       });
     return { rowOf, count: Math.max(1, ends.length) };
-  }, [shownTracks]);
-  const lanesH = shownTracks.length ? trackRows.count * AUDIO_ROW + 6 : 0;
+  }, [shownTracks, shownPips]);
+  const lanesH =
+    shownTracks.length + shownPips.length ? trackRows.count * AUDIO_ROW + 6 : 0;
 
   const saveTrack = (id: string, patch: Partial<AudioTrack>, label: string) => {
     setLiveTrack(null);
-    onTracks(
-      (list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    if (pips.some((p) => p.id === id))
+      onPips(
+        (list) =>
+          list.map((p) => (p.id === id ? ({ ...p, ...patch } as Pip) : p)),
+        label,
+      );
+    else
+      onTracks(
+        (list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        label,
+      );
+  };
+  const savePip = (id: string, patch: Partial<Pip>, label: string) => {
+    setLiveTrack(null);
+    onPips(
+      (list) => list.map((p) => (p.id === id ? { ...p, ...patch } : p)),
       label,
     );
   };
@@ -760,7 +810,10 @@ export default function VideoWorkspace({
   /** Moves a bar along the timeline, or drags one of its ends to use less (or more) of the file. */
   const beginTrackDrag = (
     e: React.PointerEvent,
-    t: AudioTrack,
+    t: Pick<
+      AudioTrack,
+      "id" | "name" | "start" | "end" | "at" | "sourceDuration"
+    >,
     mode: "move" | "left" | "right",
   ) => {
     if (locked) return;
@@ -816,6 +869,12 @@ export default function VideoWorkspace({
     if (!id) return;
     selectTrack(id);
     setPanel(null);
+  };
+  const pickPip = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const at = clamp(headRef.current, 0, Math.max(0, totalRef.current - 0.1));
+    addedTrack(await onAddPip(file, at));
   };
   const pickMusic = async (files: FileList | null) => {
     const file = files?.[0];
@@ -984,6 +1043,10 @@ export default function VideoWorkspace({
     | "overlay"
     | "stickers"
     | "track"
+    | "pip"
+    | "ratio"
+    | "chroma"
+    | "motion"
     | "addaudio"
     | "voice";
   const [panel, setPanel] = useState<{
@@ -1027,6 +1090,12 @@ export default function VideoWorkspace({
       {/* Picture: tap it to play or pause */}
       <div className="relative min-h-[120px] flex-1">
         <VideoStage player={player} aspect={aspect} fill />
+        <PipLayer
+          player={player}
+          pips={shownPips}
+          aspect={aspect}
+          selectedId={selectedTrackId}
+        />
         <OverlayLayer
           overlays={shownOverlays}
           time={headT}
@@ -1389,6 +1458,7 @@ export default function VideoWorkspace({
             {shownTracks.map((t) => (
               <AudioBar
                 key={t.id}
+                kind={t.voice ? "voice" : "music"}
                 track={t}
                 peaks={peaks[t.fileId]}
                 selected={t.id === selectedTrackId}
@@ -1409,6 +1479,34 @@ export default function VideoWorkspace({
                 onTap={() => {
                   if (suppressClick.current) return;
                   selectTrack(t.id === selectedTrackId ? null : t.id);
+                }}
+              />
+            ))}
+
+            {/* videos on top: a bar for the stretch where each one shows */}
+            {shownPips.map((p) => (
+              <AudioBar
+                key={p.id}
+                kind="video"
+                track={p}
+                selected={p.id === selectedTrackId}
+                left={pad + p.at * pps}
+                width={Math.max(
+                  Math.min(p.end - p.start, Math.max(0.2, total - p.at)) * pps,
+                  28,
+                )}
+                top={
+                  RULER_H +
+                  6 +
+                  TRACK_H +
+                  6 +
+                  (overlays.length ? rows.count * OVERLAY_ROW + 6 : 0) +
+                  (trackRows.rowOf.get(p.id) ?? 0) * AUDIO_ROW
+                }
+                onDrag={beginTrackDrag}
+                onTap={() => {
+                  if (suppressClick.current) return;
+                  selectTrack(p.id === selectedTrackId ? null : p.id);
                 }}
               />
             ))}
@@ -1502,6 +1600,46 @@ export default function VideoWorkspace({
             }
             onClose={() => setPanel(null)}
           />
+        ) : openPanel === "ratio" ? (
+          <RatioPanel
+            value={ratio}
+            onChange={onRatio}
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "pip" && selectedPip ? (
+          <PipPanel
+            key={selectedPip.id}
+            pip={selectedPip}
+            onLive={(patch) =>
+              setLiveTrack((cur) => ({
+                id: selectedPip.id,
+                patch: {
+                  ...(cur?.id === selectedPip.id ? cur.patch : {}),
+                  ...patch,
+                },
+              }))
+            }
+            onCommit={(patch) =>
+              savePip(selectedPip.id, patch, `Changed “${selectedPip.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "chroma" && selectedPip ? (
+          <ChromaPanel
+            key={selectedPip.id}
+            pip={selectedPip}
+            onLive={(chroma) =>
+              setLiveTrack({ id: selectedPip.id, patch: { chroma } })
+            }
+            onChange={(chroma) =>
+              savePip(
+                selectedPip.id,
+                { chroma },
+                `Green screen on “${selectedPip.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
         ) : openPanel === "addaudio" ? (
           <AddAudioPanel
             onMusic={() => musicInput.current?.click()}
@@ -1581,11 +1719,72 @@ export default function VideoWorkspace({
             }
             onClose={() => setPanel(null)}
           />
+        ) : openPanel === "motion" && selectedOverlay ? (
+          <MotionPanel
+            key={selectedOverlay.id}
+            overlay={selectedOverlay}
+            onLive={(patch) =>
+              setLiveOverlay((cur) => ({
+                id: selectedOverlay.id,
+                patch: {
+                  ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
+                  ...patch,
+                },
+              }))
+            }
+            onCommit={(patch) =>
+              saveOverlay(
+                selectedOverlay.id,
+                patch,
+                "Animated a text or sticker",
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
         ) : openPanel === "stickers" ? (
           <StickerPicker
             onPick={(emoji) => addOverlay("sticker", emoji)}
             onClose={() => setPanel(null)}
           />
+        ) : selectedPip ? (
+          <ToolRow key="pip" which="overlay">
+            <Tool
+              label="Edit"
+              icon={<SlidersOutlined />}
+              onClick={() => showPanel("pip")}
+              off={locked}
+            />
+            <Tool
+              label="Green screen"
+              icon={<BgColorsOutlined />}
+              onClick={() => showPanel("chroma")}
+              off={locked}
+              active={!!selectedPip.chroma}
+            />
+            <Tool
+              label="Add video"
+              icon={<PictureOutlined />}
+              onClick={() => {
+                selectTrack(null);
+                pipInput.current?.click();
+              }}
+              off={locked}
+            />
+            <Tool
+              label="Delete"
+              icon={<DeleteOutlined />}
+              onClick={() => {
+                const p = selectedPip;
+                selectTrack(null);
+                onPips(
+                  (l) => l.filter((x) => x.id !== p.id),
+                  `Removed “${p.name}”`,
+                );
+              }}
+              off={locked}
+              danger
+            />
+          </ToolRow>
         ) : selectedTrack ? (
           <ToolRow key="track" which="overlay">
             <Tool
@@ -1643,6 +1842,13 @@ export default function VideoWorkspace({
               icon={<FontSizeOutlined />}
               onClick={() => showPanel("overlay")}
               off={locked}
+            />
+            <Tool
+              label="Motion"
+              icon={<ThunderboltOutlined />}
+              onClick={() => showPanel("motion")}
+              off={locked}
+              active={!!selectedOverlay.to}
             />
             <Tool
               label="Text"
@@ -1764,6 +1970,20 @@ export default function VideoWorkspace({
               alwaysTappable
             />
             <Tool
+              label="Shape"
+              icon={<BorderOutlined />}
+              onClick={() => showPanel("ratio")}
+              off={locked}
+              active={ratio !== "original"}
+            />
+            <Tool
+              label="Overlay"
+              icon={<PictureOutlined />}
+              onClick={() => pipInput.current?.click()}
+              off={locked || clips.length === 0}
+              active={shownPips.length > 0}
+            />
+            <Tool
               label="Audio"
               icon={<CustomerServiceOutlined />}
               onClick={() => {
@@ -1856,6 +2076,19 @@ export default function VideoWorkspace({
         )}
       </div>
       <input
+        ref={pipInput}
+        type="file"
+        accept={VIDEO_ACCEPT_ATTR}
+        className="hidden"
+        aria-label="Choose a video to put on top"
+        onChange={(e) => {
+          const files = e.target.files;
+          void pickPip(files).finally(() => {
+            e.target.value = "";
+          });
+        }}
+      />
+      <input
         ref={musicInput}
         type="file"
         accept={ACCEPT_ATTR}
@@ -1875,6 +2108,7 @@ export default function VideoWorkspace({
 /** The bar for one music or voice-over track: its waveform, name, and (when selected) handles on both ends. */
 function AudioBar({
   track: t,
+  kind,
   peaks,
   selected: sel,
   left,
@@ -1883,7 +2117,12 @@ function AudioBar({
   onDrag,
   onTap,
 }: {
-  track: AudioTrack;
+  track: Pick<
+    AudioTrack,
+    "id" | "name" | "start" | "end" | "at" | "sourceDuration"
+  >;
+  /** Music, a recording of the voice, or a video on top (it has no waveform). */
+  kind: "music" | "voice" | "video";
   peaks?: Uint8Array;
   selected: boolean;
   left: number;
@@ -1891,7 +2130,10 @@ function AudioBar({
   top: number;
   onDrag: (
     e: React.PointerEvent,
-    t: AudioTrack,
+    t: Pick<
+      AudioTrack,
+      "id" | "name" | "start" | "end" | "at" | "sourceDuration"
+    >,
     mode: "move" | "left" | "right",
   ) => void;
   onTap: () => void;
@@ -1927,7 +2169,7 @@ function AudioBar({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${t.voice ? "Voice-over" : "Music"} ${t.name}${sel ? ", selected" : ""}`}
+      aria-label={`${kind === "voice" ? "Voice-over" : kind === "video" ? "Video on top" : "Music"} ${t.name}${sel ? ", selected" : ""}`}
       onPointerDown={(e) => {
         if (sel) onDrag(e, t, "move");
       }}
@@ -1967,7 +2209,13 @@ function AudioBar({
         </svg>
       )}
       <span className="relative flex min-w-0 items-center gap-1 truncate">
-        {t.voice ? <AudioOutlined /> : <CustomerServiceOutlined />}
+        {kind === "voice" ? (
+          <AudioOutlined />
+        ) : kind === "video" ? (
+          <VideoCameraOutlined />
+        ) : (
+          <CustomerServiceOutlined />
+        )}
         <span className="truncate">{t.name}</span>
       </span>
       {sel &&
@@ -2120,7 +2368,7 @@ function Tool({
       onClick={onClick}
       aria-disabled={off}
       disabled={off && !alwaysTappable}
-      className="flex min-w-[4.75rem] flex-1 shrink-0 flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-soft px-3.5 py-2.5"
+      className="flex min-w-[4.75rem] flex-1 shrink-0 flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-soft px-5 py-2.5"
       style={{
         color: danger ? "#ff7875" : active ? "var(--brand-text)" : "var(--fg)",
         borderColor: active ? "var(--brand)" : "var(--line)",

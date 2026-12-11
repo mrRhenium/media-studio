@@ -10,7 +10,7 @@ import {
   ZoomInOutlined,
   ZoomOutOutlined,
 } from "@ant-design/icons";
-import { Button, Drawer, Slider } from "antd";
+import { Button, Slider } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LeaveModal from "@/components/editor/LeaveModal";
 import type { SheetMedia } from "@/components/editor/sheet-media";
@@ -18,7 +18,7 @@ import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
   SheetSection,
-  sheetProps,
+  SheetPage,
   useSheetFooterSlot,
 } from "@/components/ui/sheet";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
@@ -51,27 +51,16 @@ export default function SplitSheet(props: Props) {
   const { slot, mount } = useSheetFooterSlot();
   const guard = useRef<(() => void) | null>(null);
   return (
-    <Drawer
-      {...sheetProps}
-      size="100dvh"
-      style={{ borderRadius: 0 }}
+    <SheetPage
       open={!!clip}
-      onClose={() => (guard.current ? guard.current() : onCancel())}
-      title={
-        <span className="flex w-full items-center gap-2.5 pr-9">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
-            <ScissorOutlined />
-          </span>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-sheet-title font-bold">Split Clip</span>
-            <span className="block truncate text-sheet-subtitle font-normal text-muted">
-              {clip?.name ?? ""}
-            </span>
-          </span>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-            Editing
-          </span>
+      onBack={() => (guard.current ? guard.current() : onCancel())}
+      icon={<ScissorOutlined />}
+      title="Split Clip"
+      subtitle={clip?.name ?? ""}
+      badge={
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-2.5 py-1 text-badge font-semibold text-brand-text">
+          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+          Editing
         </span>
       }
       footer={slot}
@@ -85,7 +74,7 @@ export default function SplitSheet(props: Props) {
           guardRef={guard}
         />
       )}
-    </Drawer>
+    </SheetPage>
   );
 }
 
@@ -410,7 +399,9 @@ function SplitBody({
               />
               {name}
             </div>
-            <b className="text-value-sm tabular-nums">{formatTime(secs, true)}</b>
+            <b className="text-value-sm tabular-nums">
+              {formatTime(secs, true)}
+            </b>
             <div className="text-card-caption text-muted">{note}</div>
           </div>
         ))}
@@ -419,7 +410,9 @@ function SplitBody({
       <SheetSection>
         {/* Preview Playback: pick where the sound starts, so there's no need to hear a whole part */}
         <div className="mb-2.5">
-          <div className="text-section-title-sm font-bold">Preview Playback</div>
+          <div className="text-section-title-sm font-bold">
+            Preview Playback
+          </div>
           <div className="flex items-center gap-3">
             <b className="w-[52px] shrink-0 text-body tabular-nums">
               {formatTime(listenAt - start, true)}
@@ -450,7 +443,11 @@ function SplitBody({
             }
             onClick={() => hear("before", beforeFrom, at)}
           >
-            {heard === "before" ? "Stop" : media ? "Play before" : "Hear before"}
+            {heard === "before"
+              ? "Stop"
+              : media
+                ? "Play before"
+                : "Hear before"}
           </Button>
           <Button
             icon={

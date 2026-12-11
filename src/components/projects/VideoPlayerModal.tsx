@@ -16,10 +16,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
+import PipLayer from "@/components/editor/PipLayer";
 import VideoStage from "@/components/editor/VideoStage";
-import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import { clipLength, clipSpeed } from "@/lib/clip";
 import { clipToPlayItem } from "@/lib/audio/player";
 import { VideoPlayer } from "@/lib/video/player";
+import { canvasAspect } from "@/lib/video/ratio";
 import { edgesOf, lookOf } from "@/lib/video/fx";
 import { formatTime } from "@/lib/utils/format";
 import type { Project } from "@/types";
@@ -33,6 +35,7 @@ interface Props {
 
 const SKIP = 10; // seconds for the small back / forward buttons
 const NO_OVERLAYS: never[] = [];
+const NO_PIPS: never[] = [];
 const noop = () => {};
 
 /** Plays a whole video project (all clips, with their edits, transitions, text and stickers) in a popup. */
@@ -61,6 +64,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
   const [player] = useState(() => {
     const p = new VideoPlayer();
     p.setTracks(project.audioTracks);
+    p.setPips(project.pips);
     return p;
   });
   useEffect(() => () => player.dispose(), [player]);
@@ -80,8 +84,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
       ),
     [lens],
   );
-  const first = clips[0] ? shownSize(clips[0]) : null;
-  const aspect = first ? first.width / first.height : 16 / 9;
+  const aspect = canvasAspect(clips, project.ratio);
 
   const [elapsed, setElapsed] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
@@ -95,6 +98,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
     const c = clips[i];
     if (!c) return;
     const into = Math.min(Math.max(0, t - starts[i]), lens[i]);
+    player.syncPips(t, false);
     void player.preview(c.fileId, c.start + into * clipSpeed(c), lookOf(c));
   };
   useEffect(() => {
@@ -178,6 +182,12 @@ function Body({ project, onExport }: Props & { project: Project }) {
           aspect={aspect}
           fill
           className="!rounded-none"
+        />
+        <PipLayer
+          player={player}
+          pips={project.pips ?? NO_PIPS}
+          aspect={aspect}
+          selectedId={null}
         />
         <OverlayLayer
           overlays={overlays}

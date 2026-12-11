@@ -1,4 +1,4 @@
-# MediaStudio
+# KiNiStudio
 
 Cut, arrange and merge audio (music, voice notes, ringtones) in the browser. Phones first. Nothing is uploaded: all processing and storage happen on the user's device.
 
@@ -43,7 +43,7 @@ Crashes or "out of memory" with large files (especially iPhone Safari), projects
 1. (done) Setup, theme, PWA, storage, autosave, project list, add files, waveforms, trim, reorder, duplicate/remove, merge, export WAV/MP3, finish and low-space popups.
 2. (done) Per-clip volume and fade in/out controls, undo/redo (50 steps, this session only) and splitting a clip into two. Still to do: crossfade, M4A export, ringtone presets.
 3. Driven by feedback: OPFS, partial decoding of long clips, loudness normalising, project backup file.
-# media-studio
+# KiNiStudio
 
 ## Typography (font sizes)
 
@@ -81,6 +81,17 @@ Video lives in the same app (`/video`, same editor screen as audio) but is **hid
 - **Fade** (per clip, `fadeIn` / `fadeOut`): darkens the picture to black and lowers the sound together (`fxAt` for the picture, the existing gain curve for the sound).
 - **Long videos:** the finished MP4 is written to a scratch file in the browser's private file area (`src/lib/video/temp.ts`, cleaned before the next export and at start-up) instead of being held in memory; browsers without it fall back to memory. The Download sheet suggests smaller settings above about 400 MB.
 - **Safari / no audio encoder:** `canEncodeAudio()` tells the Download sheet before the work starts that the video will have no sound.
+
+### Video editor: video on top, green screen and motion
+
+- **Video on top** (`Project.pips`, the Overlay tool): a second video shown in a window over the main one, with its own lane on the timeline (drag to move, drag the ends to trim). Size, position, opacity and volume are in its Edit panel. The preview is `PipLayer.tsx` (one `<video>` per window, started, stopped and kept in step by `VideoPlayer.syncPips`); the export reads each window's frames with a `CanvasSink` and draws them between the main picture and the text, and mixes its sound in with the music.
+- **Green screen** (`Pip.chroma`): one colour of the window becomes see-through (`applyChromaKey` in `src/lib/video/fx.ts`, measured on colour only so shadows go too). The preview draws a keyed window on a canvas; the export runs the same function on the frame.
+- **Motion** (`Overlay.to`): a text or sticker moves smoothly from its own position, size and opacity to the last keyframe over the time it shows (`overlayAt`). The Motion panel has ready-made presets and sliders for where it ends.
+- Not built yet: automatic captions (needs a speech-to-text model).
+
+### Video editor: video shape (Reels, Shorts, square, feed, YouTube)
+
+`Project.ratio` (`original`, `9:16`, `1:1`, `4:5`, `16:9`, `4:3`; the **Shape** tool) sets the shape of the picture. `canvasAspect()` in `src/lib/video/ratio.ts` gives it to the preview, the player popup and `outputSize()` (the export), so all three agree. Clips are fitted inside the shape with black bars (the per-clip Fill crops instead). The editor's `VideoStage` draws the picture as a box in that shape inside the free space, which is also the box the text, stickers and videos on top are placed in. The export size never goes above the first clip's own short side.
 
 ### More › Font Size and Font Family
 

@@ -1,11 +1,11 @@
-/* MediaStudio service worker.
+/* KiNiStudio service worker.
  * Everything runs on the device, so the app should work with no internet once opened.
  * - Pages: network first, and every page that loads is kept so it opens offline later.
  * - Build files (/_next/static): cache first (the file names are hashed, so they never go stale).
  * - Icons (/icons): network first, with the saved copy as the offline fallback. Their names are NOT hashed,
  *   so a new logo has to win over an old saved copy. */
-const VERSION = "v10";
-const CACHE = `media-studio-${VERSION}`;
+const VERSION = "v11";
+const CACHE = `kinistudio-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -22,7 +22,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith("media-studio-") || k.startsWith("clipmix-")) && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith("kinistudio-") || k.startsWith("media-studio-") || k.startsWith("clipmix-")) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

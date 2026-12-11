@@ -2,7 +2,7 @@ import type { PlayItem, PlayPosition } from "@/lib/audio/player";
 import { NO_FX, fxAt, type EdgeFx } from "@/lib/video/fx";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
-import type { AudioTrack } from "@/types";
+import type { AudioTrack, Pip } from "@/types";
 
 type AudioCtor = new () => AudioContext;
 
@@ -67,6 +67,78 @@ export class VideoPlayer {
   private tracks: AudioTrack[] = [];
   private buffers = new Map<string, Promise<AudioBuffer>>();
   private voices: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
+
+  /** Videos on top of the main one, and the <video> element each one is shown in (given by the PipLayer). */
+  private pips: Pip[] = [];
+  private pipEls = new Map<string, HTMLVideoElement>();
+
+  /** The videos on top of the main one, from now on. */
+  setPips(pips: Pip[] | undefined) {
+    this.pips = pips ?? [];
+    this.syncPips(this.lastT, this.playing);
+  }
+
+  /** Where the video was last put (so a change of the list can be shown at the right moment). */
+  private lastT = 0;
+
+  /** The PipLayer hands over the element a pip is shown in (null when it goes away). */
+  registerPip(id: string, fileId: string, el: HTMLVideoElement | null) {
+    if (!el) {
+      this.pipEls.delete(id);
+      return;
+    }
+    if (this.pipEls.get(id) === el) return;
+    this.pipEls.set(id, el);
+    el.playsInline = true;
+    el.preload = "auto";
+    el.muted = true;
+    void this.url(fileId)
+      .then((u) => {
+        if (this.pipEls.get(id) === el && el.dataset.fid !== fileId) {
+          el.dataset.fid = fileId;
+          el.src = u;
+          this.syncPips(this.lastT, this.playing);
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Puts every video on top at the right moment of the main video: shown and playing while `t` is inside it,
+   * hidden otherwise. When paused, it only shows the frame for `t`.
+   */
+  syncPips(t: number, playing: boolean) {
+    this.lastT = t;
+    for (const pip of this.pips) {
+      const el = this.pipEls.get(pip.id);
+      if (!el) continue;
+      const len = pip.end - pip.start;
+      const active = t >= pip.at - 1e-3 && t < pip.at + len;
+      const host = el.parentElement;
+      if (host) host.style.visibility = active ? "visible" : "hidden";
+      if (!active) {
+        if (!el.paused) el.pause();
+        continue;
+      }
+      const want = pip.start + Math.max(0, t - pip.at);
+      el.muted = pip.volume === 0;
+      el.volume = Math.min(1, pip.volume);
+      if (playing) {
+        if (el.paused) {
+          if (el.readyState > 0) el.currentTime = want;
+          void el.play().catch(() => {});
+        } else if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+      } else {
+        if (!el.paused) el.pause();
+        if (el.readyState > 0 && Math.abs(el.currentTime - want) > 0.03)
+          el.currentTime = want;
+      }
+    }
+  }
+
+  private pausePips() {
+    for (const el of this.pipEls.values()) if (!el.paused) el.pause();
+  }
 
   /** The music and voice-overs to play with the clips from now on. */
   setTracks(tracks: AudioTrack[] | undefined) {
@@ -399,6 +471,7 @@ export class VideoPlayer {
       return;
     }
     this.playing = true;
+    this.syncPips(Math.max(0, from), true);
     void this.startTracks(Math.max(0, from), run);
     this.emit();
     this.preloadNext();
@@ -411,6 +484,10 @@ export class VideoPlayer {
     if (run !== this.run || !this.playing) return;
     const el = this.els[this.cur];
     const item = this.queue[this.qi];
+    if (this.pips.length) {
+      const pos = this.getPosition();
+      if (pos) this.syncPips(pos.elapsed, true);
+    }
     if (
       el &&
       item &&
@@ -474,6 +551,7 @@ export class VideoPlayer {
     this.timer = null;
     cancelAnimationFrame(this.raf);
     this.stopTracks();
+    this.pausePips();
     for (const el of this.els) {
       el.pause();
       // A transition caught half way is put back to normal, so a paused picture is never faded or shifted.
@@ -518,6 +596,7 @@ export class VideoPlayer {
     this.els = [];
     this.gains.clear();
     this.buffers.clear();
+    this.pipEls.clear();
     this.stages = [];
   }
 }

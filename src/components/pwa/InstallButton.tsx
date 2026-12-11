@@ -73,7 +73,7 @@ export default function InstallButton() {
         shape="round"
         icon={<DownloadOutlined />}
         onClick={onClick}
-        aria-label="Install the MediaStudio app"
+        aria-label="Install the KiNiStudio app"
       >
         <span className="hidden min-[380px]:inline">Install</span>
       </Button>
@@ -81,7 +81,7 @@ export default function InstallButton() {
         open={iosHelp}
         onCancel={() => setIosHelp(false)}
         onOk={() => setIosHelp(false)}
-        title="Install MediaStudio"
+        title="Install KiNiStudio"
         okText="Got it"
         cancelButtonProps={{ style: { display: "none" } }}
         centered
@@ -94,7 +94,7 @@ export default function InstallButton() {
             Scroll down and tap <PlusSquareOutlined /> <b>Add to Home Screen</b>.
           </li>
           <li>
-            Tap <b>Add</b>. MediaStudio now opens like a normal app.
+            Tap <b>Add</b>. KiNiStudio now opens like a normal app.
           </li>
         </ol>
       </Modal>

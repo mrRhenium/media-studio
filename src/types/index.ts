@@ -53,6 +53,42 @@ export interface AudioTrack {
   voice?: boolean;
 }
 
+/** Video projects: a second video on top of the main one (picture in picture), optionally with a green screen removed. */
+export interface Pip {
+  id: string;
+  fileId: string;
+  name: string;
+  /** Length of the whole stored file, in seconds. */
+  sourceDuration: number;
+  /** The part of the file that is used, in seconds. */
+  start: number;
+  end: number;
+  /** When it appears in the video, in seconds from the start. */
+  at: number;
+  /** Centre of it, as a share (0 to 1) of the picture's width and height. */
+  x: number;
+  y: number;
+  /** Its width, as a share of the picture's width. */
+  width: number;
+  /** Shape of its picture (width / height). */
+  aspect: number;
+  /** 0 (see-through) to 1. */
+  opacity: number;
+  /** 0 to 2; 0 mutes it. */
+  volume: number;
+  /** Makes one colour (a green screen) see-through. */
+  chroma?: ChromaKey;
+}
+
+export interface ChromaKey {
+  /** The colour to remove, like "#00ff00". */
+  color: string;
+  /** How far from that colour still counts as it, 0 to 1. */
+  similarity: number;
+  /** How soft the edge of the cut-out is, 0 to 1. */
+  smooth: number;
+}
+
 export type FilterId =
   | "none"
   | "vivid"
@@ -108,6 +144,16 @@ export interface Overlay {
   strokeWidth?: number;
   boxColor?: string;
   boxOpacity?: number;
+  /** Motion: where it ends up (position, size, opacity) when its time is over. It moves there smoothly from the values above. */
+  to?: OverlayEnd;
+}
+
+/** The last keyframe of a text or sticker (the first one is the overlay's own x, y, size and opacity). */
+export interface OverlayEnd {
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
 }
 
 export type TextFontId =
@@ -120,6 +166,9 @@ export type TextFontId =
   | "mono";
 
 export type ProjectKind = "audio" | "video";
+
+/** The shape of a finished video: Reels / Shorts (9:16), square, feed (4:5), YouTube (16:9) ... "original" follows the first clip. */
+export type VideoRatio = "original" | "9:16" | "1:1" | "4:5" | "16:9" | "4:3";
 
 export interface PendingFinish {
   fileName: string;
@@ -138,6 +187,10 @@ export interface Project {
   overlays?: Overlay[];
   /** Video projects: music and voice-overs. */
   audioTracks?: AudioTrack[];
+  /** Video projects: videos on top of the main one. */
+  pips?: Pip[];
+  /** Video projects: the shape of the finished video (missing = "original"). */
+  ratio?: VideoRatio;
   /** "deleting" projects are finished off by the start-up check. */
   status: "draft" | "deleting";
   /** Set by the start-up check when a clip's audio is missing. */

@@ -28,20 +28,37 @@ export default function VideoStage({
     const el = box.current;
     return el ? player.attach(el) : undefined;
   }, [player]);
+  if (fill)
+    // The space around the picture is only room; the picture itself is a box in the video's shape (the one the
+    // text, stickers and the finished file use), so clips that don't match it get bars inside it.
+    return (
+      <div
+        className={`relative h-full w-full overflow-hidden rounded-xl bg-soft ${className}`}
+        style={{ containerType: "size" }}
+        aria-label="Video preview"
+      >
+        <div
+          ref={box}
+          className="absolute left-1/2 top-1/2 overflow-hidden bg-black"
+          style={{
+            transform: "translate(-50%, -50%)",
+            containerType: "size",
+            width: `min(100cqw, calc(100cqh * ${aspect}))`,
+            aspectRatio: String(aspect),
+          }}
+        />
+      </div>
+    );
   return (
     <div
       ref={box}
-      className={`relative overflow-hidden rounded-xl bg-black ${fill ? "h-full w-full" : "mx-auto"} ${className}`}
+      className={`relative mx-auto overflow-hidden rounded-xl bg-black ${className}`}
       // A size container: a turned clip sizes itself from the stage's width and height (see VideoPlayer).
-      style={
-        fill
-          ? { containerType: "size" }
-          : {
-              containerType: "size",
-              aspectRatio: String(aspect),
-              width: `min(100%, calc(${maxVh}dvh * ${aspect}))`,
-            }
-      }
+      style={{
+        containerType: "size",
+        aspectRatio: String(aspect),
+        width: `min(100%, calc(${maxVh}dvh * ${aspect}))`,
+      }}
       aria-label="Video preview"
     />
   );

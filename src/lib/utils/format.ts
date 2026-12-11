@@ -38,7 +38,7 @@ export function safeFileName(name: string): string {
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 80) || "media-studio"
+      .slice(0, 80) || "kinistudio"
   );
 }
 

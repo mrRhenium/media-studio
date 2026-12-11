@@ -57,7 +57,7 @@ function Body({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex flex-col gap-3.5 pt-1">
       <p className="m-0 text-message-sm text-muted">
-        Personalize how MediaStudio looks.
+        Personalize how KiNiStudio looks.
       </p>
 
       <div

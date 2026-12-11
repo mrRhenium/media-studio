@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import type { AudioTrack, Clip, Overlay, Project } from "@/types";
+import type {
+  AudioTrack,
+  Clip,
+  Overlay,
+  Pip,
+  Project,
+  VideoRatio,
+} from "@/types";
 
 /** How many steps can be undone. Each step is only a list of cut points, so this is cheap. */
 const MAX_STEPS = 50;
@@ -13,13 +20,22 @@ interface Step {
   overlays: Overlay[] | undefined;
   /** Video projects: the music and voice-overs as they were. */
   tracks: AudioTrack[] | undefined;
+  /** Video projects: the videos on top of the main one, as they were. */
+  pips: Pip[] | undefined;
+  /** Video projects: the shape of the video as it was. */
+  ratio: VideoRatio | undefined;
   label: string;
 }
 
 /** Every stored file a clip list and a list of music tracks need. */
-const filesOf = (clips: Clip[], tracks: AudioTrack[] | undefined) => [
+const filesOf = (
+  clips: Clip[],
+  tracks: AudioTrack[] | undefined,
+  pips?: Pip[],
+) => [
   ...clips.map((c) => c.fileId),
   ...(tracks ?? []).map((t) => t.fileId),
+  ...(pips ?? []).map((t) => t.fileId),
 ];
 
 interface Options {
@@ -68,9 +84,9 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
   const sweep = useCallback(() => {
     if (maybe.current.size === 0) return;
     const now = getLatest();
-    const needed = new Set(filesOf(now?.clips ?? [], now?.audioTracks));
+    const needed = new Set(filesOf(now?.clips ?? [], now?.audioTracks, now?.pips));
     for (const step of [...past.current, ...future.current])
-      for (const f of filesOf(step.clips, step.tracks)) needed.add(f);
+      for (const f of filesOf(step.clips, step.tracks, step.pips)) needed.add(f);
     const gone = [...maybe.current].filter((f) => !needed.has(f));
     if (gone.length === 0) return;
     for (const f of gone) maybe.current.delete(f);
@@ -96,13 +112,15 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
       if (
         after !== before ||
         now?.overlays !== was.overlays ||
-        now?.audioTracks !== was.audioTracks
+        now?.audioTracks !== was.audioTracks ||
+        now?.pips !== was.pips ||
+        now?.ratio !== was.ratio
       ) {
-        const afterFiles = filesOf(after, now?.audioTracks);
-        track(filesOf(before, was.audioTracks), afterFiles);
+        const afterFiles = filesOf(after, now?.audioTracks, now?.pips);
+        track(filesOf(before, was.audioTracks, was.pips), afterFiles);
         if (opts.reset) {
           for (const step of [...past.current, ...future.current])
-            track(filesOf(step.clips, step.tracks), afterFiles);
+            track(filesOf(step.clips, step.tracks, step.pips), afterFiles);
           past.current = [];
           future.current = [];
         } else {
@@ -110,17 +128,19 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
             clips: before,
             overlays: was.overlays,
             tracks: was.audioTracks,
+            pips: was.pips,
+            ratio: was.ratio,
             label,
           });
           if (past.current.length > MAX_STEPS) {
             // the oldest step falls out of reach; its files may now be free to delete
             const dropped = past.current.shift();
             if (dropped)
-              track(filesOf(dropped.clips, dropped.tracks), afterFiles);
+              track(filesOf(dropped.clips, dropped.tracks, dropped.pips), afterFiles);
           }
           // a new action ends the redo chain
           for (const step of future.current)
-            track(filesOf(step.clips, step.tracks), afterFiles);
+            track(filesOf(step.clips, step.tracks, step.pips), afterFiles);
           future.current = [];
         }
         sweep();
@@ -143,17 +163,21 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
         clips: current,
         overlays: now.overlays,
         tracks: now.audioTracks,
+        pips: now.pips,
+        ratio: now.ratio,
         label: step.label,
       });
       track(
-        filesOf(current, now.audioTracks),
-        filesOf(step.clips, step.tracks),
+        filesOf(current, now.audioTracks, now.pips),
+        filesOf(step.clips, step.tracks, step.pips),
       );
       void update((p) => ({
         ...p,
         clips: step.clips,
         overlays: step.overlays,
         audioTracks: step.tracks,
+        pips: step.pips,
+        ratio: step.ratio,
       }));
       publish();
       return step.label;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { EMOJI_FONT, overlayActive, textLook } from "@/lib/video/fx";
+import { EMOJI_FONT, overlayActive, overlayAt, textLook } from "@/lib/video/fx";
 import type { Overlay } from "@/types";
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -85,14 +85,15 @@ export default function OverlayLayer({
           containerType: "inline-size",
         }}
       >
-        {shown.map((o) => {
+        {shown.map((base) => {
+          const o = overlayAt(base, time);
           const isSticker = o.kind === "sticker";
           const hint = o.kind === "text" && o.text.trim() === "";
           const look = textLook(o);
           return (
             <div
               key={o.id}
-              onPointerDown={(e) => begin(e, o)}
+              onPointerDown={(e) => begin(e, base)}
               role="button"
               aria-label={isSticker ? `Sticker ${o.text}` : `Text: ${o.text}`}
               className="absolute whitespace-pre"

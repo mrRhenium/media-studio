@@ -57,9 +57,10 @@ import LowSpaceModal from "@/components/projects/LowSpaceModal";
 import RenameModal from "@/components/projects/RenameModal";
 import { ACCEPT_ATTR, VIDEO_ACCEPT_ATTR } from "@/constants/limits";
 import { ImportError, importFile, type ImportResult } from "@/lib/audio/import";
-import { clipLength, shownSize } from "@/lib/clip";
+import { clipLength } from "@/lib/clip";
 import { edgesOf } from "@/lib/video/fx";
 import { VideoPlayer } from "@/lib/video/player";
+import { canvasAspect } from "@/lib/video/ratio";
 import { useThumbs } from "@/lib/video/thumbs";
 import VideoStage from "@/components/editor/VideoStage";
 import VideoWorkspace from "@/components/editor/VideoWorkspace";
@@ -83,7 +84,14 @@ import { requestPersistence } from "@/lib/storage/space";
 import { currentLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { formatTime, uid } from "@/lib/utils/format";
-import type { AudioTrack, Clip, Overlay, ProjectKind } from "@/types";
+import type {
+  AudioTrack,
+  Clip,
+  Overlay,
+  Pip,
+  ProjectKind,
+  VideoRatio,
+} from "@/types";
 
 type Scope =
   { kind: "all" } | { kind: "clip"; id: string } | { kind: "trim" } | null;
@@ -106,6 +114,7 @@ const VideoExportSheet: ComponentType<
 
 const EMPTY_OVERLAYS: Overlay[] = [];
 const EMPTY_TRACKS: AudioTrack[] = [];
+const EMPTY_PIPS: Pip[] = [];
 
 /** The editor screen. `kind` picks audio (/editor) or video (/video); everything else is the same screen. */
 export default function EditorClient({
@@ -225,6 +234,8 @@ export default function EditorClient({
     clips: Clip[];
     overlays?: Overlay[];
     audioTracks?: AudioTrack[];
+    pips?: Pip[];
+    ratio?: VideoRatio;
     isNew: boolean;
   } | null>(null);
   useEffect(() => {
@@ -234,6 +245,8 @@ export default function EditorClient({
         clips: project.clips,
         overlays: project.overlays,
         audioTracks: project.audioTracks,
+        pips: project.pips,
+        ratio: project.ratio,
         // Made a moment ago and never edited: nothing worth keeping if the user discards.
         isNew:
           project.clips.length === 0 && project.createdAt === project.updatedAt,
@@ -269,7 +282,10 @@ export default function EditorClient({
         JSON.stringify(project.overlays ?? []) !==
           JSON.stringify(first.overlays ?? []) ||
         JSON.stringify(project.audioTracks ?? []) !==
-          JSON.stringify(first.audioTracks ?? []));
+          JSON.stringify(first.audioTracks ?? []) ||
+        JSON.stringify(project.pips ?? []) !==
+          JSON.stringify(first.pips ?? []) ||
+        (project.ratio ?? "original") !== (first.ratio ?? "original"));
     player.stop();
     if (changed) {
       setLeaveIsNew(first?.isNew ?? false);
@@ -301,9 +317,11 @@ export default function EditorClient({
         // The audio the project started with must still be stored, or going back isn't possible.
         const stored = new Set((await listFileMetas()).map((m) => m.id));
         if (
-          [...first.clips, ...(first.audioTracks ?? [])].some(
-            (c) => !stored.has(c.fileId),
-          )
+          [
+            ...first.clips,
+            ...(first.audioTracks ?? []),
+            ...(first.pips ?? []),
+          ].some((c) => !stored.has(c.fileId))
         ) {
           setLeaveBusy(false);
           message.error(
@@ -318,12 +336,18 @@ export default function EditorClient({
             clips: first.clips,
             overlays: first.overlays,
             audioTracks: first.audioTracks,
+            pips: first.pips,
+            ratio: first.ratio,
           }),
           { immediate: true },
         );
         // Audio added during this visit isn't needed any more.
         const keep = new Set(
-          [...first.clips, ...(first.audioTracks ?? [])].map((c) => c.fileId),
+          [
+            ...first.clips,
+            ...(first.audioTracks ?? []),
+            ...(first.pips ?? []),
+          ].map((c) => c.fileId),
         );
         const extra = (await listFileMetas())
           .filter((m) => m.projectId === project.id && !keep.has(m.id))
@@ -406,14 +430,17 @@ export default function EditorClient({
     isVideo,
   );
   // The picture is the shape of the first clip (the export uses the same shape).
-  const firstShown = clips[0] ? shownSize(clips[0]) : null;
-  const aspect = firstShown ? firstShown.width / firstShown.height : 16 / 9;
+  const aspect = canvasAspect(clips, project?.ratio);
   const videoPlayer = player instanceof VideoPlayer ? player : null;
   // The music and voice-overs play along with the clips.
   const tracksNow = project?.audioTracks;
   useEffect(() => {
     videoPlayer?.setTracks(tracksNow);
   }, [videoPlayer, tracksNow]);
+  const pipsNow = project?.pips;
+  useEffect(() => {
+    videoPlayer?.setPips(pipsNow);
+  }, [videoPlayer, pipsNow]);
 
   // Open the wrong kind of project here? Send it to its own editor.
   const projectKind = project?.kind === "video" ? "video" : "audio";
@@ -599,7 +626,7 @@ export default function EditorClient({
           localStorage.setItem("media-studio-install-tip", "1");
           message.info({
             content:
-              "Tip: install MediaStudio from the home page so your projects stay safe on this phone.",
+              "Tip: install KiNiStudio from the home page so your projects stay safe on this phone.",
             duration: 8,
           });
         }
@@ -728,6 +755,85 @@ export default function EditorClient({
         immediate: true,
       },
     );
+  };
+
+  /** The shape of the finished video (Reels, square, YouTube ...). One undo step. */
+  const setRatio = (ratio: VideoRatio) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, ratio: ratio === "original" ? undefined : ratio }),
+      "Changed the video shape",
+      { immediate: true },
+    );
+  };
+
+  /** Videos on top of the main one: one change to the list is one undo step. */
+  const editPips = (fn: (list: Pip[]) => Pip[], label: string) => {
+    player.stop();
+    void commit((p) => ({ ...p, pips: fn(p.pips ?? []) }), label, {
+      immediate: true,
+    });
+  };
+
+  /** Adds a video on top of the main one at `at` seconds. Gives back its id, or null if it failed. */
+  const addPip = async (file: File, at: number): Promise<string | null> => {
+    const current = getLatest();
+    if (!current || busy.current) return null;
+    busy.current = true;
+    player.stop();
+    setImporting({ index: 1, total: 1, name: file.name });
+    try {
+      const video =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await import("@/lib/video/import")
+          : null;
+      if (!video || !video.isVideoFile(file))
+        throw new ImportError(
+          "unsupported",
+          file.name,
+          `"${file.name}" isn't a video. Pick an MP4, MOV or WebM file.`,
+        );
+      const res = await video.importVideoFile(file, current.id, {
+        limits: currentLimits(),
+        currentTotalSeconds: 0,
+      });
+      const c = res.clip;
+      const pip: Pip = {
+        id: uid(),
+        fileId: res.meta.id,
+        name: c.name,
+        sourceDuration: c.sourceDuration,
+        start: 0,
+        end: c.end,
+        at,
+        x: 0.74,
+        y: 0.26,
+        width: 0.4,
+        aspect: c.width && c.height ? c.width / c.height : 16 / 9,
+        opacity: 1,
+        volume: 1,
+      };
+      await commit(
+        (p) => ({ ...p, pips: [...(p.pips ?? []), pip] }),
+        `Added “${pip.name}” on top`,
+        { immediate: true },
+      );
+      void requestPersistence();
+      return pip.id;
+    } catch (err) {
+      if (err instanceof ImportError && err.code === "no_space")
+        setLowSpace(true);
+      else
+        message.error(
+          err instanceof ImportError
+            ? err.message
+            : `Couldn't add "${file.name}".`,
+        );
+      return null;
+    } finally {
+      setImporting(null);
+      busy.current = false;
+    }
   };
 
   /** Adds a music file or a voice-over recording at `at` seconds. Returns the new track's id, or null if it failed. */
@@ -1311,6 +1417,11 @@ export default function EditorClient({
             tracks={project.audioTracks ?? EMPTY_TRACKS}
             peaks={peaks}
             onTracks={editTracks}
+            ratio={project.ratio ?? "original"}
+            onRatio={setRatio}
+            pips={project.pips ?? EMPTY_PIPS}
+            onPips={editPips}
+            onAddPip={addPip}
             onAddTrack={addTrack}
             onAdd={() => fileInput.current?.click()}
           />
