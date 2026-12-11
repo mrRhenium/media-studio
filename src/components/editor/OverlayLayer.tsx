@@ -19,6 +19,7 @@ export default function OverlayLayer({
   selectedId,
   interactive,
   onSelect,
+  z,
   onMove,
 }: {
   overlays: Overlay[];
@@ -29,6 +30,8 @@ export default function OverlayLayer({
   /** Taps and drags are allowed (not while playing). */
   interactive: boolean;
   onSelect: (id: string) => void;
+  /** Place of each one in the stack of things on top of the video (see zIndexes in src/lib/video/layers.ts). */
+  z?: Map<string, number>;
   /** `done` is true when the finger lets go, so the move can be saved as one step. */
   onMove: (id: string, x: number, y: number, done: boolean) => void;
 }) {
@@ -71,17 +74,20 @@ export default function OverlayLayer({
   };
 
   return (
+    // No z-index or transform on these two boxes: the texts and stickers are stacked together with the videos
+    // and pictures on top (PipLayer), each by its own z-index, so they all have to share one stacking context.
     <div
-      className="pointer-events-none absolute inset-0 z-10"
+      className="pointer-events-none absolute inset-0"
       style={{ containerType: "size" }}
     >
       <div
         ref={frame}
-        className="absolute left-1/2 top-1/2"
+        className="absolute"
         style={{
-          transform: "translate(-50%, -50%)",
           width: `min(100cqw, calc(100cqh * ${aspect}))`,
-          aspectRatio: String(aspect),
+          height: `min(100cqh, calc(100cqw / ${aspect}))`,
+          left: `calc((100cqw - min(100cqw, calc(100cqh * ${aspect}))) / 2)`,
+          top: `calc((100cqh - min(100cqh, calc(100cqw / ${aspect}))) / 2)`,
           containerType: "inline-size",
         }}
       >
@@ -98,6 +104,7 @@ export default function OverlayLayer({
               aria-label={isSticker ? `Sticker ${o.text}` : `Text: ${o.text}`}
               className="absolute whitespace-pre"
               style={{
+                zIndex: z?.get(o.id),
                 left: `${o.x * 100}%`,
                 top: `${o.y * 100}%`,
                 transform: "translate(-50%, -50%)",

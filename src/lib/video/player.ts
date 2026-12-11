@@ -242,7 +242,7 @@ export class VideoPlayer {
         height: "auto",
         aspectRatio: String(l.aspect),
         objectFit: "fill",
-        clipPath: `inset(${c.y * 100}% ${(1 - c.x - c.w) * 100}% ${(1 - c.y - c.h) * 100}% ${c.x * 100}%)`,
+        clipPath: `inset(${c.y * 100}% ${(1 - c.x - c.w) * 100}% ${(1 - c.y - c.h) * 100}% ${c.x * 100}%${roundOf(c, l.aspect)})`,
         transformOrigin: `${cx}% ${cy}%`,
         filter: l.filter ?? "",
         transform: `translate(calc(-${cx}% + ${fx.dx * 100}cqw), -${cy}%) scale(${fx.scale}) scaleX(${l.flip ? -1 : 1}) rotate(${turn}deg)`,
@@ -651,4 +651,16 @@ export class VideoPlayer {
     this.pipEls.clear();
     this.stages = [];
   }
+}
+
+/**
+ * The rounded corners of a crop, as the `round` part of a clip-path inset(). The radius is the same number of
+ * pixels across and down (half the kept part's shorter side times `round`); as shares of the whole picture
+ * that is a different percentage for width and height. `aspect` is the whole picture's width over height.
+ */
+function roundOf(c: ClipCrop, aspect: number) {
+  if (!c.round) return "";
+  const short = Math.min(c.w * aspect, c.h); // the kept part's shorter side, in picture heights
+  const r = (c.round * short) / 2;
+  return ` round ${((r / aspect) * 100).toFixed(3)}% / ${(r * 100).toFixed(3)}%`;
 }

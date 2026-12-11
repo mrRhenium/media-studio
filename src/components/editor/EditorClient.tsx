@@ -62,6 +62,7 @@ import { clipLength } from "@/lib/clip";
 import { edgesOf } from "@/lib/video/fx";
 import { VideoPlayer } from "@/lib/video/player";
 import { canvasAspect } from "@/lib/video/ratio";
+import { restack } from "@/lib/video/layers";
 import { useThumbs } from "@/lib/video/thumbs";
 import VideoStage from "@/components/editor/VideoStage";
 import VideoWorkspace from "@/components/editor/VideoWorkspace";
@@ -769,6 +770,16 @@ export default function EditorClient({
   };
 
   /** The shape of the finished video (Reels, square, YouTube ...). One undo step. */
+  /** Puts the videos, pictures, texts and stickers on top in a new order (ids from the back to the front). */
+  const restackLayers = (order: string[]) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, ...restack(order, p.pips, p.overlays) }),
+      "Changed the order of layers",
+      { immediate: true },
+    );
+  };
+
   const setRatio = (ratio: VideoRatio) => {
     player.stop();
     void commit(
@@ -1459,6 +1470,7 @@ export default function EditorClient({
             onRatio={setRatio}
             pips={project.pips ?? EMPTY_PIPS}
             onPips={editPips}
+            onLayers={restackLayers}
             onAddPip={addPip}
             onAddTrack={addTrack}
             onAdd={() => fileInput.current?.click()}

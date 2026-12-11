@@ -49,9 +49,36 @@ export function isFullCrop(c: ClipCrop) {
   return c.x < 0.002 && c.y < 0.002 && c.w > 0.996 && c.h > 0.996;
 }
 
+/** The corner styles on the crop page (how round, 0 to 1). */
+export const CROP_CORNERS: Array<{ id: string; label: string; round: number }> =
+  [
+    { id: "sharp", label: "Sharp", round: 0 },
+    { id: "rounded", label: "Rounded", round: 0.3 },
+    { id: "circle", label: "Circle", round: 1 },
+  ];
+
+/**
+ * The corner radius for a kept part of `w` x `h` pixels: `round` of half its shorter side, so 1 makes a circle
+ * (or a pill when it isn't square).
+ */
+export const cornerRadius = (round: number | undefined, w: number, h: number) =>
+  ((round ?? 0) * Math.min(w, h)) / 2;
+
 /** The biggest box of a shape (width over height, in pixels) in the middle of a picture of `w` x `h` pixels. */
 export function centredCrop(ratio: number, w: number, h: number): ClipCrop {
   const bw = Math.min(w, h * ratio);
   const bh = bw / ratio;
   return { x: (1 - bw / w) / 2, y: (1 - bh / h) / 2, w: bw / w, h: bh / h };
+}
+
+/** Width over height of the kept part of a picture that is `aspect` wide (all of it when not cropped). */
+export const keptAspect = (aspect: number, crop?: ClipCrop) =>
+  crop ? (aspect * crop.w) / crop.h : aspect;
+
+/** CSS border-radius for rounded crop corners on a box that is `aspect` wide (same radius across and down). */
+export function roundedCorners(round: number | undefined, aspect: number) {
+  if (!round) return undefined;
+  const rx = round * Math.min(1, 1 / aspect) * 50;
+  const ry = round * Math.min(aspect, 1) * 50;
+  return `${rx}% / ${ry}%`;
 }

@@ -43,6 +43,8 @@ export interface ClipCrop {
   y: number;
   w: number;
   h: number;
+  /** How round the corners are: 0 = square, 1 = fully round (a circle when the kept part is square). */
+  round?: number;
 }
 
 /** Video projects: music, a sound effect or a voice-over that plays on top of the clips' own sound. */
@@ -95,6 +97,10 @@ export interface Pip {
   kind?: "image";
   /** How it mixes with the picture below (missing = normal). */
   blend?: BlendMode;
+  /** Place in the stack of things on top of the video, back to front (see src/lib/video/layers.ts). */
+  layer?: number;
+  /** The part of its picture that is kept (missing = all of it), with optional rounded corners. */
+  crop?: ClipCrop;
 }
 
 /** The ways a picture on top can mix with the one below (the same names as CSS mix-blend-mode). */
@@ -149,6 +155,8 @@ export interface ClipTransition {
 export interface Overlay {
   id: string;
   kind: "text" | "sticker";
+  /** Place in the stack of things on top of the video, back to front (see src/lib/video/layers.ts). */
+  layer?: number;
   /** The words, or the emoji of a sticker. */
   text: string;
   /** Where it shows, in seconds of the finished video. */

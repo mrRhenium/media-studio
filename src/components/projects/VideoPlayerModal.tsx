@@ -18,6 +18,7 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
+import { zIndexes } from "@/lib/video/layers";
 import VideoStage from "@/components/editor/VideoStage";
 import { clipLength, clipSpeed } from "@/lib/clip";
 import { clipToPlayItem } from "@/lib/audio/player";
@@ -86,6 +87,10 @@ function Body({ project, onExport }: Props & { project: Project }) {
     [lens],
   );
   const aspect = canvasAspect(clips, project.ratio);
+  const z = useMemo(
+    () => zIndexes(project.pips, overlays),
+    [project.pips, overlays],
+  );
 
   const [elapsed, setElapsed] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
@@ -171,7 +176,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
     <div className="flex flex-col gap-4 p-4">
       {/* The picture. Tap it to play or pause. */}
       <div
-        className="relative mx-auto overflow-hidden rounded-xl"
+        className="relative isolate mx-auto overflow-hidden rounded-xl"
         style={{
           aspectRatio: String(aspect),
           width: `min(100%, calc(42dvh * ${aspect}))`,
@@ -187,6 +192,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
         <PipLayer
           player={player}
           pips={project.pips ?? NO_PIPS}
+          z={z}
           aspect={aspect}
           selectedId={null}
         />
@@ -196,6 +202,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
           aspect={aspect}
           selectedId={null}
           interactive={false}
+          z={z}
           onSelect={noop}
           onMove={noop}
         />

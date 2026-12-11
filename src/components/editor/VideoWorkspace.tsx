@@ -45,7 +45,12 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
-import CropPage from "@/components/editor/CropPage";
+import CropPage, { type CropSubject } from "@/components/editor/CropPage";
+import LayersSheet, {
+  LayersIcon,
+  type LayerRow,
+} from "@/components/editor/LayersSheet";
+import { stackOf, zIndexes } from "@/lib/video/layers";
 import {
   AddAudioPanel,
   BlendPanel,
@@ -171,6 +176,8 @@ interface Props {
   /** Videos on top of the main one (picture in picture). */
   pips: Pip[];
   onPips: (fn: (list: Pip[]) => Pip[], label: string) => void;
+  /** Puts the videos, pictures, texts and stickers on top in a new order (ids from the back to the front). */
+  onLayers: (order: string[]) => void;
   /** Adds a video on top at a time on the timeline. Gives back the new one's id (null if it failed). */
   onAddPip: (file: File, at: number) => Promise<string | null>;
   onAdd: () => void;
@@ -208,6 +215,7 @@ export default function VideoWorkspace({
   onRatio,
   pips,
   onPips,
+  onLayers,
   onAddPip,
   onAdd,
 }: Props) {
@@ -772,6 +780,27 @@ export default function VideoWorkspace({
   const selectedTrack =
     shownTracks.find((t) => t.id === selectedTrackId) ?? null;
   const selectedPip = shownPips.find((p) => p.id === selectedTrackId) ?? null;
+  // The video or picture on top being cropped, shaped like a clip for the crop page.
+  const [cropPipId, setCropPipId] = useState<string | null>(null);
+  const cropPip = shownPips.find((p) => p.id === cropPipId);
+  const cropPipSubject: CropSubject | null = cropPip
+    ? {
+        id: cropPip.id,
+        fileId: cropPip.fileId,
+        name: cropPip.name,
+        start: cropPip.start,
+        end: cropPip.kind === "image" ? cropPip.start + 1 : cropPip.end,
+        width: Math.round(1000 * cropPip.aspect),
+        height: 1000,
+        crop: cropPip.crop,
+        image: cropPip.kind === "image",
+      }
+    : null;
+  // Which of the windows, texts and stickers is in front of which.
+  const zOrder = useMemo(
+    () => zIndexes(shownPips, shownOverlays),
+    [shownPips, shownOverlays],
+  );
   const pipInput = useRef<HTMLInputElement>(null);
   // One row per overlapping track, so bars never hide each other.
   const trackRows = useMemo(() => {
@@ -1056,6 +1085,7 @@ export default function VideoWorkspace({
     | "addaudio"
     | "voice";
   const [cropId, setCropId] = useState<string | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [pipPanelKey, setPipPanelKey] = useState(0);
   const [panel, setPanel] = useState<{
     kind: PanelKind;
@@ -1084,35 +1114,59 @@ export default function VideoWorkspace({
     }
     return undefined;
   }, [blendPip, clips, thumbs]);
-  const [imageUrl, setImageUrl] = useState<{ id: string; url: string } | null>(
-    null,
-  );
-  const blendImageId = blendPip?.kind === "image" ? blendPip.fileId : null;
+  // Links to the stored pictures on top, for the Blend tiles and the Layers list (loaded while one is open).
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
+  const needImages = openPanel === "blend" || layersOpen;
+  const imageIds = shownPips
+    .filter((p) => p.kind === "image")
+    .map((p) => p.fileId)
+    .join("|");
   useEffect(() => {
-    if (!blendImageId) return;
+    if (!needImages || !imageIds) return;
     let alive = true;
-    void player
-      .fileUrl(blendImageId)
-      .then((url) => alive && setImageUrl({ id: blendImageId, url }))
-      .catch(() => {});
+    for (const id of imageIds.split("|"))
+      void player
+        .fileUrl(id)
+        .then(
+          (url) =>
+            alive && setImageUrls((m) => (m[id] ? m : { ...m, [id]: url })),
+        )
+        .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [blendImageId, player]);
-  const blendTop = !blendPip
-    ? undefined
-    : blendPip.kind === "image"
-      ? imageUrl?.id === blendPip.fileId
-        ? imageUrl.url
-        : undefined
-      : (() => {
-          const shots = thumbs[blendPip.fileId] ?? [];
-          const i = Math.floor(
-            (blendPip.start / Math.max(0.01, blendPip.sourceDuration)) *
-              shots.length,
-          );
-          return shots[clamp(i, 0, shots.length - 1)];
-        })();
+  }, [needImages, imageIds, player]);
+  /** A small picture of a video or picture on top. */
+  const pipThumb = (p: Pip) => {
+    if (p.kind === "image") return imageUrls[p.fileId];
+    const shots = thumbs[p.fileId] ?? [];
+    const i = Math.floor(
+      (p.start / Math.max(0.01, p.sourceDuration)) * shots.length,
+    );
+    return shots[clamp(i, 0, shots.length - 1)];
+  };
+  const blendTop = blendPip ? pipThumb(blendPip) : undefined;
+  // The Layers list: everything on top, the front one first.
+  const layerRows: LayerRow[] = stackOf(shownPips, shownOverlays)
+    .reverse()
+    .map((l) =>
+      l.kind === "pip"
+        ? {
+            id: l.id,
+            kind: l.item.kind === "image" ? "image" : "video",
+            name: l.item.name,
+            from: l.item.at,
+            to: l.item.at + (l.item.end - l.item.start),
+            thumb: pipThumb(l.item),
+          }
+        : {
+            id: l.id,
+            kind: l.item.kind,
+            name: l.item.text.trim() || "Empty text",
+            from: l.item.start,
+            to: l.item.start + l.item.duration,
+          },
+    );
   // Leaving the editor forgets the toolbar position, so the next project starts at the beginning.
   useEffect(
     () => () => {
@@ -1145,7 +1199,8 @@ export default function VideoWorkspace({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Picture: tap it to play or pause */}
-      <div className="relative min-h-[120px] flex-1">
+      {/* `isolate`: the windows, texts and stickers are stacked by z-index inside the picture only. */}
+      <div className="relative isolate min-h-[120px] flex-1">
         <VideoStage player={player} aspect={aspect} fill />
         {/* Tapping the picture plays or pauses. It lies under the windows, text and stickers, so those can be grabbed. */}
         <button
@@ -1160,6 +1215,7 @@ export default function VideoWorkspace({
           aspect={aspect}
           selectedId={selectedTrackId}
           interactive={!following && !locked}
+          z={zOrder}
           onGrab={(id) => {
             if (id !== selectedTrackId) selectTrack(id);
             // An open size panel saves its own changes first, so the two never undo each other.
@@ -1180,6 +1236,7 @@ export default function VideoWorkspace({
           time={headT}
           aspect={aspect}
           selectedId={selectedOverlayId}
+          z={zOrder}
           interactive={!following && !locked}
           onSelect={selectOverlay}
           onMove={(id, x, y, done) =>
@@ -1861,11 +1918,27 @@ export default function VideoWorkspace({
               active={!!selectedPip.chroma}
             />
             <Tool
+              label="Crop"
+              icon={<GatewayOutlined />}
+              onClick={() => {
+                player.stop();
+                setCropPipId(selectedPip.id);
+              }}
+              off={locked}
+              active={!!selectedPip.crop}
+            />
+            <Tool
               label="Blend"
               icon={<SwitcherOutlined />}
               onClick={() => showPanel("blend")}
               off={locked}
               active={!!selectedPip.blend && selectedPip.blend !== "normal"}
+            />
+            <Tool
+              label="Layers"
+              icon={<LayersIcon />}
+              onClick={() => setLayersOpen(true)}
+              off={locked || layerRows.length < 2}
             />
             <Tool
               label="Add more"
@@ -1955,6 +2028,12 @@ export default function VideoWorkspace({
               onClick={() => showPanel("motion")}
               off={locked}
               active={!!selectedOverlay.to}
+            />
+            <Tool
+              label="Layers"
+              icon={<LayersIcon />}
+              onClick={() => setLayersOpen(true)}
+              off={locked || layerRows.length < 2}
             />
             <Tool
               label="Text"
@@ -2090,6 +2169,12 @@ export default function VideoWorkspace({
               active={shownPips.length > 0}
             />
             <Tool
+              label="Layers"
+              icon={<LayersIcon />}
+              onClick={() => setLayersOpen(true)}
+              off={locked || layerRows.length < 2}
+            />
+            <Tool
               label="Audio"
               icon={<CustomerServiceOutlined />}
               onClick={() => {
@@ -2192,6 +2277,13 @@ export default function VideoWorkspace({
           </ToolRow>
         )}
       </div>
+      <LayersSheet
+        open={layersOpen}
+        layers={layerRows}
+        selectedId={selectedPip?.id ?? selectedOverlay?.id ?? null}
+        onReorder={(frontToBack) => onLayers([...frontToBack].reverse())}
+        onClose={() => setLayersOpen(false)}
+      />
       <CropPage
         clip={clips.find((c) => c.id === cropId) ?? null}
         player={player}
@@ -2204,6 +2296,21 @@ export default function VideoWorkspace({
               clip,
               { crop },
               crop ? `Cropped “${clip.name}”` : `Uncropped “${clip.name}”`,
+            );
+        }}
+      />
+      <CropPage
+        clip={cropPipSubject}
+        player={player}
+        onBack={() => setCropPipId(null)}
+        onApply={(crop) => {
+          const pip = shownPips.find((p) => p.id === cropPipId);
+          setCropPipId(null);
+          if (pip)
+            savePip(
+              pip.id,
+              { crop },
+              crop ? `Cropped “${pip.name}”` : `Uncropped “${pip.name}”`,
             );
         }}
       />

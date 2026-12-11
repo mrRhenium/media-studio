@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { applyChromaKey } from "@/lib/video/fx";
+import { keptAspect, roundedCorners } from "@/lib/video/crop";
 import type { VideoPlayer } from "@/lib/video/player";
 import type { Pip } from "@/types";
 
@@ -22,6 +23,7 @@ export default function PipLayer({
   interactive = false,
   onGrab,
   onChange,
+  z,
 }: {
   player: VideoPlayer;
   pips: Pip[];
@@ -33,6 +35,8 @@ export default function PipLayer({
   onGrab?: (id: string) => void;
   /** Where a window is and how big, while it is dragged (`done` once the finger lifts). */
   onChange?: (id: string, patch: Partial<Pip>, done: boolean) => void;
+  /** Place of each one in the stack of things on top of the video (see zIndexes in src/lib/video/layers.ts). */
+  z?: Map<string, number>;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const getBox = useCallback(
@@ -135,6 +139,7 @@ export default function PipLayer({
             getBox={getBox}
             onGrab={onGrab}
             onChange={onChange}
+            z={z?.get(p.id)}
           />
         ))}
       </div>
@@ -156,6 +161,7 @@ function PipWindow({
   getBox,
   onGrab,
   onChange,
+  z,
 }: {
   pip: Pip;
   player: VideoPlayer;
@@ -169,6 +175,7 @@ function PipWindow({
   getBox: () => DOMRect | null;
   onGrab?: (id: string) => void;
   onChange?: (id: string, patch: Partial<Pip>, done: boolean) => void;
+  z?: number;
 }) {
   const { id, fileId } = p;
   const videoRef = useCallback(
@@ -287,6 +294,17 @@ function PipWindow({
     if (t.moved) onChange?.(id, t.last, true);
   };
 
+  // Where the whole picture sits inside the window, so only its kept part shows.
+  const c = p.crop;
+  const media: React.CSSProperties = c
+    ? {
+        width: `${100 / c.w}%`,
+        height: `${100 / c.h}%`,
+        left: `${(-c.x / c.w) * 100}%`,
+        top: `${(-c.y / c.h) * 100}%`,
+      }
+    : { left: 0, top: 0, width: "100%", height: "100%" };
+
   return (
     <div
       aria-label={`Video on top: ${p.name}`}
@@ -300,42 +318,55 @@ function PipWindow({
         left: `${p.x * 100}%`,
         top: `${p.y * 100}%`,
         width: `${p.width * 100}%`,
-        aspectRatio: String(p.aspect),
+        aspectRatio: String(keptAspect(p.aspect, p.crop)),
         transform: "translate(-50%, -50%)",
         opacity: p.opacity,
         visibility: "hidden",
         outline: selected ? "2px dashed var(--brand)" : undefined,
+        zIndex: z,
         mixBlendMode: p.blend && p.blend !== "normal" ? p.blend : undefined,
         pointerEvents: interactive ? "auto" : "none",
         touchAction: "none",
         cursor: interactive ? "move" : undefined,
       }}
     >
-      {p.kind === "image" ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
-        <img
-          ref={videoRef}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 h-full w-full"
-          style={{ objectFit: "fill", opacity: p.chroma ? 0 : 1 }}
-        />
-      ) : (
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          className="absolute inset-0 h-full w-full"
-          style={{
-            objectFit: "fill",
-            // A keyed window is shown through the canvas below; the video only keeps playing.
-            opacity: p.chroma ? 0 : 1,
-          }}
-        />
-      )}
-      {p.chroma && (
-        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      )}
+      {/* The picture, cut to its crop (the whole picture is made bigger and moved, and the rest is hidden). */}
+      <div
+        className="absolute inset-0 overflow-hidden"
+        style={{
+          borderRadius: roundedCorners(
+            p.crop?.round,
+            keptAspect(p.aspect, p.crop),
+          ),
+        }}
+      >
+        {p.kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+          <img
+            ref={videoRef}
+            alt=""
+            draggable={false}
+            className="absolute"
+            style={{ ...media, objectFit: "fill", opacity: p.chroma ? 0 : 1 }}
+          />
+        ) : (
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className="absolute"
+            style={{
+              ...media,
+              objectFit: "fill",
+              // A keyed window is shown through the canvas below; the video only keeps playing.
+              opacity: p.chroma ? 0 : 1,
+            }}
+          />
+        )}
+        {p.chroma && (
+          <canvas ref={canvasRef} className="absolute" style={media} />
+        )}
+      </div>
       {selected && interactive && (
         <span
           aria-label="Resize video on top"

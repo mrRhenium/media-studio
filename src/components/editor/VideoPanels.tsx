@@ -2,6 +2,15 @@
 
 import {
   AlignCenterOutlined,
+  ArrowLeftOutlined,
+  ArrowRightOutlined,
+  ArrowUpOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  ExpandAltOutlined,
+  StopOutlined,
+  VerticalAlignTopOutlined,
+  ZoomInOutlined,
   AlignLeftOutlined,
   AlignRightOutlined,
   AudioMutedOutlined,
@@ -1403,6 +1412,18 @@ interface MotionPreset {
   /** Gives the first keyframe and the last one, from the resting values. */
   make: (rest: OverlayEnd) => { from: OverlayEnd; to: OverlayEnd };
 }
+/** A picture for each motion: which way it moves, or how it appears. */
+const MOTION_ICONS: Record<string, ReactNode> = {
+  "fade-in": <EyeOutlined />,
+  pop: <ZoomInOutlined />,
+  "from-left": <ArrowRightOutlined />,
+  "from-right": <ArrowLeftOutlined />,
+  "from-below": <ArrowUpOutlined />,
+  "fade-out": <EyeInvisibleOutlined />,
+  grow: <ExpandAltOutlined />,
+  rise: <VerticalAlignTopOutlined />,
+};
+
 const PRESETS: MotionPreset[] = [
   {
     id: "fade-in",
@@ -1515,6 +1536,7 @@ export function MotionPanel({
   };
   const end = (patch: Partial<OverlayEnd>) =>
     set({ to: { ...(last ?? first), ...patch } });
+  // A small slider with its name and value above it, two to a row, so the panel stays short.
   const line = (
     label: string,
     value: string,
@@ -1523,9 +1545,15 @@ export function MotionPanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <Row label={label} value={value}>
+    <div className="flex min-w-0 flex-col bg-surface px-2.5 pb-0.5 pt-1.5">
+      <div className="flex items-baseline justify-between px-0.5">
+        <span className="text-card-meta font-medium text-muted">{label}</span>
+        <span className="text-card-meta font-semibold tabular-nums text-fg">
+          {value}
+        </span>
+      </div>
       <Slider
-        className="player-slider !my-1.5"
+        className="player-slider !mx-1 !my-1"
         min={min}
         max={max}
         step={0.005}
@@ -1534,28 +1562,66 @@ export function MotionPanel({
         onChange={on}
         aria-label={`Ends: ${label}`}
       />
-    </Row>
+    </div>
+  );
+  const tile = (
+    key: string,
+    label: string,
+    icon: ReactNode,
+    on: boolean,
+    onClick: () => void,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      onClick={onClick}
+      className="flex min-w-14 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+    >
+      <span
+        className="grid h-11 w-14 place-items-center rounded-lg border-2 bg-soft text-heading"
+        style={{
+          borderColor: on ? "var(--brand)" : "transparent",
+          color: on ? "var(--brand-text)" : "var(--fg)",
+        }}
+      >
+        {icon}
+      </span>
+      <span
+        className={`whitespace-nowrap text-card-meta ${on ? "font-bold text-brand-text" : "font-medium text-muted"}`}
+      >
+        {label}
+      </span>
+    </button>
   );
   return (
     <Panel
       title="Motion"
-      hint={last ? "moves while it shows" : "still"}
+      value={
+        last
+          ? (PRESETS.find((p) => p.id === preset)?.label ?? "Custom")
+          : undefined
+      }
       canReset={!!last}
       onReset={clear}
       onClose={onClose}
     >
-      <div className="grid grid-cols-4 gap-1.5">
-        {PRESETS.map((p) => (
-          <Choice key={p.id} on={preset === p.id} onClick={() => pick(p)}>
-            {p.label}
-          </Choice>
-        ))}
+      <div className="-mx-1 flex items-start gap-3 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {tile("none", "None", <StopOutlined />, !last, clear)}
+        {PRESETS.map((p) =>
+          tile(
+            p.id,
+            p.label,
+            MOTION_ICONS[p.id],
+            !!last && preset === p.id,
+            () => pick(p),
+          ),
+        )}
       </div>
       {last && (
-        <div className="flex flex-col gap-2.5">
-          <div className="px-1 text-hint font-semibold text-muted">
-            Where it ends
-          </div>
+        // The four sliders in a 2 x 2 grid of cells, with a thin line round and between them.
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
           {line(
             "Left–right",
             `${Math.round(last.x * 100)}`,

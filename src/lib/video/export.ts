@@ -1,4 +1,6 @@
 import { canvasBlend } from "@/lib/video/blend";
+import { stackOf } from "@/lib/video/layers";
+import { cornerRadius, keptAspect } from "@/lib/video/crop";
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -265,30 +267,56 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       still?: CanvasImageSource;
       w: number;
       h: number;
+      /** The kept part of each read frame, when the video on top is cropped. */
+      cut?: { x: number; y: number; w: number; h: number };
       scratch?: OffscreenCanvas;
     }
   >();
+
+  // A cropped window reads the whole picture bigger, so its kept part fills the window.
+  const pipSize = (pip: Pip) => {
+    const c = pip.crop;
+    const w = even(pip.width * width);
+    const h = even(w / keptAspect(pip.aspect, c));
+    if (!c) return { w, h, readW: w, readH: h };
+    const fullW = w / c.w;
+    const fullH = h / c.h;
+    const scale = Math.min(1, 4096 / Math.max(fullW, fullH));
+    const readW = even(fullW * scale);
+    const readH = even(fullH * scale);
+    return {
+      w,
+      h,
+      readW,
+      readH,
+      cut: { x: c.x * readW, y: c.y * readH, w: c.w * readW, h: c.h * readH },
+    };
+  };
+
+  const stack = stackOf(pips, overlays);
 
   const videoPipeline = async () => {
     for (const pip of pips) {
       check();
       if (pip.kind === "image") {
-        const w = even(pip.width * width);
-        const h = even(w / pip.aspect);
+        const { w, h, readW, readH, cut } = pipSize(pip);
         const bmp = await createImageBitmap(await getAudioBlob(pip.fileId), {
-          resizeWidth: w,
-          resizeHeight: h,
+          resizeWidth: readW,
+          resizeHeight: readH,
           resizeQuality: "high",
         });
         let still: CanvasImageSource = bmp;
-        if (pip.chroma) {
+        if (pip.chroma || cut) {
           const keyed = new OffscreenCanvas(w, h);
           const kg = keyed.getContext("2d", { willReadFrequently: true });
           if (kg) {
-            kg.drawImage(bmp, 0, 0, w, h);
-            const px = kg.getImageData(0, 0, w, h);
-            applyChromaKey(px.data, pip.chroma);
-            kg.putImageData(px, 0, 0);
+            if (cut) kg.drawImage(bmp, cut.x, cut.y, cut.w, cut.h, 0, 0, w, h);
+            else kg.drawImage(bmp, 0, 0, w, h);
+            if (pip.chroma) {
+              const px = kg.getImageData(0, 0, w, h);
+              applyChromaKey(px.data, pip.chroma);
+              kg.putImageData(px, 0, 0);
+            }
             still = keyed;
           }
         }
@@ -301,12 +329,16 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         throw new Error(
           `"${pip.name}" uses a video format this browser can't read for export.`,
         );
-      const w = even(pip.width * width);
-      const h = even(w / pip.aspect);
+      const { w, h, readW, readH, cut } = pipSize(pip);
       pipReaders.set(pip.id, {
-        sink: new CanvasSink(track, { width: w, height: h, fit: "fill" }),
+        sink: new CanvasSink(track, {
+          width: readW,
+          height: readH,
+          fit: "fill",
+        }),
         w,
         h,
+        cut,
       });
     }
     let offset = 0;
@@ -390,9 +422,28 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         g.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
         g.rotate((turn * Math.PI) / 180);
         if (css && nativeFilter) g.filter = css;
+        if (clip.crop?.round) {
+          // Rounded crop: only the inside of the rounded box is drawn.
+          g.beginPath();
+          g.roundRect(
+            -drawW / 2,
+            -drawH / 2,
+            drawW,
+            drawH,
+            cornerRadius(clip.crop.round, drawW, drawH),
+          );
+          g.clip();
+        }
         g.drawImage(picture, ...from, -drawW / 2, -drawH / 2, drawW, drawH);
         g.restore();
-        for (const pip of pips) {
+        // Videos, pictures, texts and stickers on top, from the back to the front (the same order as on screen).
+        for (const layer of stack) {
+          if (layer.kind === "overlay") {
+            if (overlayActive(layer.item, ts))
+              drawOverlay(g, overlayAt(layer.item, ts), width, height);
+            continue;
+          }
+          const pip = layer.item;
           if (ts < pip.at || ts >= pip.at + (pip.end - pip.start)) continue;
           const reader = pipReaders.get(pip.id);
           if (!reader) continue;
@@ -405,35 +456,60 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             if (!shot) continue;
             src = shot.canvas as CanvasImageSource;
           }
-          if (pip.chroma && !reader.still) {
+          if ((pip.chroma || reader.cut) && !reader.still) {
             reader.scratch ??= new OffscreenCanvas(reader.w, reader.h);
             const sg = reader.scratch.getContext("2d", {
               willReadFrequently: true,
             });
             if (sg) {
               sg.clearRect(0, 0, reader.w, reader.h);
-              sg.drawImage(src, 0, 0, reader.w, reader.h);
-              const px = sg.getImageData(0, 0, reader.w, reader.h);
-              applyChromaKey(px.data, pip.chroma);
-              sg.putImageData(px, 0, 0);
+              const cut = reader.cut;
+              if (cut)
+                sg.drawImage(
+                  src,
+                  cut.x,
+                  cut.y,
+                  cut.w,
+                  cut.h,
+                  0,
+                  0,
+                  reader.w,
+                  reader.h,
+                );
+              else sg.drawImage(src, 0, 0, reader.w, reader.h);
+              if (pip.chroma) {
+                const px = sg.getImageData(0, 0, reader.w, reader.h);
+                applyChromaKey(px.data, pip.chroma);
+                sg.putImageData(px, 0, 0);
+              }
               src = reader.scratch;
             }
           }
           g.save();
           g.globalAlpha = pip.opacity;
           g.globalCompositeOperation = canvasBlend(pip.blend);
+          const left = pip.x * width - reader.w / 2;
+          const top = pip.y * height - reader.h / 2;
+          if (pip.crop?.round) {
+            g.beginPath();
+            g.roundRect(
+              left,
+              top,
+              reader.w,
+              reader.h,
+              cornerRadius(pip.crop.round, reader.w, reader.h),
+            );
+            g.clip();
+          }
           g.drawImage(
             src,
-            pip.x * width - reader.w / 2,
-            pip.y * height - reader.h / 2,
+            left,
+            top,
             reader.w,
             reader.h,
           );
           g.restore();
         }
-        for (const o of overlays)
-          if (overlayActive(o, ts))
-            drawOverlay(g, overlayAt(o, ts), width, height);
         await videoSource.add(
           ts,
           Math.min(frame.duration / speed, length - rel),

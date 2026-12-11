@@ -99,7 +99,7 @@ In the editor the window itself can be moved on the picture: one finger drags it
 
 ### Video editor: crop
 
-`Clip.crop` (`{ x, y, w, h }`, fractions of the picture as stored in the file, before Rotate and Mirror) keeps only part of a clip's picture. The **Crop** tool opens `CropPage` (a full page with one still picture, turned and mirrored as shown, and a box with corner handles; shapes Free, 9:16, 1:1, 4:5, 16:9). `src/lib/video/crop.ts` converts between the shown box and the stored crop. The preview (`VideoPlayer.look`) enlarges the whole picture so the kept part fits the stage and cuts the rest away with `clip-path`; the export draws only the kept part. `shownSize()` uses the kept size, so the Original shape follows a cropped first clip.
+`Clip.crop` (`{ x, y, w, h }`, fractions of the picture as stored in the file, before Rotate and Mirror) keeps only part of a clip's picture. The **Crop** tool opens `CropPage` (a full page with one still picture, turned and mirrored as shown, and a box with corner handles; shapes Free, 9:16, 1:1, 4:5, 16:9). `src/lib/video/crop.ts` converts between the shown box and the stored crop. The preview (`VideoPlayer.look`) enlarges the whole picture so the kept part fits the stage and cuts the rest away with `clip-path`; the export draws only the kept part. `shownSize()` uses the kept size, so the Original shape follows a cropped first clip. **Corners** (Sharp, Rounded, Circle) set `ClipCrop.round` (0 to 1 of half the kept part's shorter side; Circle also picks 1:1): a rounded `clip-path` inset in the preview, `roundRect` + `clip()` in the export.
 
 ### More › Font Size and Font Family
 

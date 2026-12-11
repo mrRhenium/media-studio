@@ -15,6 +15,8 @@ import {
   cropFromShown,
   cropToShown,
   isFullCrop,
+  CROP_CORNERS,
+  cornerRadius,
 } from "@/lib/video/crop";
 import type { VideoPlayer } from "@/lib/video/player";
 import type { Clip, ClipCrop } from "@/types";
@@ -26,6 +28,12 @@ type Corner = "nw" | "ne" | "sw" | "se";
 type Edge = "n" | "s" | "e" | "w";
 type Handle = Corner | Edge;
 
+/** What can be cropped: a clip, or a video or picture on top (`image`). */
+export type CropSubject = Pick<
+  Clip,
+  "id" | "fileId" | "name" | "start" | "end" | "width" | "height" | "rotate" | "flip" | "crop"
+> & { image?: boolean };
+
 /**
  * Crop: a full page with one still picture of the clip (turned and mirrored as it is shown) and a box to drag
  * over it. Corners and the middle of each side resize the box, the middle moves it, and the box can be locked to a shape (9:16, 1:1, ...).
@@ -36,7 +44,7 @@ export default function CropPage({
   onBack,
   onApply,
 }: {
-  clip: Clip | null;
+  clip: CropSubject | null;
   player: VideoPlayer;
   onBack: () => void;
   /** The new crop, or undefined to keep the whole picture. */
@@ -71,7 +79,7 @@ function CropBody({
   mount,
   onApply,
 }: {
-  clip: Clip;
+  clip: CropSubject;
   player: VideoPlayer;
   mount: (node: React.ReactNode) => React.ReactNode;
   onApply: (crop: ClipCrop | undefined) => void;
@@ -88,6 +96,7 @@ function CropBody({
     clip.crop ? cropToShown(clip.crop, turn, clip.flip) : FULL_CROP,
   );
   const [shape, setShape] = useState("free");
+  const [round, setRound] = useState(clip.crop?.round ?? 0);
   const ratio = CROP_SHAPES.find((s) => s.id === shape)?.ratio ?? null;
 
   // One still picture of the clip, turned and mirrored the same way as on the stage.
@@ -99,12 +108,16 @@ function CropBody({
     v.muted = true;
     v.playsInline = true;
     v.preload = "auto";
+    const pic = new Image();
     const draw = () => {
       const c = canvas.current;
-      if (!alive || !c || !v.videoWidth) return;
-      const k = Math.min(1, STILL_SIZE / Math.max(v.videoWidth, v.videoHeight));
-      const w = Math.round(v.videoWidth * k);
-      const h = Math.round(v.videoHeight * k);
+      const src: CanvasImageSource = clip.image ? pic : v;
+      const vw = clip.image ? pic.naturalWidth : v.videoWidth;
+      const vh = clip.image ? pic.naturalHeight : v.videoHeight;
+      if (!alive || !c || !vw) return;
+      const k = Math.min(1, STILL_SIZE / Math.max(vw, vh));
+      const w = Math.round(vw * k);
+      const h = Math.round(vh * k);
       c.width = sideways ? h : w;
       c.height = sideways ? w : h;
       const g = c.getContext("2d");
@@ -113,10 +126,11 @@ function CropBody({
       g.translate(c.width / 2, c.height / 2);
       g.scale(clip.flip ? -1 : 1, 1);
       g.rotate((turn * Math.PI) / 180);
-      g.drawImage(v, -w / 2, -h / 2, w, h);
+      g.drawImage(src, -w / 2, -h / 2, w, h);
       g.restore();
       setReady(true);
     };
+    pic.onload = draw;
     v.addEventListener("seeked", draw, { once: true });
     v.addEventListener(
       "loadedmetadata",
@@ -128,7 +142,9 @@ function CropBody({
     void player
       .fileUrl(clip.fileId)
       .then((u) => {
-        if (alive) v.src = u;
+        if (!alive) return;
+        if (clip.image) pic.src = u;
+        else v.src = u;
       })
       .catch(() => {});
     return () => {
@@ -136,7 +152,16 @@ function CropBody({
       v.removeAttribute("src");
       v.load();
     };
-  }, [clip.fileId, clip.start, clip.end, clip.flip, turn, sideways, player]);
+  }, [
+    clip.fileId,
+    clip.image,
+    clip.start,
+    clip.end,
+    clip.flip,
+    turn,
+    sideways,
+    player,
+  ]);
 
   // Dragging: the middle moves the box, a corner resizes it (the opposite corner stays put).
   const frame = useRef<HTMLDivElement>(null);
@@ -243,6 +268,11 @@ function CropBody({
   // Size of the kept part, in the file's pixels (shown under the picture).
   const keptW = Math.round(box.w * shownW);
   const keptH = Math.round(box.h * shownH);
+  // The rounded corners of the box (the same pixel radius across and down, as a share of its width and height).
+  const radius = cornerRadius(round, box.w * shownW, box.h * shownH);
+  const boxRadius = round
+    ? `${(radius / (box.w * shownW)) * 100}% / ${(radius / (box.h * shownH)) * 100}%`
+    : undefined;
   // The parts of the picture that are cut away, darkened (above, below, left and right of the box).
   const shades = [
     { left: 0, top: 0, width: 1, height: box.y },
@@ -294,6 +324,26 @@ function CropBody({
                     }}
                   />
                 ))}
+                {round > 0 && (
+                  // The corners cut off by the rounding are darkened too.
+                  <span
+                    className="pointer-events-none absolute overflow-hidden"
+                    style={{
+                      left: `${box.x * 100}%`,
+                      top: `${box.y * 100}%`,
+                      width: `${box.w * 100}%`,
+                      height: `${box.h * 100}%`,
+                    }}
+                  >
+                    <span
+                      className="absolute inset-0"
+                      style={{
+                        borderRadius: boxRadius,
+                        boxShadow: "0 0 0 100vmax var(--crop-shade)",
+                      }}
+                    />
+                  </span>
+                )}
                 <div
                   role="button"
                   aria-label="Crop box"
@@ -305,6 +355,7 @@ function CropBody({
                     top: `${box.y * 100}%`,
                     width: `${box.w * 100}%`,
                     height: `${box.h * 100}%`,
+                    borderRadius: boxRadius,
                   }}
                 >
                   {/* Thirds, to help placing the subject. */}
@@ -419,6 +470,37 @@ function CropBody({
             );
           })}
         </div>
+        <div className="mb-2 mt-3 text-overline font-semibold uppercase tracking-wider text-muted">
+          Corners
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {CROP_CORNERS.map((c) => {
+            const on = Math.abs(round - c.round) < 0.001;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  setRound(c.round);
+                  // A circle needs a square box.
+                  if (c.id === "circle") pickShape("1:1");
+                }}
+                className={`flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border ${
+                  on
+                    ? "border-brand bg-brand/10 text-brand-text"
+                    : "border-line bg-soft text-fg"
+                }`}
+              >
+                <span
+                  className="h-4 w-4 border-2 border-current"
+                  style={{ borderRadius: `${c.round * 50}%` }}
+                />
+                <span className="text-caption font-semibold">{c.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       {mount(
         <SheetFooterPair
@@ -426,6 +508,7 @@ function CropBody({
             label: "Reset",
             onClick: () => {
               setShape("free");
+              setRound(0);
               setBox(FULL_CROP);
             },
           }}
@@ -434,9 +517,12 @@ function CropBody({
             icon: <GatewayOutlined />,
             onClick: () =>
               onApply(
-                isFullCrop(box)
+                isFullCrop(box) && !round
                   ? undefined
-                  : roundCrop(cropFromShown(box, turn, clip.flip)),
+                  : {
+                      ...roundCrop(cropFromShown(box, turn, clip.flip)),
+                      ...(round ? { round } : {}),
+                    },
               ),
           }}
         />,
