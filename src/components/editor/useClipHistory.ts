@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import type { Clip, Project } from "@/types";
+import type { AudioTrack, Clip, Overlay, Project } from "@/types";
 
 /** How many steps can be undone. Each step is only a list of cut points, so this is cheap. */
 const MAX_STEPS = 50;
@@ -9,8 +9,18 @@ const MAX_STEPS = 50;
 /** The clip list as it was before an action, and a short description of that action. */
 interface Step {
   clips: Clip[];
+  /** Video projects: the text and stickers as they were. */
+  overlays: Overlay[] | undefined;
+  /** Video projects: the music and voice-overs as they were. */
+  tracks: AudioTrack[] | undefined;
   label: string;
 }
+
+/** Every stored file a clip list and a list of music tracks need. */
+const filesOf = (clips: Clip[], tracks: AudioTrack[] | undefined) => [
+  ...clips.map((c) => c.fileId),
+  ...(tracks ?? []).map((t) => t.fileId),
+];
 
 interface Options {
   getLatest: () => Project | null;
@@ -50,17 +60,17 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
     });
   }, []);
 
-  const track = useCallback((before: Clip[], after: Clip[]) => {
-    const still = new Set(after.map((c) => c.fileId));
-    for (const c of before)
-      if (!still.has(c.fileId)) maybe.current.add(c.fileId);
+  const track = useCallback((before: string[], after: string[]) => {
+    const still = new Set(after);
+    for (const f of before) if (!still.has(f)) maybe.current.add(f);
   }, []);
 
   const sweep = useCallback(() => {
     if (maybe.current.size === 0) return;
-    const needed = new Set((getLatest()?.clips ?? []).map((c) => c.fileId));
+    const now = getLatest();
+    const needed = new Set(filesOf(now?.clips ?? [], now?.audioTracks));
     for (const step of [...past.current, ...future.current])
-      for (const c of step.clips) needed.add(c.fileId);
+      for (const f of filesOf(step.clips, step.tracks)) needed.add(f);
     const gone = [...maybe.current].filter((f) => !needed.has(f));
     if (gone.length === 0) return;
     for (const f of gone) maybe.current.delete(f);
@@ -77,26 +87,40 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
       label: string,
       opts: { immediate?: boolean; reset?: boolean } = {},
     ) => {
-      const before = getLatest()?.clips;
-      if (!before) return;
+      const was = getLatest();
+      const before = was?.clips;
+      if (!was || !before) return;
       const saving = update(fn, { immediate: opts.immediate });
-      const after = getLatest()?.clips ?? before;
-      if (after !== before) {
-        track(before, after);
+      const now = getLatest();
+      const after = now?.clips ?? before;
+      if (
+        after !== before ||
+        now?.overlays !== was.overlays ||
+        now?.audioTracks !== was.audioTracks
+      ) {
+        const afterFiles = filesOf(after, now?.audioTracks);
+        track(filesOf(before, was.audioTracks), afterFiles);
         if (opts.reset) {
           for (const step of [...past.current, ...future.current])
-            track(step.clips, after);
+            track(filesOf(step.clips, step.tracks), afterFiles);
           past.current = [];
           future.current = [];
         } else {
-          past.current.push({ clips: before, label });
+          past.current.push({
+            clips: before,
+            overlays: was.overlays,
+            tracks: was.audioTracks,
+            label,
+          });
           if (past.current.length > MAX_STEPS) {
             // the oldest step falls out of reach; its files may now be free to delete
             const dropped = past.current.shift();
-            if (dropped) track(dropped.clips, after);
+            if (dropped)
+              track(filesOf(dropped.clips, dropped.tracks), afterFiles);
           }
           // a new action ends the redo chain
-          for (const step of future.current) track(step.clips, after);
+          for (const step of future.current)
+            track(filesOf(step.clips, step.tracks), afterFiles);
           future.current = [];
         }
         sweep();
@@ -111,12 +135,26 @@ export function useClipHistory({ getLatest, update, onDiscard }: Options) {
     (dir: "undo" | "redo"): string | null => {
       const from = dir === "undo" ? past : future;
       const to = dir === "undo" ? future : past;
-      const current = getLatest()?.clips;
-      if (!current || from.current.length === 0) return null;
+      const now = getLatest();
+      const current = now?.clips;
+      if (!now || !current || from.current.length === 0) return null;
       const step = from.current.pop()!;
-      to.current.push({ clips: current, label: step.label });
-      track(current, step.clips);
-      void update((p) => ({ ...p, clips: step.clips }));
+      to.current.push({
+        clips: current,
+        overlays: now.overlays,
+        tracks: now.audioTracks,
+        label: step.label,
+      });
+      track(
+        filesOf(current, now.audioTracks),
+        filesOf(step.clips, step.tracks),
+      );
+      void update((p) => ({
+        ...p,
+        clips: step.clips,
+        overlays: step.overlays,
+        audioTracks: step.tracks,
+      }));
       publish();
       return step.label;
     },

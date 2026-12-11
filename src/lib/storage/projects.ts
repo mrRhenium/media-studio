@@ -1,13 +1,17 @@
 import { STORES, req, withTx } from "@/lib/storage/db";
 import { listFileMetas, removeFiles } from "@/lib/storage/file-store";
 import { uid } from "@/lib/utils/format";
-import type { Project, ProjectSummary } from "@/types";
+import type { Project, ProjectKind, ProjectSummary } from "@/types";
 
-export async function createProject(name = "Untitled mix"): Promise<Project> {
+export async function createProject(
+  name = "Untitled mix",
+  kind: ProjectKind = "audio",
+): Promise<Project> {
   const now = Date.now();
   const project: Project = {
     id: uid(),
     name,
+    ...(kind === "video" ? { kind } : {}),
     createdAt: now,
     updatedAt: now,
     clips: [],

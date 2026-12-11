@@ -1,4 +1,6 @@
 import { getAudioBlob } from "@/lib/storage/file-store";
+import type { ItemFx } from "@/lib/video/fx";
+import { clipFilterCss } from "@/lib/video/fx";
 import type { Clip } from "@/types";
 
 export interface PlayItem {
@@ -9,6 +11,16 @@ export interface PlayItem {
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  /** Video only. */
+  speed?: number;
+  rotate?: 0 | 90 | 180 | 270;
+  flip?: boolean;
+  fill?: boolean;
+  /** Video only: the CSS filter of the clip's colour look. */
+  filter?: string;
+  /** Video only: what the start and end of the clip do at a transition. */
+  fxIn?: ItemFx;
+  fxOut?: ItemFx;
 }
 
 /** What the player needs from a clip. */
@@ -21,6 +33,11 @@ export function clipToPlayItem(c: Clip, key = c.id): PlayItem {
     volume: c.volume,
     fadeIn: c.fadeIn,
     fadeOut: c.fadeOut,
+    speed: c.speed,
+    rotate: c.rotate,
+    flip: c.flip,
+    fill: c.fill,
+    filter: clipFilterCss(c) || undefined,
   };
 }
 

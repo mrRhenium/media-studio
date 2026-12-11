@@ -34,3 +34,6 @@ export const SPACE_MARGIN_BYTES = 25 * 1024 * 1024;
 
 export const ACCEPT_ATTR =
   "audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,.weba,.mp4,.mov,.webm,.m4v,.3gp";
+
+/** What the picker offers when adding videos. */
+export const VIDEO_ACCEPT_ATTR = "video/*,.mp4,.mov,.m4v,.webm,.3gp,.mkv";

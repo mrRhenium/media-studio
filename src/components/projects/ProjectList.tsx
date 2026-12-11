@@ -10,11 +10,15 @@ import {
   PlayCircleOutlined,
   ScissorOutlined,
   ShareAltOutlined,
+  VideoCameraFilled,
   WarningFilled,
 } from "@ant-design/icons";
 import { App, Button, Dropdown, Skeleton, Tag } from "antd";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { clipLength } from "@/lib/clip";
+import { VIDEO_ENABLED } from "@/lib/features";
 import { runStartupCheck } from "@/lib/storage/maintenance";
 import CategoryPicker from "@/components/projects/CategoryPicker";
 import ConfirmModal from "@/components/ui/ConfirmModal";
@@ -47,6 +51,14 @@ import type { Category, Project, ProjectSummary } from "@/types";
 function markExported(fileName: string) {
   return { fileName, at: Date.now() };
 }
+
+// Video-only code is loaded on demand, and left out of the build completely while the flag is off.
+const VideoPlayerModal =
+  process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+    ? dynamic(() => import("@/components/projects/VideoPlayerModal"), {
+        ssr: false,
+      })
+    : null;
 
 export default function ProjectList({
   refreshKey,
@@ -85,6 +97,7 @@ export default function ProjectList({
     () => false,
   );
   const [playerFor, setPlayerFor] = useState<ProjectSummary | null>(null);
+  const [videoFor, setVideoFor] = useState<ProjectSummary | null>(null);
   useEffect(() => () => player.dispose(), [player]);
 
   const startPlayer = (s: ProjectSummary, from = 0) => {
@@ -229,7 +242,10 @@ export default function ProjectList({
     (async () => {
       try {
         await runStartupCheck();
-        const list = await listProjects();
+        // Video projects stay hidden until the Video feature is switched on.
+        const list = (await listProjects()).filter(
+          (x) => VIDEO_ENABLED || x.project.kind !== "video",
+        );
         if (!cancelled) setItems(list);
       } catch {
         if (!cancelled) {
@@ -388,10 +404,7 @@ export default function ProjectList({
       )}
       {shown.map((s) => {
         const { project } = s;
-        const length = project.clips.reduce(
-          (sum, c) => sum + (c.end - c.start),
-          0,
-        );
+        const length = project.clips.reduce((sum, c) => sum + clipLength(c), 0);
         return (
           <div
             key={project.id}
@@ -408,13 +421,22 @@ export default function ProjectList({
                 className={`flex min-w-0 items-center gap-2.5 ${categoryName(project.categoryId) ? "" : "pr-8"}`}
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-heading-lg leading-lg text-brand-text">
-                  <CustomerServiceFilled />
+                  {project.kind === "video" ? (
+                    <VideoCameraFilled />
+                  ) : (
+                    <CustomerServiceFilled />
+                  )}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-center gap-2">
                     <span className="truncate text-card-title-lg leading-base font-semibold">
                       {project.name}
                     </span>
+                    {project.kind === "video" && (
+                      <span className="shrink-0 rounded-md bg-brand/15 px-1.5 py-px text-badge-sm font-semibold text-brand-text">
+                        Video
+                      </span>
+                    )}
                     {project.pendingFinish && (
                       <Tag color="gold">Downloaded?</Tag>
                     )}
@@ -469,15 +491,19 @@ export default function ProjectList({
                       label: "Download",
                       disabled: project.clips.length === 0 || !!project.damaged,
                     },
-                    {
-                      key: "share",
-                      icon: <ShareAltOutlined />,
-                      label: "Share",
-                      disabled:
-                        project.clips.length === 0 ||
-                        !!project.damaged ||
-                        sharing !== null,
-                    },
+                    ...(project.kind === "video"
+                      ? []
+                      : [
+                          {
+                            key: "share",
+                            icon: <ShareAltOutlined />,
+                            label: "Share",
+                            disabled:
+                              project.clips.length === 0 ||
+                              !!project.damaged ||
+                              sharing !== null,
+                          },
+                        ]),
                     { key: "rename", icon: <EditOutlined />, label: "Rename" },
                     {
                       key: "move",
@@ -492,12 +518,23 @@ export default function ProjectList({
                     },
                   ],
                   onClick: ({ key }) => {
-                    if (key === "play") openPlayer(s);
-                    else if (key === "edit") {
+                    if (key === "play") {
+                      if (project.kind === "video") {
+                        player.stop();
+                        setVideoFor(s);
+                      } else openPlayer(s);
+                    } else if (key === "edit") {
                       player.stop();
-                      router.push(`/editor?id=${project.id}`);
-                    } else if (key === "export") openExport(s);
-                    else if (key === "share") void shareProject(s);
+                      router.push(
+                        `${project.kind === "video" ? "/video" : "/editor"}?id=${project.id}`,
+                      );
+                    } else if (key === "export") {
+                      // Video is made inside its editor (it needs the preview and progress there).
+                      if (project.kind === "video") {
+                        player.stop();
+                        router.push(`/video?id=${project.id}&export=1`);
+                      } else openExport(s);
+                    } else if (key === "share") void shareProject(s);
                     else if (key === "rename") setRenaming(s);
                     else if (key === "move") setMoving(s);
                     else confirmDelete(s);
@@ -539,6 +576,18 @@ export default function ProjectList({
             void shareFile(finish.blob, finish.fileName).catch(() => {});
         }}
       />
+      {VideoPlayerModal && (
+        <VideoPlayerModal
+          project={videoFor ? videoFor.project : null}
+          onExport={() => {
+            if (!videoFor) return;
+            const id = videoFor.project.id;
+            setVideoFor(null);
+            router.push(`/video?id=${id}&export=1`);
+          }}
+          onClose={() => setVideoFor(null)}
+        />
+      )}
       <PlayerModal
         project={playerFor ? playerFor.project : null}
         player={player}

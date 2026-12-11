@@ -227,7 +227,7 @@ export default function ExportSheet({
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
+export function Label({ children }: { children: React.ReactNode }) {
   return (
     <div className="mb-1.5 text-overline-lg font-semibold uppercase tracking-wider text-muted">
       {children}
@@ -236,7 +236,7 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 /** One choice. By default the chosen one gets a soft brand tint; with `soft` it is a separate tile and the chosen one is filled. */
-function Tile({
+export function Tile({
   selected,
   disabled,
   onClick,

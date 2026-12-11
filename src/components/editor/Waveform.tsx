@@ -6,6 +6,11 @@ import { useTheme } from "@/components/providers/Providers";
 
 interface Props {
   peaks?: Uint8Array;
+  /**
+   * Video: small pictures spread evenly over the whole file (`duration` seconds). They are shown instead of
+   * the waveform, and everything else (cut handles, split marker, seeking, zoom) works the same.
+   */
+  backdrop?: string[];
   /** The visible part of the file, in seconds. */
   viewStart: number;
   viewEnd: number;
@@ -41,6 +46,7 @@ const GRAB_PX = 30;
 
 export default function Waveform({
   peaks,
+  backdrop,
   viewStart,
   viewEnd,
   selStart,
@@ -112,7 +118,22 @@ export default function Waveform({
     const line = read("--fg", "#16142a");
 
     const mid = height / 2;
-    if (peaks && peaks.length > 0) {
+    if (backdrop?.length) {
+      // Video: no bars. The part outside the cut points is darkened.
+      if (selStart !== undefined && selEnd !== undefined) {
+        const x0 = Math.min(
+          width,
+          Math.max(0, ((selStart - viewStart) / span) * width),
+        );
+        const x1 = Math.min(
+          width,
+          Math.max(0, ((selEnd - viewStart) / span) * width),
+        );
+        g.fillStyle = "rgba(0,0,0,0.62)";
+        g.fillRect(0, 0, x0, height);
+        g.fillRect(x1, 0, width - x1, height);
+      }
+    } else if (peaks && peaks.length > 0) {
       let max = 1;
       for (let i = 0; i < peaks.length; i++) if (peaks[i] > max) max = peaks[i];
       const step = 3;
@@ -198,6 +219,7 @@ export default function Waveform({
     }
   }, [
     peaks,
+    backdrop?.length,
     width,
     height,
     viewStart,
@@ -307,7 +329,7 @@ export default function Waveform({
   return (
     <div
       ref={wrap}
-      className="relative w-full select-none overflow-hidden rounded-xl bg-soft"
+      className={`relative w-full select-none overflow-hidden rounded-xl ${backdrop?.length ? "bg-black" : "bg-soft"}`}
       style={{
         height,
         // Seekable waveforms still let the page scroll up and down.
@@ -319,12 +341,36 @@ export default function Waveform({
       onPointerUp={end}
       onPointerCancel={() => end()}
       role={interactive ? "group" : "img"}
-      aria-label={label ?? "Audio waveform"}
+      aria-label={
+        label ?? (backdrop?.length ? "Video timeline" : "Audio waveform")
+      }
     >
+      {backdrop?.length ? (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className="flex h-full"
+            style={{
+              width: `${(Math.max(duration ?? viewEnd, span) / span) * 100}%`,
+              transform: `translateX(-${(viewStart / Math.max(duration ?? viewEnd, span)) * 100}%)`,
+            }}
+          >
+            {backdrop.map((src, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={i}
+                src={src}
+                alt=""
+                draggable={false}
+                className="h-full min-w-0 flex-1 object-cover"
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
       <canvas
         ref={canvas}
         style={{ width: "100%", height }}
-        className="block"
+        className="relative block"
       />
       <div
         ref={head}

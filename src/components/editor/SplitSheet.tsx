@@ -13,6 +13,7 @@ import {
 import { Button, Drawer, Slider } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LeaveModal from "@/components/editor/LeaveModal";
+import type { SheetMedia } from "@/components/editor/sheet-media";
 import Waveform from "@/components/editor/Waveform";
 import {
   SheetFooterPair,
@@ -28,6 +29,8 @@ import type { Clip } from "@/types";
 interface Props {
   clip: Clip | null;
   peaks?: Uint8Array;
+  /** Video: the filmstrip and live picture. Missing means an audio clip. */
+  media?: SheetMedia;
   playing: boolean;
   getPosition: () => PlayPosition | null;
   /** Plays a stretch of the clip (source seconds) so the user can hear the cut point. */
@@ -89,6 +92,7 @@ export default function SplitSheet(props: Props) {
 function SplitBody({
   clip,
   peaks,
+  media,
   playing,
   getPosition,
   onPreview,
@@ -239,6 +243,7 @@ function SplitBody({
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      {media?.stage}
       {/* Undo / Redo for the split point */}
       <div className="grid grid-cols-2 gap-2.5">
         {(
@@ -279,7 +284,9 @@ function SplitBody({
       </div>
 
       <div className="-mb-1.5 flex items-center justify-between">
-        <span className="text-section-title font-bold">Audio Waveform</span>
+        <span className="text-section-title font-bold">
+          {media ? "Video Timeline" : "Audio Waveform"}
+        </span>
         <span className="inline-flex items-center gap-1.5 text-hint text-muted">
           <SearchOutlined />
           Zoom {zoom.toFixed(1)}×
@@ -287,6 +294,7 @@ function SplitBody({
       </div>
       <Waveform
         peaks={peaks}
+        backdrop={media?.filmstrip}
         viewStart={viewFrom}
         viewEnd={viewFrom + span}
         selStart={start}
@@ -442,7 +450,7 @@ function SplitBody({
             }
             onClick={() => hear("before", beforeFrom, at)}
           >
-            {heard === "before" ? "Stop" : "Hear before"}
+            {heard === "before" ? "Stop" : media ? "Play before" : "Hear before"}
           </Button>
           <Button
             icon={
@@ -450,7 +458,7 @@ function SplitBody({
             }
             onClick={() => hear("after", afterFrom, end)}
           >
-            {heard === "after" ? "Stop" : "Hear after"}
+            {heard === "after" ? "Stop" : media ? "Play after" : "Hear after"}
           </Button>
         </div>
       </SheetSection>
