@@ -2168,14 +2168,11 @@ export function RatioPanel({
         })}
       </div>
       {/* What fills the bars when a clip does not match the shape. */}
-      <div className="mt-2 flex items-center gap-2 border-t border-line pt-2">
-        <span className="shrink-0 text-button-sm font-semibold text-muted">
-          Bars
-        </span>
+      <div className="mt-2 border-t border-line pt-2.5">
         <div
           role="radiogroup"
           aria-label="Background behind the picture"
-          className="grid flex-1 grid-cols-2 rounded-lg bg-soft"
+          className="grid grid-cols-2 gap-2"
         >
           {(
             [
@@ -2189,12 +2186,29 @@ export function RatioPanel({
               role="radio"
               aria-checked={blur === on}
               onClick={() => onBlur(on)}
-              className={`cursor-pointer rounded-lg border py-1.5 text-button-sm ${
+              className={`flex h-11 cursor-pointer items-center justify-center gap-2.5 rounded-xl border text-button-sm ${
                 blur === on
-                  ? "border-brand/40 bg-brand/15 font-bold text-fg"
-                  : "border-transparent font-medium text-fg"
+                  ? "border-brand bg-brand/15 font-bold text-brand-text"
+                  : "border-line bg-surface font-medium text-fg"
               }`}
             >
+              {/* A tiny tall picture: the clip in the middle, with black or blurred bars above and below. */}
+              <span
+                aria-hidden
+                className="relative grid h-7 w-[1.15rem] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-crop-shade"
+              >
+                {!on && <span className="absolute inset-0 bg-crop-shade" />}
+                {on && (
+                  <span
+                    className="absolute inset-0 opacity-80 blur-[2px]"
+                    style={{
+                      background:
+                        "linear-gradient(var(--brand-light), var(--brand-dark))",
+                    }}
+                  />
+                )}
+                <span className="relative h-2 w-full bg-crop-frame" />
+              </span>
               {label}
             </button>
           ))}
