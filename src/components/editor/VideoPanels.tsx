@@ -258,7 +258,7 @@ function Choice({
   );
 }
 
-/** One labelled slider line: the name, the slider, then the value in a fixed-width column so rows line up. */
+/** One slider in a small card: the name on the left, the value on the right, the slider under them. */
 function Row({
   label,
   value,
@@ -272,16 +272,27 @@ function Row({
 }) {
   return (
     <div
-      className="flex items-center gap-3 px-1"
+      className="flex min-w-0 flex-col rounded-xl border border-line bg-surface px-3 pb-0.5 pt-2"
       style={{ opacity: disabled ? 0.45 : 1 }}
     >
-      <span className="w-[4.5rem] shrink-0 text-card-meta font-medium text-muted">
-        {label}
-      </span>
-      <div className="min-w-0 flex-1">{children}</div>
-      <span className="w-11 shrink-0 text-right text-card-meta font-semibold tabular-nums text-fg">
-        {value}
-      </span>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-card-meta font-medium text-muted">
+          {label}
+        </span>
+        <span className="shrink-0 text-card-meta font-bold tabular-nums text-fg">
+          {value}
+        </span>
+      </div>
+      <div className="px-1">{children}</div>
+    </div>
+  );
+}
+
+/** Slider cards two to a row; an odd one out at the end takes the full width. */
+function Cards({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-2 gap-2.5 [&>*:last-child:nth-child(odd)]:col-span-2">
+      {children}
     </div>
   );
 }
@@ -480,7 +491,7 @@ export function FadePanel({
     <Panel
       title="Fade"
       icon={<LineChartOutlined />}
-      subtitle="Ease the picture and sound in and out"
+      subtitle="Ease picture and sound in and out"
       canReset={fin > 0 || fout > 0}
       onReset={() => {
         setFin(0);
@@ -489,12 +500,14 @@ export function FadePanel({
       }}
       onClose={onClose}
     >
-      {slider("Fade in", fin, setFin, (n) =>
-        onChange({ fadeIn: n, fadeOut: fout }),
-      )}
-      {slider("Fade out", fout, setFout, (n) =>
-        onChange({ fadeIn: fin, fadeOut: n }),
-      )}
+      <Cards>
+        {slider("Fade in", fin, setFin, (n) =>
+          onChange({ fadeIn: n, fadeOut: fout }),
+        )}
+        {slider("Fade out", fout, setFout, (n) =>
+          onChange({ fadeIn: fin, fadeOut: n }),
+        )}
+      </Cards>
     </Panel>
   );
 }
@@ -668,20 +681,22 @@ export function AdjustPanel({
       }}
       onClose={onClose}
     >
-      {rows.map(([key, label]) => (
-        <Row key={key} label={label} value={signed(a[key])}>
-          <Bipolar
-            label={label}
-            value={a[key]}
-            onChange={(v) => {
-              const next = { ...a, [key]: v };
-              setA(next);
-              onLive(flat(next));
-            }}
-            onDone={(v) => onChange(flat({ ...a, [key]: v }))}
-          />
-        </Row>
-      ))}
+      <Cards>
+        {rows.map(([key, label]) => (
+          <Row key={key} label={label} value={signed(a[key])}>
+            <Bipolar
+              label={label}
+              value={a[key]}
+              onChange={(v) => {
+                const next = { ...a, [key]: v };
+                setA(next);
+                onLive(flat(next));
+              }}
+              onDone={(v) => onChange(flat({ ...a, [key]: v }))}
+            />
+          </Row>
+        ))}
+      </Cards>
     </Panel>
   );
 }
@@ -974,10 +989,10 @@ export function OverlayPanel({
       onClose={onClose}
     >
       {!isText && (
-        <div className="flex flex-col gap-3">
+        <Cards>
           {sizeRow}
           {opacityRow}
-        </div>
+        </Cards>
       )}
       {isText && (
         <>
@@ -1356,36 +1371,38 @@ export function TrackPanel({
       }}
       onClose={onClose}
     >
-      {line(
-        "Volume",
-        `${Math.round(vol * 100)}%`,
-        MAX_VOLUME,
-        vol,
-        setVol,
-        (n) => {
-          setVol(n);
-          save({ volume: n });
-        },
-        0.01,
-      )}
-      {line(
-        "Fade in",
-        text(fin),
-        max,
-        fin,
-        setFin,
-        (n) => save({ fadeIn: n }),
-        0.1,
-      )}
-      {line(
-        "Fade out",
-        text(fout),
-        max,
-        fout,
-        setFout,
-        (n) => save({ fadeOut: n }),
-        0.1,
-      )}
+      <Cards>
+        {line(
+          "Volume",
+          `${Math.round(vol * 100)}%`,
+          MAX_VOLUME,
+          vol,
+          setVol,
+          (n) => {
+            setVol(n);
+            save({ volume: n });
+          },
+          0.01,
+        )}
+        {line(
+          "Fade in",
+          text(fin),
+          max,
+          fin,
+          setFin,
+          (n) => save({ fadeIn: n }),
+          0.1,
+        )}
+        {line(
+          "Fade out",
+          text(fout),
+          max,
+          fout,
+          setFout,
+          (n) => save({ fadeOut: n }),
+          0.1,
+        )}
+      </Cards>
     </Panel>
   );
 }
@@ -1409,15 +1426,14 @@ export function AddAudioPanel({
     <button
       type="button"
       onClick={go}
-      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-left"
+      className="flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-line bg-surface px-3 pb-3 pt-3.5 text-center"
+      style={{ boxShadow: "var(--shadow-card)" }}
     >
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand/15 text-tool-icon text-brand-text">
+      <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand/15 text-tool-icon text-brand-text">
         {icon}
       </span>
-      <span className="min-w-0">
-        <span className="block text-button-sm font-bold">{title}</span>
-        <span className="block truncate text-hint text-muted">{hint}</span>
-      </span>
+      <span className="text-button-sm font-bold">{title}</span>
+      <span className="text-hint leading-tight text-muted">{hint}</span>
     </button>
   );
   return (
@@ -1427,9 +1443,19 @@ export function AddAudioPanel({
       subtitle="Music, a sound or your own voice"
       onClose={onClose}
     >
-      <div className="flex gap-2">
-        {card(<CustomerServiceOutlined />, "Music", "From your files", onMusic)}
-        {card(<AudioOutlined />, "Voice-over", "Record with the mic", onVoice)}
+      <div className="grid grid-cols-2 gap-2.5">
+        {card(
+          <CustomerServiceOutlined />,
+          "Music",
+          "Pick a song or sound from your files",
+          onMusic,
+        )}
+        {card(
+          <AudioOutlined />,
+          "Voice-over",
+          "Record your voice with the mic",
+          onVoice,
+        )}
       </div>
     </Panel>
   );
@@ -2235,7 +2261,7 @@ export function MotionPanel({
     1,
     Math.max(0, (time - cur.start) / Math.max(0.01, cur.duration)),
   );
-  // A small slider with its name and value above it, two to a row, so the panel stays short.
+  // A small slider card with its name and value above it, two to a row, so the panel stays short.
   const line = (
     label: string,
     value: string,
@@ -2244,15 +2270,9 @@ export function MotionPanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <div className="flex min-w-0 flex-col bg-surface px-2.5 pb-0.5 pt-1.5">
-      <div className="flex items-baseline justify-between px-0.5">
-        <span className="text-card-meta font-medium text-muted">{label}</span>
-        <span className="text-card-meta font-semibold tabular-nums text-fg">
-          {value}
-        </span>
-      </div>
+    <Row label={label} value={value}>
       <Slider
-        className="player-slider !mx-1 !my-1"
+        className="player-slider !my-1.5"
         min={min}
         max={max}
         step={0.005}
@@ -2261,7 +2281,7 @@ export function MotionPanel({
         onChange={on}
         aria-label={`Keyframe: ${label}`}
       />
-    </div>
+    </Row>
   );
   const tile = (
     key: string,
@@ -2382,8 +2402,8 @@ export function MotionPanel({
               </button>
             )}
           </div>
-          {/* The four sliders in a 2 x 2 grid of cells, with a thin line round and between them. */}
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
+          {/* The four sliders in a 2 x 2 grid of cards. */}
+          <Cards>
             {line(
               "Left–right",
               `${Math.round(target.x * 100)}`,
@@ -2416,7 +2436,7 @@ export function MotionPanel({
               target.opacity,
               (n) => end({ opacity: n }),
             )}
-          </div>
+          </Cards>
         </>
       )}
     </Panel>
@@ -2499,32 +2519,39 @@ export function PipPanel({
       onReset={() => set(home)}
       onClose={onClose}
     >
-      {line("Size", `${Math.round(cur.width * 100)}%`, 0.1, 1, cur.width, (n) =>
-        set({ width: n }),
-      )}
-      {line("Left–right", `${Math.round(cur.x * 100)}`, 0, 1, cur.x, (n) =>
-        set({ x: n }),
-      )}
-      {line("Up–down", `${Math.round(cur.y * 100)}`, 0, 1, cur.y, (n) =>
-        set({ y: n }),
-      )}
-      {line(
-        "Opacity",
-        `${Math.round(cur.opacity * 100)}%`,
-        0.1,
-        1,
-        cur.opacity,
-        (n) => set({ opacity: n }),
-      )}
-      {!image &&
-        line(
-          "Volume",
-          cur.volume === 0 ? "Muted" : `${Math.round(cur.volume * 100)}%`,
-          0,
-          MAX_VOLUME,
-          cur.volume,
-          (n) => set({ volume: n }),
+      <Cards>
+        {line("Left–right", `${Math.round(cur.x * 100)}`, 0, 1, cur.x, (n) =>
+          set({ x: n }),
         )}
+        {line("Up–down", `${Math.round(cur.y * 100)}`, 0, 1, cur.y, (n) =>
+          set({ y: n }),
+        )}
+        {line(
+          "Size",
+          `${Math.round(cur.width * 100)}%`,
+          0.1,
+          1,
+          cur.width,
+          (n) => set({ width: n }),
+        )}
+        {line(
+          "Opacity",
+          `${Math.round(cur.opacity * 100)}%`,
+          0.1,
+          1,
+          cur.opacity,
+          (n) => set({ opacity: n }),
+        )}
+        {!image &&
+          line(
+            "Volume",
+            cur.volume === 0 ? "Muted" : `${Math.round(cur.volume * 100)}%`,
+            0,
+            MAX_VOLUME,
+            cur.volume,
+            (n) => set({ volume: n }),
+          )}
+      </Cards>
     </Panel>
   );
 }
@@ -2725,18 +2752,20 @@ export function ChromaPanel({
           />
         </div>
       </div>
-      {line(
-        "Strength",
-        k.similarity,
-        (n) => live({ ...k, similarity: n }),
-        (n) => onChange({ ...k, similarity: n }),
-      )}
-      {line(
-        "Soft edge",
-        k.smooth,
-        (n) => live({ ...k, smooth: n }),
-        (n) => onChange({ ...k, smooth: n }),
-      )}
+      <Cards>
+        {line(
+          "Strength",
+          k.similarity,
+          (n) => live({ ...k, similarity: n }),
+          (n) => onChange({ ...k, similarity: n }),
+        )}
+        {line(
+          "Soft edge",
+          k.smooth,
+          (n) => live({ ...k, smooth: n }),
+          (n) => onChange({ ...k, smooth: n }),
+        )}
+      </Cards>
       <div className="px-1 text-hint text-muted">
         Pick the colour of the screen behind the person. A higher strength
         removes more of it.

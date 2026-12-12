@@ -673,27 +673,28 @@ function SoundSlider({
   onChange: (v: number) => void;
 }) {
   return (
-    <div
-      className="flex items-center gap-2.5 py-2"
-      style={{ borderTop: "1px solid var(--line)" }}
-    >
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-compact">
-        {icon}
-      </span>
-      <span className="w-[52px] shrink-0 text-small font-medium">{label}</span>
-      <Slider
-        className="player-slider !my-1 min-w-0 flex-1"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={onChange}
-        tooltip={{ open: false }}
-        aria-label={label}
-      />
-      <span className="w-11 shrink-0 text-right text-small font-bold tabular-nums">
-        {format(value)}
-      </span>
+    <div className="my-2 flex flex-col rounded-xl border border-line bg-surface px-3 pb-0.5 pt-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-small font-medium text-muted">
+          {icon}
+          {label}
+        </span>
+        <span className="text-small font-bold tabular-nums">
+          {format(value)}
+        </span>
+      </div>
+      <div className="px-1">
+        <Slider
+          className="player-slider !my-1.5"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={onChange}
+          tooltip={{ open: false }}
+          aria-label={label}
+        />
+      </div>
     </div>
   );
 }
@@ -722,7 +723,12 @@ function ToggleRow({
         <span className="block text-small font-medium">{label}</span>
         <span className="block text-tiny text-muted">{note}</span>
       </span>
-      <Switch size="small" checked={on} aria-label={label} onChange={onChange} />
+      <Switch
+        size="small"
+        checked={on}
+        aria-label={label}
+        onChange={onChange}
+      />
     </div>
   );
 }
