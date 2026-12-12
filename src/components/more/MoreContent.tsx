@@ -10,9 +10,11 @@ import {
   QuestionCircleOutlined,
   RightOutlined,
   SearchOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
-import { Input } from "antd";
-import { useEffect, useState } from "react";
+import { App, Input } from "antd";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { MoreIcon } from "@/components/layout/icons";
 import CategoriesModal from "@/components/more/CategoriesModal";
 import BinModal from "@/components/more/BinModal";
@@ -20,9 +22,18 @@ import HelpModal from "@/components/more/HelpModal";
 import { FontFamilyModal, FontSizeModal } from "@/components/more/FontModals";
 import ThemeModal from "@/components/more/ThemeModal";
 import { listBin } from "@/lib/storage/bin";
+import { restoreBackup } from "@/lib/storage/backup";
+import { noteInAppNav } from "@/lib/back-stack";
 
 interface Item {
-  key: "theme" | "fontSize" | "fontFamily" | "categories" | "bin" | "help";
+  key:
+    | "theme"
+    | "fontSize"
+    | "fontFamily"
+    | "categories"
+    | "bin"
+    | "restore"
+    | "help";
   title: string;
   description: string;
   icon: React.ReactNode;
@@ -41,6 +52,12 @@ const ITEMS: Item[] = [
     title: "Recycle Bin",
     description: "Restore deleted items",
     icon: <DeleteOutlined />,
+  },
+  {
+    key: "restore",
+    title: "Restore from backup",
+    description: "Bring back a project you saved to a file",
+    icon: <UploadOutlined />,
   },
   {
     key: "theme",
@@ -64,6 +81,24 @@ const ITEMS: Item[] = [
 
 export default function MoreContent() {
   const [query, setQuery] = useState("");
+  const router = useRouter();
+  const { message } = App.useApp();
+  const backupInput = useRef<HTMLInputElement>(null);
+  const restore = async (file: File) => {
+    const hide = message.loading("Restoring…", 0);
+    try {
+      const project = await restoreBackup(file);
+      message.success(`Restored “${project.name}” as a new project.`);
+      noteInAppNav();
+      router.push("/");
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Couldn't restore that file.",
+      );
+    } finally {
+      hide();
+    }
+  };
   const [open, setOpen] = useState<Item["key"] | null>(null);
   // How many things are in the Recycle Bin, shown as a badge on its row.
   const [binCount, setBinCount] = useState(0);
@@ -115,7 +150,11 @@ export default function MoreContent() {
             <button
               key={item.key}
               type="button"
-              onClick={() => setOpen(item.key)}
+              onClick={() =>
+                item.key === "restore"
+                  ? backupInput.current?.click()
+                  : setOpen(item.key)
+              }
               className="flex w-full cursor-pointer items-center gap-3.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-fg"
               style={{ boxShadow: "var(--shadow-card)" }}
             >
@@ -181,6 +220,17 @@ export default function MoreContent() {
         </div>
       </main>
 
+      <input
+        ref={backupInput}
+        type="file"
+        className="hidden"
+        aria-label="Choose a backup file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void restore(f);
+        }}
+      />
       <CategoriesModal
         open={open === "categories"}
         onClose={() => setOpen(null)}

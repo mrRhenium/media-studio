@@ -12,6 +12,7 @@
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
   --danger: #e5484d; /* recording, errors and other things that need attention */
   --crop-frame: #ffffff; /* the crop box and its corner handles, drawn over a video picture */
+  --sample-stage: #3a3a40; /* the grey behind a sample of text, standing in for a video picture */
   --crop-shade: rgb(0 0 0 / 0.55); /* the part of the picture that a crop cuts away */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
@@ -305,6 +306,7 @@
   --color-danger: var(--danger);
   --color-crop-frame: var(--crop-frame);
   --color-crop-shade: var(--crop-shade);
+  --color-sample-stage: var(--sample-stage);
   --color-brand-text: var(--brand-text);
   --color-brand-alt: var(--brand-alt);
   --color-fg: var(--fg);

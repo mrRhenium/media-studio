@@ -4,6 +4,17 @@ import { useRef } from "react";
 import { EMOJI_FONT, overlayActive, overlayAt, textLook } from "@/lib/video/fx";
 import type { Overlay } from "@/types";
 
+/** Splits a text for the typing animation: the letters shown so far, and the rest (kept in place, only hidden). */
+const typed = (text: string, share: number): [string, string] => {
+  let left = Math.round(text.replace(/\n/g, "").length * share);
+  let cut = 0;
+  while (cut < text.length && (left > 0 || text[cut] === "\n")) {
+    if (text[cut] !== "\n") left--;
+    cut++;
+  }
+  return [text.slice(0, cut), text.slice(cut)];
+};
+
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(Math.max(v, lo), hi);
 
@@ -92,7 +103,11 @@ export default function OverlayLayer({
         }}
       >
         {shown.map((base) => {
-          const o = overlayAt(base, time);
+          // The one being edited stays fully visible, so its appear animation never hides it.
+          const o = overlayAt(base, time, interactive && base.id === selectedId);
+          const pose = o.pose;
+          const [said, unsaid] =
+            pose && pose.reveal < 1 ? typed(o.text, pose.reveal) : [o.text, ""];
           const isSticker = o.kind === "sticker";
           const hint = o.kind === "text" && o.text.trim() === "";
           const look = textLook(o);
@@ -107,7 +122,9 @@ export default function OverlayLayer({
                 zIndex: z?.get(o.id),
                 left: `${o.x * 100}%`,
                 top: `${o.y * 100}%`,
-                transform: "translate(-50%, -50%)",
+                transform: pose
+                  ? `translate(-50%, -50%) translate(${pose.dx * 100}cqw, ${pose.dy * 100}cqh) scale(${pose.scale})`
+                  : "translate(-50%, -50%)",
                 // A share of the picture's width, the same rule the export uses.
                 fontSize: `${o.size * (isSticker ? 140 : 100)}cqw`,
                 lineHeight: isSticker ? 1 : 1.2,
@@ -143,7 +160,16 @@ export default function OverlayLayer({
                 outlineOffset: o.id === selectedId ? "0.15em" : undefined,
               }}
             >
-              {hint ? "Type here" : o.text}
+              {hint ? (
+                "Type here"
+              ) : (
+                <>
+                  {said}
+                  {unsaid && (
+                    <span style={{ visibility: "hidden" }}>{unsaid}</span>
+                  )}
+                </>
+              )}
             </div>
           );
         })}

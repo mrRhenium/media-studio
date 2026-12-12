@@ -10,6 +10,10 @@ export interface Clip {
   end: number;
   /** 0 to 2 (1 = unchanged). */
   volume: number;
+  /** "Even out volume": an extra gain worked out for the kept part (missing = off). Played on top of `volume`. */
+  gain?: number;
+  /** "Cut low rumble": a high-pass filter against wind and hum (missing = off). */
+  clean?: boolean;
   /** Fade lengths in seconds. */
   fadeIn: number;
   fadeOut: number;
@@ -184,6 +188,30 @@ export interface Overlay {
   boxOpacity?: number;
   /** Motion: where it ends up (position, size, opacity) when its time is over. It moves there smoothly from the values above. */
   to?: OverlayEnd;
+  /** Motion: extra keyframes between the start and `to`, each at a share (0 to 1) of the overlay's time. Needs `to`. */
+  keys?: OverlayKey[];
+  /** How it appears and disappears (missing = it just shows / goes). */
+  animIn?: OverlayAnim;
+  animOut?: OverlayAnim;
+  /** Worked out while playing (never saved): the extra turn an animation gives at this moment. See `overlayAt`. */
+  pose?: OverlayPose;
+}
+
+export interface OverlayKey extends OverlayEnd {
+  /** Where in the overlay's time (0 to 1) this keyframe sits. */
+  at: number;
+}
+
+export type OverlayAnim = "fade" | "pop" | "slide" | "bounce" | "type";
+
+export interface OverlayPose {
+  /** Size multiplier. */
+  scale: number;
+  /** Shift, as a share of the picture's width and height. */
+  dx: number;
+  dy: number;
+  /** Text only: the share (0 to 1) of the letters that are shown (typing). */
+  reveal: number;
 }
 
 /** The last keyframe of a text or sticker (the first one is the overlay's own x, y, size and opacity). */
@@ -225,6 +253,8 @@ export interface Project {
   ratio?: VideoRatio;
   /** Video projects: what fills the bars around a picture that does not fill the shape (missing = black). */
   background?: "blur";
+  /** Audio projects: seconds the end of each clip overlaps the start of the next, so they blend (missing or 0 = off). */
+  crossfade?: number;
   /** Video projects: the picture chosen to stand for the video (a small JPEG). Missing = a frame of the first clip. */
   cover?: Blob;
   /** "deleting" projects are finished off by the start-up check. */

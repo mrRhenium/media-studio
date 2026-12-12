@@ -10,6 +10,7 @@ import {
   FolderOpenOutlined,
   MoreOutlined,
   PlayCircleOutlined,
+  SaveOutlined,
   ScissorOutlined,
   ShareAltOutlined,
   VideoCameraFilled,
@@ -31,6 +32,7 @@ import RenameModal from "@/components/projects/RenameModal";
 import { PreviewPlayer, clipToPlayItem } from "@/lib/audio/player";
 import { renderMix } from "@/lib/audio/render";
 import { BIN_DAYS, moveProjectToBin } from "@/lib/storage/bin";
+import { BACKUP_EXT, backupProject } from "@/lib/storage/backup";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { matchesFilters, type ProjectFilters } from "@/lib/projects/filters";
 import { createCategory, setProjectCategory } from "@/lib/storage/categories";
@@ -123,6 +125,21 @@ export default function ProjectList({
         from,
       )
       .catch(() => message.error("Couldn't play this audio on this device."));
+  };
+  // Backup: the project and all its media in one file the user keeps (see src/lib/storage/backup.ts).
+  const backUp = async (s: ProjectSummary) => {
+    const hide = message.loading("Making the backup…", 0);
+    try {
+      const blob = await backupProject(s.project.id);
+      downloadBlob(blob, `${safeFileName(s.project.name)}.${BACKUP_EXT}`);
+      message.success("Backup saved. Restore it any time from More.");
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Couldn't make the backup.",
+      );
+    } finally {
+      hide();
+    }
   };
   const openPlayer = (s: ProjectSummary) => {
     // Opens paused: the user starts it with the play button.
@@ -531,6 +548,12 @@ export default function ProjectList({
                       label: "Move to category",
                     },
                     {
+                      key: "backup",
+                      icon: <SaveOutlined />,
+                      label: "Back up to a file",
+                      disabled: !!project.damaged,
+                    },
+                    {
                       key: "del",
                       icon: <DeleteOutlined />,
                       label: "Delete",
@@ -554,6 +577,7 @@ export default function ProjectList({
                     } else if (key === "share") void shareProject(s);
                     else if (key === "rename") setRenaming(s);
                     else if (key === "move") setMoving(s);
+                    else if (key === "backup") void backUp(s);
                     else confirmDelete(s);
                   },
                 }}

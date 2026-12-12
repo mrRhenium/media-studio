@@ -18,10 +18,13 @@ import {
   BoldOutlined,
   CameraOutlined,
   CustomerServiceOutlined,
+  DeleteOutlined,
   DownloadOutlined,
   ItalicOutlined,
   PictureOutlined,
+  PlusOutlined,
   SoundOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { Slider } from "antd";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
@@ -30,8 +33,10 @@ import { BLEND_GROUPS } from "@/lib/video/blend";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
 import { RATIOS } from "@/lib/video/ratio";
+import { RAMPS, canRamp, type Ramp } from "@/lib/video/ramp";
 import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
+  ANIMS,
   DEFAULT_STICKER_SIZE,
   DEFAULT_STROKE_WIDTH,
   DEFAULT_TEXT_SIZE,
@@ -42,10 +47,12 @@ import {
   MIN_TRANSITION,
   STICKERS,
   TEXT_COLORS,
+  TEXT_PRESETS,
   TEXT_FONTS,
   TEXT_STYLE_RESET,
   TRANSITIONS,
   cssFilter,
+  overlayAt,
   textLook,
 } from "@/lib/video/fx";
 import type {
@@ -56,7 +63,9 @@ import type {
   ClipFilter,
   ClipTransition,
   Overlay,
+  OverlayAnim,
   OverlayEnd,
+  OverlayKey,
   Pip,
   VideoRatio,
 } from "@/types";
@@ -745,8 +754,16 @@ const SIZE_PRESETS: Array<[string, number]> = [
   ["Huge", 0.15],
 ];
 
-type TextTab = "font" | "size" | "color" | "stroke" | "box" | "style";
+type TextTab =
+  | "look"
+  | "font"
+  | "size"
+  | "color"
+  | "stroke"
+  | "box"
+  | "style";
 const TEXT_TABS: Array<{ id: TextTab; label: string }> = [
+  { id: "look", label: "Look" },
   { id: "font", label: "Font" },
   { id: "size", label: "Size" },
   { id: "color", label: "Color" },
@@ -768,7 +785,7 @@ export function OverlayPanel({
   onClose: () => void;
 }) {
   const isText = overlay.kind === "text";
-  const [tab, setTab] = useState<TextTab>("font");
+  const [tab, setTab] = useState<TextTab>("look");
   const [draft, setDraft] = useState<Partial<Overlay>>({});
   const latest = useRef({ draft, onCommit });
   useEffect(() => {
@@ -896,6 +913,53 @@ export function OverlayPanel({
             ))}
           </div>
           <div className="flex min-h-[5.75rem] flex-col gap-2.5">
+            {tab === "look" && (
+              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {TEXT_PRESETS.map((pr) => {
+                  const v = textLook({ ...overlay, ...pr.patch } as Overlay);
+                  const sample = { ...overlay, ...pr.patch } as Overlay;
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      onClick={() => set(pr.patch)}
+                      aria-label={`Look ${pr.label}`}
+                      className="flex w-16 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+                    >
+                      <span className="grid h-12 w-16 place-items-center overflow-hidden rounded-lg border border-line bg-sample-stage">
+                        <span
+                          className="text-body leading-none"
+                          style={{
+                            fontFamily: v.family,
+                            fontWeight: v.weight,
+                            fontStyle: v.italic ? "italic" : "normal",
+                            color: sample.color,
+                            ...(sample.box
+                              ? {
+                                  background: `color-mix(in srgb, ${v.boxColor} ${v.boxOpacity * 100}%, transparent)`,
+                                  padding: "0.1em 0.3em",
+                                  borderRadius: "0.25em",
+                                }
+                              : {}),
+                            ...(v.strokeWidth > 0
+                              ? {
+                                  WebkitTextStroke: `${v.strokeWidth * 0.6}em ${v.strokeColor}`,
+                                  paintOrder: "stroke fill",
+                                }
+                              : {}),
+                          }}
+                        >
+                          Aa
+                        </span>
+                      </span>
+                      <span className="text-card-meta font-medium text-muted">
+                        {pr.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {tab === "font" && (
               <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {TEXT_FONTS.map((f) => {
@@ -1373,6 +1437,107 @@ export function CoverPanel({
   );
 }
 
+/** The tallest bar in the ramp pictures, so every picture is drawn to the same scale. */
+const RAMP_TOP = Math.max(...RAMPS.flatMap((r) => r.speeds));
+
+/** Speed ramps: cuts the clip into five parts at different speeds (slow-mo moments, bursts, build-ups). */
+export function RampPanel({
+  clip,
+  onPick,
+  onClose,
+}: {
+  clip: Clip;
+  onPick: (ramp: Ramp) => void;
+  onClose: () => void;
+}) {
+  const ok = canRamp(clip);
+  return (
+    <Panel title="Speed ramp" onClose={onClose}>
+      <div className="grid grid-cols-4 gap-2">
+        {RAMPS.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            disabled={!ok}
+            onClick={() => onPick(r)}
+            aria-label={`${r.label}: ${r.note}`}
+            className="flex min-w-0 cursor-pointer flex-col items-stretch gap-2 rounded-xl border border-line bg-surface px-2 pb-2 pt-2.5 active:border-brand active:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <span className="flex h-10 items-end justify-center gap-1 border-b border-line">
+              {r.speeds.map((m, i) => (
+                <span
+                  key={i}
+                  className="w-full max-w-2 rounded-t-sm bg-brand"
+                  style={{ height: `${Math.round((m / RAMP_TOP) * 100)}%` }}
+                />
+              ))}
+            </span>
+            <span className="truncate text-center text-card-meta font-semibold text-fg">
+              {r.label}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="-mt-1 text-hint text-muted">
+        {ok
+          ? "Splits the clip into 5 parts at different speeds. Taller bar = faster."
+          : "This clip is too short to ramp. Pick a clip of at least 1.5 seconds."}
+      </div>
+    </Panel>
+  );
+}
+
+/** Subtitles: bring in an .srt file as texts along the bottom, or save the video's texts as an .srt file. */
+export function SubtitlesPanel({
+  count,
+  onImport,
+  onExport,
+  onClose,
+}: {
+  /** How many texts the video has (what "Save .srt" would write). */
+  count: number;
+  onImport: (file: File) => void;
+  onExport: () => void;
+  onClose: () => void;
+}) {
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <Panel title="Subtitles" onClose={onClose}>
+      <div className="grid grid-cols-2 gap-2">
+        <CoverButton
+          icon={<UploadOutlined />}
+          label="Import .srt"
+          onClick={() => file.current?.click()}
+          disabled={false}
+          main
+        />
+        <CoverButton
+          icon={<DownloadOutlined />}
+          label="Save .srt"
+          onClick={onExport}
+          disabled={count === 0}
+        />
+        <input
+          ref={file}
+          type="file"
+          accept=".srt,.vtt,text/plain"
+          className="hidden"
+          aria-label="Choose a subtitle file"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) onImport(f);
+          }}
+        />
+      </div>
+      <div className="-mt-1 text-hint text-muted">
+        Each line becomes a text at the bottom, timed like the file. You can
+        edit them like any text.
+      </div>
+    </Panel>
+  );
+}
+
 /** Records your voice while the video plays, then puts it on the timeline where you started. */
 export function VoicePanel({
   startAt,
@@ -1592,17 +1757,71 @@ const PRESETS: MotionPreset[] = [
   },
 ];
 
+/** How a text or sticker appears and disappears: a short animation at its start and at its end. */
+export function AnimPanel({
+  overlay,
+  onCommit,
+  onClose,
+}: {
+  overlay: Overlay;
+  onCommit: (patch: Partial<Overlay>) => void;
+  onClose: () => void;
+}) {
+  const isText = overlay.kind === "text";
+  const choices = ANIMS.filter((a) => !a.text || isText);
+  const row = (
+    title: string,
+    value: OverlayAnim | undefined,
+    key: "animIn" | "animOut",
+  ) => (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-hint text-muted">{title}</span>
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Choice on={!value} onClick={() => onCommit({ [key]: undefined })}>
+          None
+        </Choice>
+        {choices.map((a) => (
+          <Choice
+            key={a.id}
+            on={value === a.id}
+            onClick={() => onCommit({ [key]: a.id })}
+          >
+            {a.label}
+          </Choice>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <Panel
+      title="Animate"
+      canReset={!!overlay.animIn || !!overlay.animOut}
+      onReset={() => onCommit({ animIn: undefined, animOut: undefined })}
+      onClose={onClose}
+    >
+      {row("Appears", overlay.animIn, "animIn")}
+      {row("Disappears", overlay.animOut, "animOut")}
+      <div className="-mt-1 text-hint text-muted">
+        Play the video to see it. The text you are editing stays fully visible.
+      </div>
+    </Panel>
+  );
+}
+
 /**
  * Moves a text or sticker over the time it shows: a first and a last keyframe, with smooth movement between
  * them. Quick presets set both; the sliders change where it ends up.
  */
 export function MotionPanel({
   overlay,
+  time,
   onLive,
   onCommit,
   onClose,
 }: {
   overlay: Overlay;
+  /** Where the playhead is (seconds of the video): "Add keyframe" is put there. */
+  time: number;
   onLive: (patch: Partial<Overlay>) => void;
   onCommit: (patch: Partial<Overlay>) => void;
   onClose: () => void;
@@ -1633,6 +1852,11 @@ export function MotionPanel({
     opacity: cur.opacity ?? 1,
   };
   const last = cur.to;
+  const keys = cur.keys ?? [];
+  // Which keyframe the four sliders change: the start, the end, or one of the ones in between.
+  const [at, setAt] = useState<"start" | "end" | number>("end");
+  const target: OverlayEnd | undefined =
+    at === "start" ? first : at === "end" ? last : keys[at];
   const [preset, setPreset] = useState<string | null>(null);
   const range = isText ? [0.03, 0.2] : [0.06, 0.5];
   const pick = (p: MotionPreset) => {
@@ -1640,12 +1864,14 @@ export function MotionPanel({
     const rest = { ...(last ?? first) };
     const { from, to } = p.make(rest);
     setPreset(p.id);
+    setAt("end");
     set({
       x: from.x,
       y: from.y,
       size: from.size,
       opacity: from.opacity >= 0.995 ? undefined : from.opacity,
       to,
+      keys: undefined,
     });
   };
   const clear = () => {
@@ -1657,10 +1883,66 @@ export function MotionPanel({
       size: rest.size,
       opacity: rest.opacity >= 0.995 ? undefined : rest.opacity,
       to: undefined,
+      keys: undefined,
     });
+    setAt("end");
   };
-  const end = (patch: Partial<OverlayEnd>) =>
-    set({ to: { ...(last ?? first), ...patch } });
+  // Changes the chosen keyframe.
+  const end = (patch: Partial<OverlayEnd>) => {
+    if (at === "start")
+      set({
+        ...patch,
+        ...(patch.opacity !== undefined
+          ? { opacity: patch.opacity >= 0.995 ? undefined : patch.opacity }
+          : {}),
+      });
+    else if (at === "end") set({ to: { ...(last ?? first), ...patch } });
+    else
+      set({
+        keys: keys.map((k, i) => (i === at ? { ...k, ...patch } : k)),
+      });
+  };
+  // Adds a keyframe where the playhead is, holding the look it has there now (so nothing jumps), and selects it.
+  const addKey = () => {
+    const share = (time - cur.start) / Math.max(0.01, cur.duration);
+    const p = Math.min(0.95, Math.max(0.05, share));
+    const near = keys.findIndex((k) => Math.abs(k.at - p) < 0.04);
+    if (near >= 0) {
+      setAt(near);
+      return;
+    }
+    const now = overlayAt(cur, cur.start + p * cur.duration, true);
+    const key: OverlayKey = {
+      at: p,
+      x: now.x,
+      y: now.y,
+      size: now.size,
+      opacity: now.opacity ?? 1,
+    };
+    const next = [...keys, key].sort((a, b) => a.at - b.at);
+    set({ keys: next });
+    setAt(next.indexOf(key));
+  };
+  const removeKey = () => {
+    if (typeof at !== "number") return;
+    const next = keys.filter((_, i) => i !== at);
+    set({ keys: next.length ? next : undefined });
+    setAt("end");
+  };
+  // The dots of the keyframe line, and where the playhead is on it.
+  const dots: Array<{ id: "start" | "end" | number; at: number; label: string }> = [
+    { id: "start", at: 0, label: "Start" },
+    ...keys.map((k, i) => ({
+      id: i,
+      at: k.at,
+      label: `Keyframe at ${Math.round(k.at * 100)} percent`,
+    })),
+    { id: "end", at: 1, label: "End" },
+  ];
+  const headShare = Math.min(
+    1,
+    Math.max(0, (time - cur.start) / Math.max(0.01, cur.duration)),
+  );
   // A small slider with its name and value above it, two to a row, so the panel stays short.
   const line = (
     label: string,
@@ -1685,7 +1967,7 @@ export function MotionPanel({
         value={v}
         tooltip={{ open: false }}
         onChange={on}
-        aria-label={`Ends: ${label}`}
+        aria-label={`Keyframe: ${label}`}
       />
     </div>
   );
@@ -1744,37 +2026,103 @@ export function MotionPanel({
           ),
         )}
       </div>
-      {last && (
-        // The four sliders in a 2 x 2 grid of cells, with a thin line round and between them.
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
-          {line(
-            "Left–right",
-            `${Math.round(last.x * 100)}`,
-            0,
-            1,
-            last.x,
-            (n) => end({ x: n }),
-          )}
-          {line("Up–down", `${Math.round(last.y * 100)}`, 0, 1, last.y, (n) =>
-            end({ y: n }),
-          )}
-          {line(
-            "Size",
-            `${Math.round(last.size * 100)}`,
-            range[0],
-            range[1] * 2,
-            last.size,
-            (n) => end({ size: n }),
-          )}
-          {line(
-            "Opacity",
-            `${Math.round(last.opacity * 100)}%`,
-            0,
-            1,
-            last.opacity,
-            (n) => end({ opacity: n }),
-          )}
-        </div>
+      {last && target && (
+        <>
+          <div className="flex items-center gap-2">
+            {/* The overlay's time as a line: a dot for the start, each keyframe and the end (tap to pick). */}
+            <div
+              role="group"
+              aria-label="Keyframes"
+              className="relative h-9 min-w-0 flex-1 rounded-lg bg-soft"
+            >
+              <div className="absolute inset-x-3 inset-y-0">
+                <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-line" />
+                <span
+                  aria-hidden="true"
+                  title="Playhead"
+                  className="absolute inset-y-1.5 w-0.5 -translate-x-1/2 rounded-full bg-fg/40"
+                  style={{ left: `${headShare * 100}%` }}
+                />
+                {dots.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    aria-label={d.label}
+                    aria-pressed={at === d.id}
+                    onClick={() => setAt(d.id)}
+                    className={`absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 p-0 ${
+                      at === d.id
+                        ? "border-brand bg-brand"
+                        : "border-brand bg-surface"
+                    }`}
+                    style={{ left: `${d.at * 100}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+            <span className="w-14 shrink-0 text-center text-card-meta font-semibold text-brand-text">
+              {at === "start"
+                ? "Start"
+                : at === "end"
+                  ? "End"
+                  : `${Math.round(keys[at].at * 100)}%`}
+            </span>
+            <button
+              type="button"
+              onClick={addKey}
+              aria-label="Add keyframe at the playhead"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-line bg-surface px-2.5 text-button-sm font-semibold text-fg"
+            >
+              <PlusOutlined />
+              Keyframe
+            </button>
+            {typeof at === "number" && (
+              <button
+                type="button"
+                onClick={removeKey}
+                aria-label="Remove this keyframe"
+                className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-line bg-surface text-body text-fg"
+              >
+                <DeleteOutlined />
+              </button>
+            )}
+          </div>
+          {/* The four sliders in a 2 x 2 grid of cells, with a thin line round and between them. */}
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
+            {line(
+              "Left–right",
+              `${Math.round(target.x * 100)}`,
+              0,
+              1,
+              target.x,
+              (n) => end({ x: n }),
+            )}
+            {line(
+              "Up–down",
+              `${Math.round(target.y * 100)}`,
+              0,
+              1,
+              target.y,
+              (n) => end({ y: n }),
+            )}
+            {line(
+              "Size",
+              `${Math.round(target.size * 100)}`,
+              range[0],
+              range[1] * 2,
+              target.size,
+              (n) => end({ size: n }),
+            )}
+            {line(
+              "Opacity",
+              `${Math.round(target.opacity * 100)}%`,
+              0,
+              1,
+              target.opacity,
+              (n) => end({ opacity: n }),
+            )}
+          </div>
+        </>
       )}
     </Panel>
   );

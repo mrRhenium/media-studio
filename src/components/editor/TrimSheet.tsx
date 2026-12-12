@@ -14,6 +14,7 @@ import {
   ScissorOutlined,
   SearchOutlined,
   SoundOutlined,
+  ThunderboltOutlined,
   UndoOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
@@ -30,6 +31,7 @@ import {
   useSheetFooterSlot,
 } from "@/components/ui/sheet";
 import { MIN_CLIP_SECONDS } from "@/constants/limits";
+import { evenGain } from "@/lib/audio/level";
 import { formatTime } from "@/lib/utils/format";
 import type { Clip } from "@/types";
 
@@ -40,6 +42,9 @@ export interface ClipEdit {
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  /** "Even out volume" gain and "Cut low rumble" (missing = off). */
+  gain?: number;
+  clean?: boolean;
 }
 
 interface Props {
@@ -104,6 +109,8 @@ interface Snap {
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  even: boolean;
+  clean: boolean;
 }
 
 function TrimBody({
@@ -135,14 +142,28 @@ function TrimBody({
   const [volume, setVolume] = useState(restoreEdit?.volume ?? clip.volume);
   const [fadeIn, setFadeIn] = useState(restoreEdit?.fadeIn ?? clip.fadeIn);
   const [fadeOut, setFadeOut] = useState(restoreEdit?.fadeOut ?? clip.fadeOut);
+  const [even, setEven] = useState(
+    restoreEdit ? restoreEdit.gain !== undefined : clip.gain !== undefined,
+  );
+  const [clean, setClean] = useState(restoreEdit?.clean ?? !!clip.clean);
   // Report every change so the editor can keep it across a page refresh.
   const draftRef = useRef(onDraft);
   useEffect(() => {
     draftRef.current = onDraft;
   });
+  // The gain is worked out for the part that is kept, so it follows the handles.
+  const gain = even ? evenGain(peaks, start, end) : undefined;
   useEffect(() => {
-    draftRef.current?.({ start, end, volume, fadeIn, fadeOut });
-  }, [start, end, volume, fadeIn, fadeOut]);
+    draftRef.current?.({
+      start,
+      end,
+      volume,
+      fadeIn,
+      fadeOut,
+      gain,
+      clean: clean || undefined,
+    });
+  }, [start, end, volume, fadeIn, fadeOut, gain, clean]);
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStart] = useState(0);
   // Sound settings start folded so a first-time user sees only the essentials; the header still shows a summary.
@@ -162,7 +183,9 @@ function TrimBody({
   const soundChanged =
     !near(volume, clip.volume) ||
     !near(fadeInShown, Math.min(clip.fadeIn, fadeMax)) ||
-    !near(fadeOutShown, Math.min(clip.fadeOut, fadeMax));
+    !near(fadeOutShown, Math.min(clip.fadeOut, fadeMax)) ||
+    even !== (clip.gain !== undefined) ||
+    clean !== !!clip.clean;
   const changed = cutChanged || soundChanged;
   const edit: ClipEdit = {
     start,
@@ -170,6 +193,8 @@ function TrimBody({
     volume,
     fadeIn: fadeInShown,
     fadeOut: fadeOutShown,
+    gain,
+    clean: clean || undefined,
   };
 
   // Closing with unsaved changes asks first: apply them or throw them away.
@@ -186,13 +211,23 @@ function TrimBody({
   });
 
   // Undo / Redo, only inside this sheet.
-  const snap = (): Snap => ({ start, end, volume, fadeIn, fadeOut });
+  const snap = (): Snap => ({
+    start,
+    end,
+    volume,
+    fadeIn,
+    fadeOut,
+    even,
+    clean,
+  });
   const restore = (v: Snap) => {
     setStart(v.start);
     setEnd(v.end);
     setVolume(v.volume);
     setFadeIn(v.fadeIn);
     setFadeOut(v.fadeOut);
+    setEven(v.even);
+    setClean(v.clean);
   };
   const [past, setPast] = useState<Snap[]>([]);
   const [future, setFuture] = useState<Snap[]>([]);
@@ -249,7 +284,9 @@ function TrimBody({
     end === duration &&
     volume === 1 &&
     fadeIn === 0 &&
-    fadeOut === 0;
+    fadeOut === 0 &&
+    !even &&
+    !clean;
   const retained = Math.round((length / duration) * 100);
 
   return (
@@ -487,6 +524,26 @@ function TrimBody({
                   setFadeOut(v);
                 }}
               />
+              <ToggleRow
+                label="Even out volume"
+                note="Quiet audio louder, loud audio softer"
+                on={even}
+                onChange={(v) => {
+                  onStop();
+                  remember();
+                  setEven(v);
+                }}
+              />
+              <ToggleRow
+                label="Cut low rumble"
+                note="Less wind, hum and handling noise"
+                on={clean}
+                onChange={(v) => {
+                  onStop();
+                  remember();
+                  setClean(v);
+                }}
+              />
               {volume > 1 && (
                 <div className="pb-1 text-card-meta-sm text-muted">
                   Above 100% can sound distorted on loud audio.
@@ -523,6 +580,8 @@ function TrimBody({
               setVolume(1);
               setFadeIn(0);
               setFadeOut(0);
+              setEven(false);
+              setClean(false);
             }}
           >
             Reset
@@ -635,6 +694,35 @@ function SoundSlider({
       <span className="w-11 shrink-0 text-right text-small font-bold tabular-nums">
         {format(value)}
       </span>
+    </div>
+  );
+}
+
+/** A sound fix: one switch. */
+function ToggleRow({
+  label,
+  note,
+  on,
+  onChange,
+}: {
+  label: string;
+  note: string;
+  on: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div
+      style={{ borderTop: "1px solid var(--line)" }}
+      className="flex items-center gap-2.5 py-2"
+    >
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-soft text-compact">
+        <ThunderboltOutlined />
+      </span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block text-small font-medium">{label}</span>
+        <span className="block text-tiny text-muted">{note}</span>
+      </span>
+      <Switch size="small" checked={on} aria-label={label} onChange={onChange} />
     </div>
   );
 }

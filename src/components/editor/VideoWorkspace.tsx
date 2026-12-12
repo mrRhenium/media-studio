@@ -5,6 +5,10 @@ import {
   AudioOutlined,
   BgColorsOutlined,
   BlockOutlined,
+  AppstoreOutlined,
+  CommentOutlined,
+  LineChartOutlined,
+  RocketOutlined,
   SwitcherOutlined,
   GatewayOutlined,
   BackwardOutlined,
@@ -37,8 +41,9 @@ import {
   SwapOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
-import { App } from "antd";
+import { App, Drawer } from "antd";
 import {
+  cloneElement,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -49,6 +54,7 @@ import {
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
 import CropPage, { type CropSubject } from "@/components/editor/CropPage";
+import { SheetFooterSingle, sheetProps } from "@/components/ui/sheet";
 import LayersSheet, {
   LayersIcon,
   type LayerRow,
@@ -61,10 +67,13 @@ import {
   AdjustPanel,
   ChromaPanel,
   FilterPanel,
+  AnimPanel,
+  RampPanel,
   MotionPanel,
   PipPanel,
   RatioPanel,
   CoverPanel,
+  SubtitlesPanel,
   TrackPanel,
   VoicePanel,
   OverlayPanel,
@@ -91,10 +100,16 @@ import {
   lookOf,
 } from "@/lib/video/fx";
 import { uid } from "@/lib/utils/format";
+import { downloadBlob } from "@/lib/utils/download";
+import { parseSrt, toSrt, type Cue } from "@/lib/video/srt";
+import type { Ramp } from "@/lib/video/ramp";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
 import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 import { useBackLayer } from "@/lib/back-stack";
+
+/** Height of imported subtitles, as a share of the picture width (a little smaller than a normal text). */
+const SUBTITLE_SIZE = 0.05;
 
 /** Height of the picture strip of one clip, and of the ruler above it. */
 const TRACK_H = 56;
@@ -157,6 +172,8 @@ interface Props {
   onSplit: (clip: Clip, at: number) => void;
   /** Holds the picture still for a few seconds at this moment (seconds into the file). */
   onFreeze: (clip: Clip, at: number) => void;
+  /** Cut a clip into parts at different speeds (see src/lib/video/ramp.ts). */
+  onRamp: (clip: Clip, ramp: Ramp) => void;
   /** Replaces the clip with a copy that plays backwards. */
   onReverse: (clip: Clip) => void;
   onTrim: (clip: Clip, start: number, end: number) => void;
@@ -221,6 +238,7 @@ export default function VideoWorkspace({
   onPause,
   onSplit,
   onFreeze,
+  onRamp,
   onReverse,
   onTrim,
   onOpenSheet,
@@ -1021,6 +1039,55 @@ export default function VideoWorkspace({
     setPanel(kind === "text" ? { kind: "overlay", owner: o.id } : null);
   };
 
+  /** An .srt file becomes texts along the bottom, timed like the file (one undo step). */
+  const importSubtitles = async (file: File) => {
+    if (locked) return;
+    let cues: Cue[];
+    try {
+      cues = parseSrt(await file.text());
+    } catch {
+      cues = [];
+    }
+    const end = totalRef.current;
+    cues = cues.filter((c) => c.start < end - 0.05);
+    if (cues.length === 0) {
+      message.info(
+        "No subtitles found in that file, or they come after the end of the video.",
+      );
+      return;
+    }
+    const made: Overlay[] = cues.map((c) => ({
+      id: uid(),
+      kind: "text",
+      text: c.text,
+      start: c.start,
+      duration: Math.max(
+        MIN_OVERLAY_SECONDS,
+        Math.min(c.end, end) - c.start,
+      ),
+      x: 0.5,
+      y: 0.88,
+      size: SUBTITLE_SIZE,
+      color: "#ffffff",
+      box: true,
+      bold: true,
+      boxColor: "#000000",
+      boxOpacity: 0.55,
+    }));
+    onOverlays((list) => [...list, ...made], `Added ${made.length} subtitles`);
+    message.success(`Added ${made.length} subtitles.`);
+    setPanel(null);
+  };
+
+  const exportSubtitles = () => {
+    const text = toSrt(overlays);
+    if (!text) return;
+    downloadBlob(
+      new Blob([text], { type: "application/x-subrip" }),
+      "subtitles.srt",
+    );
+  };
+
   /** Saves a change to one overlay as one undo step. */
   const saveOverlay = (id: string, patch: Partial<Overlay>, label: string) => {
     setLiveOverlay(null);
@@ -1115,9 +1182,13 @@ export default function VideoWorkspace({
     | "motion"
     | "addaudio"
     | "voice"
-    | "cover";
+    | "cover"
+    | "subtitles"
+    | "animate"
+    | "ramp";
   const [cropId, setCropId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [pipPanelKey, setPipPanelKey] = useState(0);
   const [panel, setPanel] = useState<{
     kind: PanelKind;
@@ -1236,6 +1307,318 @@ export default function VideoWorkspace({
     if (from > moving.to && k >= moving.to && k < from) return w;
     return 0;
   };
+
+  /* The toolbar: the everyday tools stay in the row; the rest are in the More panel. */
+  const toolSplit = (
+    <Tool
+                label="Split"
+                icon={<SplitCellsOutlined />}
+                onClick={split}
+                off={locked || !canSplit}
+                alwaysTappable
+              />
+  );
+  const toolTrim = (
+    <Tool
+                label="Trim"
+                icon={<ScissorOutlined />}
+                onClick={() => selected && onOpenSheet(selected)}
+                off={locked || !selected}
+              />
+  );
+  const toolSpeed = (
+    <Tool
+                label="Speed"
+                icon={<DashboardOutlined />}
+                onClick={() => showPanel("speed")}
+                off={locked || !selected}
+                active={!!selected && clipSpeed(selected) !== 1}
+              />
+  );
+  const toolRamp = (
+    <Tool
+                label="Ramp"
+                icon={<LineChartOutlined />}
+                onClick={() => showPanel("ramp")}
+                off={locked || !selected}
+              />
+  );
+  const toolVolume = (
+    <Tool
+                label="Volume"
+                icon={
+                  selected && selected.volume === 0 ? (
+                    <AudioMutedOutlined />
+                  ) : (
+                    <SoundOutlined />
+                  )
+                }
+                onClick={() => showPanel("volume")}
+                off={locked || !selected}
+                active={!!selected && selected.volume !== 1}
+              />
+  );
+  const toolFade = (
+    <Tool
+                label="Fade"
+                icon={<BulbOutlined />}
+                onClick={() => showPanel("fade")}
+                off={locked || !selected}
+                active={
+                  !!selected && (selected.fadeIn > 0 || selected.fadeOut > 0)
+                }
+              />
+  );
+  const toolFilter = (
+    <Tool
+                label="Filter"
+                icon={<BgColorsOutlined />}
+                onClick={() => showPanel("filter")}
+                off={locked || !selected}
+                active={!!selected?.filter}
+              />
+  );
+  const toolAdjust = (
+    <Tool
+                label="Adjust"
+                icon={<SlidersOutlined />}
+                onClick={() => showPanel("adjust")}
+                off={locked || !selected}
+                active={!!selected?.adjust}
+              />
+  );
+  const toolTransition = (
+    <Tool
+                label="Transition"
+                icon={<BlockOutlined />}
+                onClick={() => {
+                  if (selected && selected.id === clips[clips.length - 1]?.id) {
+                    message.info(
+                      "A transition goes between two clips. Pick a clip that has another clip after it.",
+                    );
+                    return;
+                  }
+                  showPanel("transition");
+                }}
+                off={locked || !selected}
+                active={!!selected?.transition}
+                alwaysTappable
+              />
+  );
+  const toolCover = (
+    <Tool
+                label="Cover"
+                icon={<CameraOutlined />}
+                onClick={() => {
+                  setSelectedId(null);
+                  setPanel({ kind: "cover", owner: null });
+                }}
+                off={locked || clips.length === 0}
+                active={!!cover}
+              />
+  );
+  const toolSubtitles = (
+    <Tool
+                label="Subtitles"
+                icon={<CommentOutlined />}
+                onClick={() => {
+                  setSelectedId(null);
+                  selectOverlay(null);
+                  setPanel({ kind: "subtitles", owner: null });
+                }}
+                off={locked || clips.length === 0}
+              />
+  );
+  const toolShape = (
+    <Tool
+                label="Shape"
+                icon={<BorderOutlined />}
+                onClick={() => showPanel("ratio")}
+                off={locked}
+                active={ratio !== "original"}
+              />
+  );
+  const toolOverlay = (
+    <Tool
+                label="Overlay"
+                icon={<PictureOutlined />}
+                onClick={() => pipInput.current?.click()}
+                off={locked || clips.length === 0}
+                active={shownPips.length > 0}
+              />
+  );
+  const toolLayers = (
+    <Tool
+                label="Layers"
+                icon={<LayersIcon />}
+                onClick={() => setLayersOpen(true)}
+                off={locked || layerRows.length < 2}
+              />
+  );
+  const toolAudio = (
+    <Tool
+                label="Audio"
+                icon={<CustomerServiceOutlined />}
+                onClick={() => {
+                  setSelectedId(null);
+                  setPanel({ kind: "addaudio", owner: null });
+                }}
+                off={locked || clips.length === 0}
+                active={shownTracks.length > 0}
+              />
+  );
+  const toolText = (
+    <Tool
+                label="Text"
+                icon={<FontSizeOutlined />}
+                onClick={() => addOverlay("text", "")}
+                off={locked}
+              />
+  );
+  const toolSticker = (
+    <Tool
+                label="Sticker"
+                icon={<SmileOutlined />}
+                onClick={() => {
+                  setSelectedId(null);
+                  setPanel({ kind: "stickers", owner: null });
+                }}
+                off={locked}
+              />
+  );
+  const toolCrop = (
+    <Tool
+                label="Crop"
+                icon={<GatewayOutlined />}
+                onClick={() => {
+                  if (!selected) return;
+                  player.stop();
+                  setCropId(selected.id);
+                }}
+                off={locked || !selected}
+                active={!!selected?.crop}
+              />
+  );
+  const toolFreeze = (
+    <Tool
+                label="Freeze"
+                icon={<PauseCircleOutlined />}
+                onClick={() => {
+                  if (locked || !here) return;
+                  pauseNow();
+                  setSelectedId(null);
+                  onFreeze(
+                    here.clip,
+                    here.clip.start + here.offset * clipSpeed(here.clip),
+                  );
+                }}
+                off={locked || !here}
+                alwaysTappable
+              />
+  );
+  const toolReverse = (
+    <Tool
+                label="Reverse"
+                icon={<BackwardOutlined />}
+                onClick={() => {
+                  if (!selected) return;
+                  if (selected.end - selected.start > MAX_REVERSE_SECONDS) {
+                    message.info(
+                      `Reverse works on clips up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this clip first.`,
+                    );
+                    return;
+                  }
+                  pauseNow();
+                  onReverse(selected);
+                }}
+                off={locked || !selected}
+                alwaysTappable
+              />
+  );
+  const toolRotate = (
+    <Tool
+                label="Rotate"
+                icon={<RotateRightOutlined />}
+                onClick={() =>
+                  selected &&
+                  onEdit(
+                    selected,
+                    {
+                      rotate: (((selected.rotate ?? 0) + 90) % 360 || 0) as
+                        0 | 90 | 180 | 270,
+                    },
+                    `Rotated “${selected.name}”`,
+                  )
+                }
+                off={locked || !selected}
+                active={!!selected && (selected.rotate ?? 0) !== 0}
+              />
+  );
+  const toolMirror = (
+    <Tool
+                label="Mirror"
+                icon={<SwapOutlined />}
+                onClick={() =>
+                  selected &&
+                  onEdit(
+                    selected,
+                    { flip: selected.flip ? undefined : true },
+                    `Mirrored “${selected.name}”`,
+                  )
+                }
+                off={locked || !selected}
+                active={!!selected?.flip}
+              />
+  );
+  const toolFill = (
+    <Tool
+                label={selected?.fill ? "Fit" : "Fill"}
+                icon={selected?.fill ? <CompressOutlined /> : <ExpandOutlined />}
+                onClick={() =>
+                  selected &&
+                  onEdit(
+                    selected,
+                    { fill: selected.fill ? undefined : true },
+                    `${selected.fill ? "Fit" : "Filled"} “${selected.name}”`,
+                  )
+                }
+                off={locked || !selected}
+                active={!!selected?.fill}
+              />
+  );
+  const toolDuplicate = (
+    <Tool
+                label="Duplicate"
+                icon={<CopyOutlined />}
+                onClick={() => selected && onDuplicate(selected)}
+                off={locked || !selected}
+              />
+  );
+  const toolDelete = (
+    <Tool
+                label="Delete"
+                icon={<DeleteOutlined />}
+                onClick={removeSelected}
+                off={locked || !selected}
+                danger
+              />
+  );
+  const toolAdd = (
+    <Tool
+                label="Add"
+                icon={<PlusOutlined />}
+                onClick={onAdd}
+                off={locked}
+              />
+  );
+  const moreGroups = [
+    { title: "Clip", tools: [toolRamp, toolFade, toolAdjust, toolTransition, toolCrop, toolFreeze, toolReverse, toolRotate, toolMirror, toolFill, toolDuplicate] },
+    { title: "Add", tools: [toolOverlay, toolSticker, toolSubtitles] },
+    { title: "Video", tools: [toolShape, toolCover, toolLayers] },
+  ];
+  const moreActive = moreGroups.some((g) =>
+    g.tools.some((t) => t.props.active),
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -1727,7 +2110,18 @@ export default function VideoWorkspace({
           paddingBottom: "max(28px, calc(env(safe-area-inset-bottom) + 18px))",
         }}
       >
-        {openPanel === "speed" && selected ? (
+        {openPanel === "ramp" && selected ? (
+          <RampPanel
+            key={selected.id}
+            clip={selected}
+            onPick={(ramp) => {
+              pauseNow();
+              setPanel(null);
+              onRamp(selected, ramp);
+            }}
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "speed" && selected ? (
           <SpeedPanel
             key={selected.id}
             clip={selected}
@@ -1848,6 +2242,13 @@ export default function VideoWorkspace({
             }}
             onClose={() => setPanel(null)}
           />
+        ) : openPanel === "subtitles" ? (
+          <SubtitlesPanel
+            count={overlays.filter((o) => o.kind === "text").length}
+            onImport={(f) => void importSubtitles(f)}
+            onExport={exportSubtitles}
+            onClose={() => setPanel(null)}
+          />
         ) : openPanel === "cover" ? (
           <CoverPanel
             cover={cover}
@@ -1935,6 +2336,7 @@ export default function VideoWorkspace({
           <MotionPanel
             key={selectedOverlay.id}
             overlay={selectedOverlay}
+            time={headT}
             onLive={(patch) =>
               setLiveOverlay((cur) => ({
                 id: selectedOverlay.id,
@@ -1950,6 +2352,15 @@ export default function VideoWorkspace({
                 patch,
                 "Animated a text or sticker",
               )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "animate" && selectedOverlay ? (
+          <AnimPanel
+            key={selectedOverlay.id}
+            overlay={selectedOverlay}
+            onCommit={(patch) =>
+              saveOverlay(selectedOverlay.id, patch, "Animated a text or sticker")
             }
             onClose={() => setPanel(null)}
           />
@@ -2086,6 +2497,13 @@ export default function VideoWorkspace({
               active={!!selectedOverlay.to}
             />
             <Tool
+              label="Animate"
+              icon={<RocketOutlined />}
+              onClick={() => showPanel("animate")}
+              off={locked}
+              active={!!selectedOverlay.animIn || !!selectedOverlay.animOut}
+            />
+            <Tool
               label="Layers"
               icon={<LayersIcon />}
               onClick={() => setLayersOpen(true)}
@@ -2137,244 +2555,37 @@ export default function VideoWorkspace({
             />
           </ToolRow>
         ) : (
-          <ToolRow key="main" which="main">
-            <Tool
-              label="Split"
-              icon={<SplitCellsOutlined />}
-              onClick={split}
-              off={locked || !canSplit}
-              alwaysTappable
-            />
-            <Tool
-              label="Trim"
-              icon={<ScissorOutlined />}
-              onClick={() => selected && onOpenSheet(selected)}
-              off={locked || !selected}
-            />
-            <Tool
-              label="Speed"
-              icon={<DashboardOutlined />}
-              onClick={() => showPanel("speed")}
-              off={locked || !selected}
-              active={!!selected && clipSpeed(selected) !== 1}
-            />
-            <Tool
-              label="Volume"
-              icon={
-                selected && selected.volume === 0 ? (
-                  <AudioMutedOutlined />
-                ) : (
-                  <SoundOutlined />
-                )
-              }
-              onClick={() => showPanel("volume")}
-              off={locked || !selected}
-              active={!!selected && selected.volume !== 1}
-            />
-            <Tool
-              label="Fade"
-              icon={<BulbOutlined />}
-              onClick={() => showPanel("fade")}
-              off={locked || !selected}
-              active={
-                !!selected && (selected.fadeIn > 0 || selected.fadeOut > 0)
-              }
-            />
-            <Tool
-              label="Filter"
-              icon={<BgColorsOutlined />}
-              onClick={() => showPanel("filter")}
-              off={locked || !selected}
-              active={!!selected?.filter}
-            />
-            <Tool
-              label="Adjust"
-              icon={<SlidersOutlined />}
-              onClick={() => showPanel("adjust")}
-              off={locked || !selected}
-              active={!!selected?.adjust}
-            />
-            <Tool
-              label="Transition"
-              icon={<BlockOutlined />}
-              onClick={() => {
-                if (selected && selected.id === clips[clips.length - 1]?.id) {
-                  message.info(
-                    "A transition goes between two clips. Pick a clip that has another clip after it.",
-                  );
-                  return;
-                }
-                showPanel("transition");
-              }}
-              off={locked || !selected}
-              active={!!selected?.transition}
-              alwaysTappable
-            />
-            <Tool
-              label="Cover"
-              icon={<CameraOutlined />}
-              onClick={() => {
-                setSelectedId(null);
-                setPanel({ kind: "cover", owner: null });
-              }}
-              off={locked || clips.length === 0}
-              active={!!cover}
-            />
-            <Tool
-              label="Shape"
-              icon={<BorderOutlined />}
-              onClick={() => showPanel("ratio")}
-              off={locked}
-              active={ratio !== "original"}
-            />
-            <Tool
-              label="Overlay"
-              icon={<PictureOutlined />}
-              onClick={() => pipInput.current?.click()}
-              off={locked || clips.length === 0}
-              active={shownPips.length > 0}
-            />
-            <Tool
-              label="Layers"
-              icon={<LayersIcon />}
-              onClick={() => setLayersOpen(true)}
-              off={locked || layerRows.length < 2}
-            />
-            <Tool
-              label="Audio"
-              icon={<CustomerServiceOutlined />}
-              onClick={() => {
-                setSelectedId(null);
-                setPanel({ kind: "addaudio", owner: null });
-              }}
-              off={locked || clips.length === 0}
-              active={shownTracks.length > 0}
-            />
-            <Tool
-              label="Text"
-              icon={<FontSizeOutlined />}
-              onClick={() => addOverlay("text", "")}
-              off={locked}
-            />
-            <Tool
-              label="Sticker"
-              icon={<SmileOutlined />}
-              onClick={() => {
-                setSelectedId(null);
-                setPanel({ kind: "stickers", owner: null });
-              }}
-              off={locked}
-            />
-            <Tool
-              label="Crop"
-              icon={<GatewayOutlined />}
-              onClick={() => {
-                if (!selected) return;
-                player.stop();
-                setCropId(selected.id);
-              }}
-              off={locked || !selected}
-              active={!!selected?.crop}
-            />
-            <Tool
-              label="Freeze"
-              icon={<PauseCircleOutlined />}
-              onClick={() => {
-                if (locked || !here) return;
-                pauseNow();
-                setSelectedId(null);
-                onFreeze(
-                  here.clip,
-                  here.clip.start + here.offset * clipSpeed(here.clip),
-                );
-              }}
-              off={locked || !here}
-              alwaysTappable
-            />
-            <Tool
-              label="Reverse"
-              icon={<BackwardOutlined />}
-              onClick={() => {
-                if (!selected) return;
-                if (selected.end - selected.start > MAX_REVERSE_SECONDS) {
-                  message.info(
-                    `Reverse works on clips up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this clip first.`,
-                  );
-                  return;
-                }
-                pauseNow();
-                onReverse(selected);
-              }}
-              off={locked || !selected}
-              alwaysTappable
-            />
-            <Tool
-              label="Rotate"
-              icon={<RotateRightOutlined />}
-              onClick={() =>
-                selected &&
-                onEdit(
-                  selected,
-                  {
-                    rotate: (((selected.rotate ?? 0) + 90) % 360 || 0) as
-                      0 | 90 | 180 | 270,
-                  },
-                  `Rotated “${selected.name}”`,
-                )
-              }
-              off={locked || !selected}
-              active={!!selected && (selected.rotate ?? 0) !== 0}
-            />
-            <Tool
-              label="Mirror"
-              icon={<SwapOutlined />}
-              onClick={() =>
-                selected &&
-                onEdit(
-                  selected,
-                  { flip: selected.flip ? undefined : true },
-                  `Mirrored “${selected.name}”`,
-                )
-              }
-              off={locked || !selected}
-              active={!!selected?.flip}
-            />
-            <Tool
-              label={selected?.fill ? "Fit" : "Fill"}
-              icon={selected?.fill ? <CompressOutlined /> : <ExpandOutlined />}
-              onClick={() =>
-                selected &&
-                onEdit(
-                  selected,
-                  { fill: selected.fill ? undefined : true },
-                  `${selected.fill ? "Fit" : "Filled"} “${selected.name}”`,
-                )
-              }
-              off={locked || !selected}
-              active={!!selected?.fill}
-            />
-            <Tool
-              label="Duplicate"
-              icon={<CopyOutlined />}
-              onClick={() => selected && onDuplicate(selected)}
-              off={locked || !selected}
-            />
-            <Tool
-              label="Delete"
-              icon={<DeleteOutlined />}
-              onClick={removeSelected}
-              off={locked || !selected}
-              danger
-            />
-            <Tool
-              label="Add"
-              icon={<PlusOutlined />}
-              onClick={onAdd}
-              off={locked}
-            />
-          </ToolRow>
+          <div className="flex items-stretch gap-1.5">
+            <div className="min-w-0 flex-1">
+              <ToolRow key="main" which="main">
+                {toolSplit}
+                {toolTrim}
+                {toolSpeed}
+                {toolVolume}
+                {toolFilter}
+                {toolText}
+                {toolAudio}
+                {toolDelete}
+                {toolAdd}
+              </ToolRow>
+            </div>
+            <div className="flex shrink-0 items-stretch">
+              <Tool
+                label="More"
+                icon={<AppstoreOutlined />}
+                onClick={() => setMoreOpen(true)}
+                off={false}
+                active={moreActive}
+              />
+            </div>
+          </div>
         )}
       </div>
+      <MoreSheet
+        open={moreOpen}
+        groups={moreGroups}
+        onClose={() => setMoreOpen(false)}
+      />
       <LayersSheet
         open={layersOpen}
         layers={layerRows}
@@ -2681,16 +2892,61 @@ function ToolRow({
   );
 }
 
-/** One button of the toolbar under the timeline. */
-function Tool({
-  label,
-  icon,
-  onClick,
-  off,
-  danger,
-  active,
-  alwaysTappable,
+/** The tools that are not in the toolbar row, in a bottom sheet. Picking one closes the sheet and does what the tool does. */
+function MoreSheet({
+  open,
+  groups,
+  onClose,
 }: {
+  open: boolean;
+  groups: Array<{ title: string; tools: React.ReactElement<ToolProps>[] }>;
+  onClose: () => void;
+}) {
+  return (
+    <Drawer
+      open={open}
+      {...sheetProps}
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2.5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
+            <AppstoreOutlined />
+          </span>
+          <span className="text-modal-title font-bold">More tools</span>
+        </span>
+      }
+      footer={
+        <SheetFooterSingle button={{ label: "Done", onClick: onClose }} />
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {groups.map((g) => (
+          <section key={g.title} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-overline font-semibold uppercase tracking-wider text-muted">
+              {g.title}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {g.tools.map((t) =>
+                cloneElement(t, {
+                  key: t.props.label,
+                  compact: true,
+                  onClick: () => {
+                    onClose();
+                    t.props.onClick();
+                  },
+                }),
+              )}
+            </div>
+          </section>
+        ))}
+      </div>
+    </Drawer>
+  );
+}
+
+/** One button of the toolbar under the timeline. */
+interface ToolProps {
   label: string;
   icon: React.ReactNode;
   onClick: () => void;
@@ -2700,14 +2956,31 @@ function Tool({
   active?: boolean;
   /** Stays tappable while dimmed, so it can say why it can't work right now. */
   alwaysTappable?: boolean;
-}) {
+  /** A small square tile for the More panel. */
+  compact?: boolean;
+}
+
+function Tool({
+  label,
+  icon,
+  onClick,
+  off,
+  danger,
+  active,
+  alwaysTappable,
+  compact,
+}: ToolProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-disabled={off}
       disabled={off && !alwaysTappable}
-      className="flex min-w-[4.75rem] shrink-0 grow basis-auto flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border bg-soft px-5 py-2.5"
+      className={`flex flex-col items-center justify-center whitespace-nowrap rounded-xl border bg-soft ${
+        compact
+          ? "min-w-0 gap-1.5 px-1 py-2.5"
+          : "min-w-[4.75rem] shrink-0 grow basis-auto gap-1.5 px-5 py-2.5"
+      }`}
       style={{
         color: danger ? "#ff7875" : active ? "var(--brand-text)" : "var(--fg)",
         borderColor: active ? "var(--brand)" : "var(--line)",

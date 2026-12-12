@@ -14,6 +14,8 @@ export interface SessionTrimEdit {
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  gain?: number;
+  clean?: boolean;
 }
 
 export type SessionSheet =

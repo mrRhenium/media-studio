@@ -3,6 +3,10 @@ import type {
   ClipTransition,
   FilterId,
   Overlay,
+  OverlayAnim,
+  OverlayEnd,
+  OverlayKey,
+  OverlayPose,
   TextFontId,
   TransitionType,
 } from "@/types";
@@ -326,23 +330,113 @@ export const DEFAULT_TEXT_SIZE = 0.07;
 export const DEFAULT_STICKER_SIZE = 0.16;
 export const MIN_OVERLAY_SECONDS = 0.3;
 
-/** The values of a text or sticker `t` seconds into the video: its own, or between its two keyframes when it moves. */
-export function overlayAt(o: Overlay, t: number): Overlay {
+/** How long an appear / disappear animation lasts at most, in seconds (shorter for a short text). */
+export const ANIM_SECONDS = 0.5;
+
+export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> = [
+  { id: "fade", label: "Fade" },
+  { id: "pop", label: "Pop" },
+  { id: "slide", label: "Slide up" },
+  { id: "bounce", label: "Bounce" },
+  { id: "type", label: "Typing", text: true },
+];
+
+const easeInOut = (p: number) =>
+  p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+const outBack = (p: number) => {
+  const c = 1.9;
+  return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
+};
+const outBounce = (p: number) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (p < 1 / d) return n * p * p;
+  if (p < 2 / d) return n * (p -= 1.5 / d) * p + 0.75;
+  if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + 0.9375;
+  return n * (p -= 2.625 / d) * p + 0.984375;
+};
+
+/** How far along the appear animation is, `e` from 0 (just starting) to 1 (finished), as extra size, shift, see-through-ness and typing. */
+function animate(kind: OverlayAnim, e: number, isText: boolean) {
+  const pose: OverlayPose = { scale: 1, dx: 0, dy: 0, reveal: 1 };
+  let alpha = 1;
+  switch (kind) {
+    case "fade":
+      alpha = e;
+      break;
+    case "pop":
+      pose.scale = Math.max(0.01, 0.55 + 0.45 * outBack(e));
+      alpha = Math.min(1, e * 3);
+      break;
+    case "slide":
+      pose.dy = (1 - e) * 0.07;
+      alpha = e;
+      break;
+    case "bounce":
+      pose.dy = -(1 - outBounce(e)) * 0.16;
+      alpha = Math.min(1, e * 5);
+      break;
+    case "type":
+      if (isText) pose.reveal = e;
+      else alpha = e;
+      break;
+  }
+  return { pose, alpha };
+}
+
+/**
+ * The values of a text or sticker `t` seconds into the video: its own, or moving between its keyframes, with the
+ * appear / disappear animation on top. `still` leaves the animation out (a text being edited stays fully visible).
+ */
+export function overlayAt(o: Overlay, t: number, still = false): Overlay {
+  const length = Math.max(0.01, o.duration);
+  const p = Math.min(1, Math.max(0, (t - o.start) / length));
+  let out: Overlay = o;
   const to = o.to;
-  if (!to) return o;
-  const p = Math.min(
-    1,
-    Math.max(0, (t - o.start) / Math.max(0.01, o.duration)),
-  );
-  const k = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p); // eases in and out
-  const mix = (a: number, b: number) => a + (b - a) * k;
-  return {
-    ...o,
-    x: mix(o.x, to.x),
-    y: mix(o.y, to.y),
-    size: mix(o.size, to.size),
-    opacity: mix(o.opacity ?? 1, to.opacity),
-  };
+  if (to) {
+    const mine = (at: number, v: OverlayEnd): OverlayKey => ({ at, ...v });
+    const points: OverlayKey[] = [
+      mine(0, { x: o.x, y: o.y, size: o.size, opacity: o.opacity ?? 1 }),
+      ...[...(o.keys ?? [])]
+        .filter((k) => k.at > 0.001 && k.at < 0.999)
+        .sort((a, b) => a.at - b.at),
+      mine(1, to),
+    ];
+    let i = 0;
+    while (i < points.length - 2 && p > points[i + 1].at) i++;
+    const a = points[i];
+    const b = points[i + 1];
+    const span = Math.max(0.001, b.at - a.at);
+    const q = Math.min(1, Math.max(0, (p - a.at) / span));
+    // One move eases in and out; with keyframes in between it keeps going through them.
+    const k = points.length === 2 ? easeInOut(q) : q;
+    const mix = (x: number, y: number) => x + (y - x) * k;
+    out = {
+      ...o,
+      x: mix(a.x, b.x),
+      y: mix(a.y, b.y),
+      size: mix(a.size, b.size),
+      opacity: mix(a.opacity, b.opacity),
+    };
+  }
+  if (still || (!o.animIn && !o.animOut)) return out;
+  const isText = o.kind === "text";
+  const span = Math.min(ANIM_SECONDS, length / 3);
+  const seen = t - o.start;
+  const left = o.start + length - t;
+  let pose: OverlayPose = { scale: 1, dx: 0, dy: 0, reveal: 1 };
+  let alpha = 1;
+  if (o.animIn && seen < span) {
+    const r = animate(o.animIn, Math.max(0, seen / span), isText);
+    pose = r.pose;
+    alpha = r.alpha;
+  } else if (o.animOut && left < span) {
+    // The way out is the way in played backwards.
+    const r = animate(o.animOut, Math.max(0, left / span), isText);
+    pose = r.pose;
+    alpha = r.alpha;
+  } else return out;
+  return { ...out, opacity: (out.opacity ?? 1) * alpha, pose };
 }
 
 /* ------------------------------- green screen ------------------------------- */
@@ -496,6 +590,82 @@ export const TEXT_STYLE_RESET: Partial<Overlay> = {
   boxOpacity: undefined,
 };
 
+/** Text looks to start from: each sets the font, colour, outline and box in one tap (words, place and timing stay). */
+export const TEXT_PRESETS: Array<{
+  id: string;
+  label: string;
+  patch: Partial<Overlay>;
+}> = [
+  { id: "classic", label: "Classic", patch: { ...TEXT_STYLE_RESET } },
+  {
+    id: "boxed",
+    label: "Boxed",
+    patch: { ...TEXT_STYLE_RESET, box: true, boxColor: "#000000", boxOpacity: 0.62 },
+  },
+  {
+    id: "caption",
+    label: "Caption",
+    patch: {
+      ...TEXT_STYLE_RESET,
+      color: "#ffd60a",
+      strokeColor: "#000000",
+      strokeWidth: 0.22,
+      size: 0.06,
+    },
+  },
+  {
+    id: "title",
+    label: "Title",
+    patch: {
+      ...TEXT_STYLE_RESET,
+      font: "bebas",
+      size: 0.11,
+      strokeColor: "#000000",
+      strokeWidth: 0.12,
+    },
+  },
+  {
+    id: "script",
+    label: "Script",
+    patch: {
+      ...TEXT_STYLE_RESET,
+      font: "pacifico",
+      size: 0.08,
+      color: "#ff6bd6",
+      strokeColor: "#ffffff",
+      strokeWidth: 0.1,
+    },
+  },
+  {
+    id: "elegant",
+    label: "Elegant",
+    patch: { ...TEXT_STYLE_RESET, font: "playfair", italic: true, size: 0.07 },
+  },
+  {
+    id: "label",
+    label: "Label",
+    patch: {
+      ...TEXT_STYLE_RESET,
+      color: "#000000",
+      box: true,
+      boxColor: "#ffffff",
+      boxOpacity: 1,
+      strokeWidth: 0,
+    },
+  },
+  {
+    id: "neon",
+    label: "Neon",
+    patch: {
+      ...TEXT_STYLE_RESET,
+      font: "poppins",
+      color: "#30d158",
+      strokeColor: "#003d14",
+      strokeWidth: 0.18,
+    },
+  },
+];
+
 /** Is this overlay showing at second `t` of the video? */
 export const overlayActive = (o: Overlay, t: number) =>
   t >= o.start - 1e-6 && t < o.start + o.duration - 1e-6;
@@ -512,6 +682,11 @@ export function drawOverlay(
   const look = textLook(o);
   g.save();
   g.translate(o.x * W, o.y * H);
+  const pose = o.pose;
+  if (pose) {
+    g.translate(pose.dx * W, pose.dy * H);
+    g.scale(pose.scale, pose.scale);
+  }
   g.globalAlpha = o.opacity ?? 1;
   g.textAlign = "center";
   g.textBaseline = "middle";
@@ -525,11 +700,29 @@ export function drawOverlay(
   g.font = textFontCss(o, px);
   const lh = px * 1.2;
   const top = (-(lines.length - 1) * lh) / 2;
-  const block = Math.max(...lines.map((l) => g.measureText(l).width));
+  const widths = lines.map((l) => g.measureText(l).width);
+  const block = Math.max(...widths);
   // Lines are lined up inside the block; the block itself stays centred on the spot.
   const x =
     look.align === "left" ? -block / 2 : look.align === "right" ? block / 2 : 0;
-  g.textAlign = look.align;
+  // Typing: only the first letters show, but each line keeps the place it will have when it is complete.
+  let shown = lines;
+  let at: (i: number) => number = () => x;
+  if (pose && pose.reveal < 1) {
+    let left = Math.round(lines.join("").length * pose.reveal);
+    shown = lines.map((l) => {
+      const part = l.slice(0, Math.max(0, left));
+      left -= l.length;
+      return part;
+    });
+    g.textAlign = "left";
+    at = (i) =>
+      look.align === "left"
+        ? -block / 2
+        : look.align === "right"
+          ? block / 2 - widths[i]
+          : -widths[i] / 2;
+  } else g.textAlign = look.align;
   if (o.box) {
     const w = block + px * 0.9;
     const h = lines.length * lh + px * 0.5;
@@ -545,9 +738,9 @@ export function drawOverlay(
     g.lineJoin = "round";
     g.lineWidth = px * look.strokeWidth;
     g.strokeStyle = look.strokeColor;
-    lines.forEach((l, i) => g.strokeText(l, x, top + i * lh));
+    shown.forEach((l, i) => g.strokeText(l, at(i), top + i * lh));
   }
   g.fillStyle = o.color;
-  lines.forEach((l, i) => g.fillText(l, x, top + i * lh));
+  shown.forEach((l, i) => g.fillText(l, at(i), top + i * lh));
   g.restore();
 }

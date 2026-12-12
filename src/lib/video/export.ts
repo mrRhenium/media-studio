@@ -17,7 +17,8 @@ import {
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
 } from "mediabunny";
-import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import { clipGain, clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import { HighPass } from "@/lib/audio/filter";
 import { getAudioBlob } from "@/lib/storage/file-store";
 import {
   textFontCss,
@@ -210,6 +211,43 @@ async function prepareTracks(
   };
 }
 
+/**
+ * Reads every frame of an animated GIF (so it moves in the finished video too). Returns null for a still
+ * picture, or when this browser can't read GIF frames. Very long GIFs keep every other frame to save memory.
+ */
+async function decodeGif<T>(
+  blob: Blob,
+  pixels: number,
+  make: (frame: VideoFrame) => Promise<T>,
+): Promise<{ frames: T[]; starts: number[]; total: number } | null> {
+  if (blob.type !== "image/gif" || typeof ImageDecoder === "undefined")
+    return null;
+  const decoder = new ImageDecoder({ data: blob.stream(), type: "image/gif" });
+  try {
+    await decoder.tracks.ready;
+    const count = decoder.tracks.selectedTrack?.frameCount ?? 1;
+    if (count < 2) return null;
+    // About 48 million pixels of frames at most.
+    const step = Math.max(1, Math.ceil((count * pixels) / 48_000_000));
+    const frames: T[] = [];
+    const starts: number[] = [];
+    let at = 0;
+    for (let i = 0; i < count; i++) {
+      const { image } = await decoder.decode({ frameIndex: i });
+      const seconds = Math.max(0.02, (image.duration ?? 100_000) / 1e6);
+      if (i % step === 0) {
+        starts.push(at);
+        frames.push(await make(image));
+      }
+      at += seconds;
+      image.close();
+    }
+    return { frames, starts, total: at };
+  } finally {
+    decoder.close();
+  }
+}
+
 const aborted = () => new DOMException("Export canceled", "AbortError");
 
 /**
@@ -316,6 +354,8 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       sink?: CanvasSink;
       /** A picture on top: read once, already sized (and keyed). */
       still?: CanvasImageSource;
+      /** An animated picture (a GIF): every frame already sized, and when each one starts (seconds). */
+      anim?: { frames: CanvasImageSource[]; starts: number[]; total: number };
       w: number;
       h: number;
       /** The kept part of each read frame, when the video on top is cropped. */
@@ -351,26 +391,36 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       check();
       if (pip.kind === "image") {
         const { w, h, readW, readH, cut } = pipSize(pip);
-        const bmp = await createImageBitmap(await getAudioBlob(pip.fileId), {
+        const blob = await getAudioBlob(pip.fileId);
+        // Sizes one decoded picture (and cuts / keys it) the way the picture on top is drawn.
+        const shape = (bmp: ImageBitmap): CanvasImageSource => {
+          if (!pip.chroma && !cut) return bmp;
+          const keyed = new OffscreenCanvas(w, h);
+          const kg = keyed.getContext("2d", { willReadFrequently: true });
+          if (!kg) return bmp;
+          if (cut) kg.drawImage(bmp, cut.x, cut.y, cut.w, cut.h, 0, 0, w, h);
+          else kg.drawImage(bmp, 0, 0, w, h);
+          if (pip.chroma) {
+            const px = kg.getImageData(0, 0, w, h);
+            applyChromaKey(px.data, pip.chroma);
+            kg.putImageData(px, 0, 0);
+          }
+          bmp.close();
+          return keyed;
+        };
+        const resize = {
           resizeWidth: readW,
           resizeHeight: readH,
           resizeQuality: "high",
-        });
-        let still: CanvasImageSource = bmp;
-        if (pip.chroma || cut) {
-          const keyed = new OffscreenCanvas(w, h);
-          const kg = keyed.getContext("2d", { willReadFrequently: true });
-          if (kg) {
-            if (cut) kg.drawImage(bmp, cut.x, cut.y, cut.w, cut.h, 0, 0, w, h);
-            else kg.drawImage(bmp, 0, 0, w, h);
-            if (pip.chroma) {
-              const px = kg.getImageData(0, 0, w, h);
-              applyChromaKey(px.data, pip.chroma);
-              kg.putImageData(px, 0, 0);
-            }
-            still = keyed;
-          }
+        } as const;
+        const anim = await decodeGif(blob, readW * readH, async (frame) =>
+          shape(await createImageBitmap(frame, resize)),
+        );
+        if (anim) {
+          pipReaders.set(pip.id, { anim, w, h });
+          continue;
         }
+        const still = shape(await createImageBitmap(blob, resize));
         pipReaders.set(pip.id, { still, w, h });
         continue;
       }
@@ -541,14 +591,24 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           if (!reader) continue;
           let src: CanvasImageSource;
           if (reader.still) src = reader.still;
-          else {
+          else if (reader.anim) {
+            // The animation loops for as long as the picture is on.
+            const t = (ts - pip.at) % reader.anim.total;
+            let k = 0;
+            while (
+              k + 1 < reader.anim.starts.length &&
+              reader.anim.starts[k + 1] <= t
+            )
+              k++;
+            src = reader.anim.frames[k];
+          } else {
             const shot = await reader.sink?.getCanvas(
               pip.start + (ts - pip.at),
             );
             if (!shot) continue;
             src = shot.canvas as CanvasImageSource;
           }
-          if ((pip.chroma || reader.cut) && !reader.still) {
+          if ((pip.chroma || reader.cut) && !reader.still && !reader.anim) {
             reader.scratch ??= new OffscreenCanvas(reader.w, reader.h);
             const sg = reader.scratch.getContext("2d", {
               willReadFrequently: true,
@@ -677,7 +737,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const fadeIn = Math.min(clip.fadeIn, length / 2);
       const fadeOut = Math.min(clip.fadeOut, length / 2);
       const gainAt = (t: number) => {
-        let v = clip.volume * declick(t, length);
+        let v = clipGain(clip) * declick(t, length);
         if (fadeIn > 0) v *= Math.min(1, t / fadeIn);
         if (fadeOut > 0) v *= Math.min(1, (length - t) / fadeOut);
         return Math.max(0, v);
@@ -686,6 +746,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       let L = new Float32Array(chunk);
       let R = new Float32Array(chunk);
       let chunkStart = 0; // first output sample held in L/R
+      const hp = clip.clean
+        ? [new HighPass(SAMPLE_RATE), new HighPass(SAMPLE_RATE)]
+        : null;
 
       const flushUpTo = async (index: number) => {
         // Sends every full chunk that ends at or before `index`.
@@ -744,8 +807,8 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             if (j >= chunkStart + chunk) await flushUpTo(j);
             const gain = gainAt(t);
             const k = j - chunkStart;
-            L[k] = va * gain;
-            R[k] = vb * gain;
+            L[k] = (hp ? hp[0].process(va) : va) * gain;
+            R[k] = (hp ? hp[1].process(vb) : vb) * gain;
           }
           if (src.length > 0) {
             prevA = a[lastPos];

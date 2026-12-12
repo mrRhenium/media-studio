@@ -22,3 +22,6 @@ export function shownSize(
   const sideways = (c.rotate ?? 0) % 180 !== 0;
   return sideways ? { width: h, height: w } : { width: w, height: h };
 }
+
+/** The volume a clip plays at: its own setting, times the "even out volume" gain when that is on. */
+export const clipGain = (c: Pick<Clip, "volume" | "gain">) => c.volume * (c.gain ?? 1);

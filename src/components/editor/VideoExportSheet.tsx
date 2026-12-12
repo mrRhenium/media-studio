@@ -33,6 +33,8 @@ interface Props {
   project: Project;
   onClose: () => void;
   onExported: (blob: Blob, fileName: string) => void;
+  /** Parts were saved and the sheet was closed: ask "Did it download?" (the file name is the first part saved). */
+  onPartsSaved?: (fileName: string) => void;
 }
 
 /** What the file is: the whole video, or just its sound. */
@@ -67,6 +69,7 @@ export default function VideoExportSheet({
   project,
   onClose,
   onExported,
+  onPartsSaved,
 }: Props) {
   const [resolution, setResolution] = useState<VideoResolution>(DEFAULT_RES);
   const [quality, setQuality] = useState<VideoQuality>(DEFAULT_QUALITY);
@@ -82,6 +85,7 @@ export default function VideoExportSheet({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const savedPart = useRef<string | null>(null);
 
   // Safari and some phones can't put sound in a video yet. Say so before the work starts, not after.
   const [audioOk, setAudioOk] = useState<boolean | null>(null);
@@ -138,7 +142,7 @@ export default function VideoExportSheet({
           });
           made.push({
             blob,
-            fileName: `${safeFileName(name)} part ${i + 1}.mp4`,
+            fileName: `${safeFileName(name)} part ${i + 1}.${ext}`,
             label: `Part ${i + 1} · ${formatTime(from)}–${formatTime(to)}`,
           });
         }
@@ -191,6 +195,9 @@ export default function VideoExportSheet({
     setCustom(null);
     setParts([]);
     onClose();
+    const saved = savedPart.current;
+    savedPart.current = null;
+    if (saved) onPartsSaved?.(saved);
   };
 
   return (
@@ -423,13 +430,19 @@ export default function VideoExportSheet({
                   <Button
                     icon={<ShareAltOutlined />}
                     aria-label={`Share ${p.label}`}
-                    onClick={() => void shareFile(p.blob, p.fileName).catch(() => {})}
+                    onClick={() => {
+                      savedPart.current ??= p.fileName;
+                      void shareFile(p.blob, p.fileName).catch(() => {});
+                    }}
                   />
                 )}
                 <Button
                   type="primary"
                   icon={<DownloadOutlined />}
-                  onClick={() => downloadBlob(p.blob, p.fileName)}
+                  onClick={() => {
+                    savedPart.current ??= p.fileName;
+                    downloadBlob(p.blob, p.fileName);
+                  }}
                 >
                   Save
                 </Button>

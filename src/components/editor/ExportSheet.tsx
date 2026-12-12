@@ -10,11 +10,14 @@ import { SheetFooter, sheetProps } from "@/components/ui/sheet";
 import { Alert, Button, Drawer, Input, Progress } from "antd";
 import { useRef, useState } from "react";
 import { MP3_QUALITIES, WAV_TOTAL_MINUTES } from "@/constants/limits";
+import { mixLength } from "@/lib/audio/crossfade";
 import { renderMix } from "@/lib/audio/render";
 import { ringtoneClips } from "@/lib/audio/ringtone";
 import { keepAwake } from "@/lib/wake-lock";
 import { formatBytes, formatTime, safeFileName } from "@/lib/utils/format";
-import type { ExportFormat, Project } from "@/types";
+import type { Project } from "@/types";
+
+type SaveFormat = "mp3" | "wav" | "m4a";
 
 interface Props {
   open: boolean;
@@ -29,7 +32,7 @@ export default function ExportSheet({
   onClose,
   onExported,
 }: Props) {
-  const [format, setFormat] = useState<ExportFormat>("mp3");
+  const [format, setFormat] = useState<SaveFormat>("mp3");
   const [kbps, setKbps] = useState<number>(192);
   // Follows the project name until the user types their own file name.
   const [custom, setCustom] = useState<string | null>(null);
@@ -42,14 +45,27 @@ export default function ExportSheet({
   // 0 = the whole mix; otherwise only the first N seconds, fading out (a ringtone).
   const [ring, setRing] = useState(0);
   const clips = ring > 0 ? ringtoneClips(project.clips, ring) : project.clips;
-  const total = clips.reduce((s, c) => s + (c.end - c.start), 0);
+  // A ringtone is cut from the plain clips; smoothed joins apply to the whole mix.
+  const crossfade = ring > 0 ? 0 : (project.crossfade ?? 0);
+  const total = mixLength(
+    clips.map((c) => c.end - c.start),
+    crossfade,
+  );
+  // M4A is made by the same engine as the video's sound, so it is only offered where that code is available.
+  // (It does not do smoothed joins, so it is not offered when they are on.)
+  const hasM4a =
+    process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" && crossfade === 0; // written out in full so the build can drop this when off
   const wavTooLong = total > WAV_TOTAL_MINUTES * 60;
-  const effectiveFormat: ExportFormat =
-    format === "wav" && wavTooLong ? "mp3" : format;
+  const effectiveFormat: SaveFormat =
+    format === "m4a" && !hasM4a
+      ? "mp3"
+      : format === "wav" && wavTooLong
+        ? "mp3"
+        : format;
   const estimate =
-    effectiveFormat === "mp3"
-      ? (kbps * 1000 * total) / 8
-      : 44100 * 2 * 2 * total;
+    effectiveFormat === "wav"
+      ? 44100 * 2 * 2 * total
+      : (kbps * 1000 * total) / 8;
 
   async function start() {
     const controller = new AbortController();
@@ -59,13 +75,30 @@ export default function ExportSheet({
     setRunning(true);
     const release = await keepAwake();
     try {
-      const blob = await renderMix({
-        clips,
-        format: effectiveFormat,
-        kbps,
-        onProgress: setProgress,
-        signal: controller.signal,
-      });
+      let blob: Blob;
+      if (
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" &&
+        effectiveFormat === "m4a"
+      ) {
+        const { renderVideo } = await import("@/lib/video/export");
+        blob = await renderVideo({
+          clips,
+          resolution: 720,
+          quality: "high",
+          audioOnly: "m4a",
+          onProgress: setProgress,
+          signal: controller.signal,
+        });
+      } else {
+        blob = await renderMix({
+          clips,
+          format: effectiveFormat === "wav" ? "wav" : "mp3",
+          kbps,
+          crossfade,
+          onProgress: setProgress,
+          signal: controller.signal,
+        });
+      }
       onExported(blob, `${safeFileName(name)}.${effectiveFormat}`);
       setCustom(null);
     } catch (err) {
@@ -188,11 +221,12 @@ export default function ExportSheet({
           <div
             role="radiogroup"
             aria-label="Format"
-            className="grid grid-cols-2 rounded-xl bg-soft"
+            className={`grid rounded-xl bg-soft ${hasM4a ? "grid-cols-3" : "grid-cols-2"}`}
           >
             {(
               [
                 ["mp3", "MP3 (small)", false],
+                ...(hasM4a ? ([["m4a", "M4A", false]] as const) : []),
                 ["wav", "WAV (lossless)", wavTooLong],
               ] as const
             ).map(([value, label, off]) => (
@@ -214,7 +248,7 @@ export default function ExportSheet({
           )}
         </div>
 
-        {effectiveFormat === "mp3" && (
+        {effectiveFormat !== "wav" && effectiveFormat !== "m4a" && (
           <div>
             <Label>Quality</Label>
             <div

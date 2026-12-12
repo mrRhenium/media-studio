@@ -75,6 +75,8 @@ import {
   clipToPlayItem as toItem,
   type PlayItem,
 } from "@/lib/audio/player";
+import { mixLength } from "@/lib/audio/crossfade";
+import { canRamp, rampParts, type Ramp } from "@/lib/video/ramp";
 import LeaveModal from "@/components/editor/LeaveModal";
 import {
   getAudioBlob,
@@ -122,6 +124,9 @@ const VideoExportSheet: ComponentType<
         ssr: false,
       })
     : () => null;
+
+/** The lengths of smoothed joins offered, in seconds (0 = off). */
+const CROSSFADES = [0, 0.5, 1, 2];
 
 const EMPTY_OVERLAYS: Overlay[] = [];
 const EMPTY_TRACKS: AudioTrack[] = [];
@@ -437,9 +442,16 @@ export default function EditorClient({
   }, [damaged, clipKey, getLatest]);
 
   const clips = useMemo(() => project?.clips ?? [], [project]);
+  const crossfade = isVideo ? 0 : (project?.crossfade ?? 0);
   const totalSeconds = useMemo(
-    () => clips.reduce((s, c) => s + clipLength(c), 0),
-    [clips],
+    () =>
+      isVideo
+        ? clips.reduce((s, c) => s + clipLength(c), 0)
+        : mixLength(
+            clips.map((c) => clipLength(c)),
+            crossfade,
+          ),
+    [clips, isVideo, crossfade],
   );
   const trimClip = clips.find((c) => c.id === trimId) ?? null;
   const splitClip = clips.find((c) => c.id === splitId) ?? null;
@@ -502,9 +514,11 @@ export default function EditorClient({
           c.volume,
           c.fadeIn,
           c.fadeOut,
+          c.gain,
+          c.clean,
         ]),
-      ),
-    [clips],
+      ) + crossfade,
+    [clips, crossfade],
   );
   const resumeAt =
     paused && paused.sig === mixSig && paused.at < totalSeconds - 0.1
@@ -522,9 +536,11 @@ export default function EditorClient({
       setElapsed(from);
       setNowId(null);
       setPaused(null);
-      player
-        .play(items, from)
-        .catch(() =>
+      // Smoothed joins apply to the whole mix (and the same in the export).
+      (player instanceof PreviewPlayer
+        ? player.play(items, from, next?.kind === "all" ? crossfade : 0)
+        : player.play(items, from)
+      ).catch(() =>
           message.error(
             isVideo
               ? "Couldn't play this video on this device."
@@ -532,7 +548,7 @@ export default function EditorClient({
           ),
         );
     },
-    [player, message, isVideo],
+    [player, message, isVideo, crossfade],
   );
 
   const playAll = () => {
@@ -914,6 +930,15 @@ export default function EditorClient({
       downloadBlob(jpeg, `${safeFileName(project?.name ?? "Video")} cover.jpg`);
     });
 
+  const setCrossfade = (seconds: number) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, crossfade: seconds > 0 ? seconds : undefined }),
+      seconds > 0 ? `Smooth joins ${seconds} s` : "Smooth joins off",
+      { immediate: true },
+    );
+  };
+
   const setBackground = (blur: boolean) => {
     player.stop();
     void commit(
@@ -1088,6 +1113,21 @@ export default function EditorClient({
   };
 
   /** Cuts one clip into two at `at` (a time in the audio file). Both parts keep using the same file. */
+  const rampClip = (clip: Clip, ramp: Ramp) => {
+    player.stop();
+    void commit(
+      (p) => {
+        const i = p.clips.findIndex((c) => c.id === clip.id);
+        if (i < 0 || !canRamp(p.clips[i])) return p;
+        const next = [...p.clips];
+        next.splice(i, 1, ...rampParts(p.clips[i], ramp, uid));
+        return { ...p, clips: next };
+      },
+      `Speed ramp “${clip.name}”`,
+      { immediate: true },
+    );
+  };
+
   const splitClipAt = (clip: Clip, at: number) => {
     player.stop();
     const m = clip.name.match(/^(.*) \(part (\d+)\)$/);
@@ -1341,6 +1381,14 @@ export default function EditorClient({
     );
     setFinish({ fileName, blob, canShare: canShareFile(blob, fileName) });
     downloadBlob(blob, fileName);
+  };
+
+  // Parts were saved one by one: there is no single file to hand back, so just ask whether it worked.
+  const onPartsSaved = async (fileName: string) => {
+    await update(
+      (p) => ({ ...p, pendingFinish: { fileName, at: Date.now() } }),
+      { immediate: true },
+    );
   };
 
   const pendingFinish = project?.pendingFinish ?? null;
@@ -1711,6 +1759,7 @@ export default function EditorClient({
             onPause={() => player.stop()}
             onSplit={splitClipAt}
             onFreeze={freezeClipAt}
+            onRamp={rampClip}
             onReverse={reverseClip}
             onTrim={trimClipEdges}
             onOpenSheet={(clip) => {
@@ -1767,6 +1816,36 @@ export default function EditorClient({
                 >
                   <CloseOutlined />
                 </button>
+              </div>
+            )}
+            {clips.length > 1 && (
+              <div className="flex items-center gap-2 rounded-xl border border-line bg-surface py-1.5 pl-3 pr-1.5">
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block text-small font-semibold">
+                    Smooth joins
+                  </span>
+                  <span className="block text-hint text-muted">
+                    Blend the end of each clip into the next
+                  </span>
+                </span>
+                <span role="radiogroup" aria-label="Smooth joins" className="flex gap-1">
+                  {CROSSFADES.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={crossfade === v}
+                      onClick={() => setCrossfade(v)}
+                      className={`h-8 min-w-9 cursor-pointer rounded-lg border px-2 text-button-sm font-semibold tabular-nums ${
+                        crossfade === v
+                          ? "border-brand bg-brand/15 text-brand-text"
+                          : "border-line bg-surface text-fg"
+                      }`}
+                    >
+                      {v === 0 ? "Off" : `${v}s`}
+                    </button>
+                  ))}
+                </span>
               </div>
             )}
             <DndContext
@@ -2011,6 +2090,7 @@ export default function EditorClient({
           project={project}
           onClose={() => setExportOpen(false)}
           onExported={onExported}
+          onPartsSaved={onPartsSaved}
         />
       ) : (
         <ExportSheet
