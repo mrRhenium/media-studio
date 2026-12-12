@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, CloseOutlined } from "@ant-design/icons";
 import { Button, type DrawerProps } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { isBackEscape, overlayOpen, useBackLayer } from "@/lib/back-stack";
 
 /**
  * The look shared by every bottom sheet: compact header with the close button on the right, small
@@ -154,20 +155,27 @@ export function SheetSection({
   );
 }
 
-/** One button filling the whole bottom edge of a sheet (no space around it). */
+/** One full-width main button at the bottom of a sheet, rounded and padded like the other footers. */
 export function SheetFooterSingle({ button }: { button: ButtonProps }) {
   return (
-    <Button
-      block
-      type="primary"
-      icon={button.icon}
-      disabled={button.disabled}
-      loading={button.loading}
-      onClick={button.onClick}
-      className="!h-12 !rounded-none !text-button-lg"
-    >
-      {button.label}
-    </Button>
+    <div className="px-3.5 py-2.5">
+      <Button
+        block
+        type="primary"
+        icon={button.icon}
+        disabled={button.disabled}
+        loading={button.loading}
+        onClick={button.onClick}
+        className="!h-12 !rounded-xl !text-button-lg !font-semibold"
+        style={{
+          boxShadow: button.disabled
+            ? undefined
+            : "0 6px 16px color-mix(in srgb, var(--brand) 28%, transparent)",
+        }}
+      >
+        {button.label}
+      </Button>
+    </div>
   );
 }
 
@@ -213,28 +221,17 @@ export function SheetPage({
     backRef.current = onBack;
   });
 
+  // Back asks the page to close (it may ask about unsaved changes first).
+  useBackLayer(open, () => backRef.current());
   useEffect(() => {
     if (!open) return;
-    const mark = { ...(window.history.state ?? {}), sheetPage: true };
-    window.history.pushState(mark, "");
-    const onPop = (e: PopStateEvent) => {
-      if (e.state?.sheetPage) return; // still on our own entry
-      // Back was pressed: stay here until the page decides (it may ask about unsaved changes first).
-      window.history.pushState(mark, "");
-      backRef.current();
-    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".ant-modal-wrap"))
+      // Escape from Back, or meant for a popup on top, is not for this page.
+      if (e.key === "Escape" && !isBackEscape(e) && !overlayOpen())
         backRef.current();
     };
-    window.addEventListener("popstate", onPop);
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      window.removeEventListener("keydown", onKey);
-      // Closing the page takes its history entry away again.
-      if (window.history.state?.sheetPage) window.history.back();
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
   if (!open) return null;

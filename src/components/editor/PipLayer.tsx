@@ -207,6 +207,22 @@ function PipWindow({
     moved: boolean;
     last: Partial<Pip>;
   } | null>(null);
+  // Listeners that follow a drag on the whole page (see `down`); they call the latest move/up.
+  const handlers = useRef<{
+    move: (e: PointerEvent) => void;
+    up: (e: PointerEvent) => void;
+  }>({ move: () => {}, up: () => {} });
+  const listening = useRef(false);
+  const onWinMove = useRef((e: PointerEvent) => handlers.current.move(e)).current;
+  const onWinUp = useRef((e: PointerEvent) => handlers.current.up(e)).current;
+  const stopListening = () => {
+    if (!listening.current) return;
+    listening.current = false;
+    window.removeEventListener("pointermove", onWinMove);
+    window.removeEventListener("pointerup", onWinUp);
+    window.removeEventListener("pointercancel", onWinUp);
+  };
+  useEffect(() => stopListening, []); // eslint-disable-line react-hooks/exhaustive-deps
   const baseline = (
     t: NonNullable<typeof touch.current>,
     from: Partial<Pip>,
@@ -230,7 +246,6 @@ function PipWindow({
   const down = (e: React.PointerEvent, resize = false) => {
     if (!interactive) return;
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
     onGrab?.(id);
     const t = touch.current ?? {
       pts: new Map(),
@@ -243,8 +258,16 @@ function PipWindow({
     t.resize = resize && t.pts.size === 1;
     baseline(t, t.last);
     touch.current = t;
+    // The rest of the drag is followed on the whole page, not on the window: the browser can let go of the
+    // window part-way (and the finger may end up over a text in front of it), and the drag must still be saved.
+    if (!listening.current) {
+      listening.current = true;
+      window.addEventListener("pointermove", onWinMove);
+      window.addEventListener("pointerup", onWinUp);
+      window.addEventListener("pointercancel", onWinUp);
+    }
   };
-  const move = (e: React.PointerEvent) => {
+  const move = (e: { pointerId: number; clientX: number; clientY: number }) => {
     const t = touch.current;
     const box = getBox();
     if (!t || !box || !t.pts.has(e.pointerId)) return;
@@ -281,7 +304,7 @@ function PipWindow({
     t.last = { ...t.last, ...patch };
     onChange?.(id, t.last, false);
   };
-  const up = (e: React.PointerEvent) => {
+  const up = (e: { pointerId: number }) => {
     const t = touch.current;
     if (!t || !t.pts.delete(e.pointerId)) return;
     if (t.pts.size > 0) {
@@ -291,8 +314,14 @@ function PipWindow({
       return;
     }
     touch.current = null;
+    stopListening();
     if (t.moved) onChange?.(id, t.last, true);
   };
+
+  // The page-wide listeners always call the latest move/up (they see the current props).
+  useEffect(() => {
+    handlers.current = { move, up };
+  });
 
   // Where the whole picture sits inside the window, so only its kept part shows.
   const c = p.crop;
@@ -310,9 +339,6 @@ function PipWindow({
       aria-label={`Video on top: ${p.name}`}
       role={interactive ? "button" : undefined}
       onPointerDown={(e) => down(e)}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
       className="absolute"
       style={{
         left: `${p.x * 100}%`,

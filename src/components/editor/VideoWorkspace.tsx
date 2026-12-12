@@ -89,6 +89,7 @@ import { uid } from "@/lib/utils/format";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
 import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
+import { useBackLayer } from "@/lib/back-stack";
 
 /** Height of the picture strip of one clip, and of the ruler above it. */
 const TRACK_H = 56;
@@ -1094,6 +1095,15 @@ export default function VideoWorkspace({
   const currentOwner =
     selectedId ?? selectedOverlayId ?? selectedTrackId ?? null;
   const openPanel = panel && panel.owner === currentOwner ? panel.kind : null;
+
+  // Phone Back, one step at a time: first the open panel closes, then the selected item is let go
+  // (back to the main tools), and only then is the editor left. Two layers, so each step has its own Back.
+  useBackLayer(!!currentOwner, () => {
+    setSelectedId(null);
+    setSelectedOverlayId(null);
+    setSelectedTrackId(null);
+  });
+  useBackLayer(!!openPanel, () => setPanel(null));
 
   // Pictures for the Blend tiles: the main video where the window begins, and the window itself.
   const blendPip = openPanel === "blend" ? selectedPip : null;

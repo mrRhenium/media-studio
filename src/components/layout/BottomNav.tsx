@@ -4,12 +4,21 @@ import { LoadingOutlined, PlusOutlined } from "@ant-design/icons";
 import { App } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { MoreIcon } from "@/components/layout/icons";
 import NewProjectModal from "@/components/projects/NewProjectModal";
 import { VIDEO_ENABLED } from "@/lib/features";
 import { createProject } from "@/lib/storage/projects";
 import type { ProjectKind } from "@/types";
+import { noteInAppNav, useBackLayer } from "@/lib/back-stack";
+
+/** More was opened from the Projects tab (so going back returns there). */
+let moreFromProjects = false;
+
+const noSubscribe = () => () => {};
+const isStandalone = () =>
+  window.matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /** Bottom navigation for the main pages (Projects, More). The raised middle button starts a new project. */
 export default function BottomNav() {
@@ -20,6 +29,16 @@ export default function BottomNav() {
   // With video switched on, the + button asks what to make first (audio or video).
   const [chooseOpen, setChooseOpen] = useState(false);
 
+  // In the installed app, Back on Projects warns once before it closes the app.
+  const standalone = useSyncExternalStore(
+    noSubscribe,
+    isStandalone,
+    () => false,
+  );
+  useBackLayer(pathname === "/" && standalone, () =>
+    message.info("Press back again to exit"),
+  );
+
   async function newProject(kind: ProjectKind = "audio") {
     if (creating) return;
     setCreating(true);
@@ -28,6 +47,7 @@ export default function BottomNav() {
         kind === "video"
           ? await createProject("Untitled video", "video")
           : await createProject();
+      noteInAppNav();
       router.push(`${kind === "video" ? "/video" : "/editor"}?id=${p.id}`);
     } catch {
       setCreating(false);
@@ -59,7 +79,18 @@ export default function BottomNav() {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="mx-auto grid h-16 w-full max-w-3xl grid-cols-3 items-center px-2">
-        <NavTab {...tabs[0]} current={pathname === tabs[0].href} />
+        <NavTab
+          {...tabs[0]}
+          current={pathname === tabs[0].href}
+          onClick={(e) => {
+            // Back to Projects from More goes back, so switching tabs doesn't pile up steps.
+            if (pathname === "/more" && moreFromProjects) {
+              e.preventDefault();
+              moreFromProjects = false;
+              router.back();
+            }
+          }}
+        />
 
         <div className="flex justify-center">
           <button
@@ -82,7 +113,13 @@ export default function BottomNav() {
           </button>
         </div>
 
-        <NavTab {...tabs[1]} current={pathname === tabs[1].href} />
+        <NavTab
+          {...tabs[1]}
+          current={pathname === tabs[1].href}
+          onClick={() => {
+            if (pathname === "/") moreFromProjects = true;
+          }}
+        />
       </div>
       {VIDEO_ENABLED && (
         <NewProjectModal
@@ -102,16 +139,19 @@ function NavTab({
   icon,
   active,
   current,
+  onClick,
 }: {
   href: string;
   label: string;
   icon: React.ReactNode;
   active: React.ReactNode;
   current: boolean;
+  onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
     <Link
       href={href}
+      onClick={onClick}
       aria-current={current ? "page" : undefined}
       // The `!` matters: antd's global link color would otherwise win over these classes.
       // Same gray for every tab; the current one is marked by its filled icon and bold label.

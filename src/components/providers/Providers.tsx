@@ -1,6 +1,7 @@
 "use client";
 
 import MenuOutsideClickGuard from "@/components/providers/MenuOutsideClickGuard";
+import { startBackStack } from "@/lib/back-stack";
 import {
   FONT_FAMILY_COOKIE,
   FONT_SIZES,
@@ -14,6 +15,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -78,6 +80,9 @@ export default function Providers({
   initialFontFamily: FontFamilyId;
 }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+
+  // Phone Back closes the popup or page on top first (see src/lib/back-stack.ts).
+  useEffect(() => startBackStack(), []);
 
   const toggle = useCallback(() => {
     setTheme((prev) => {

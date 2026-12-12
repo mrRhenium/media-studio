@@ -8,6 +8,7 @@ import { deleteProject, listProjects } from "@/lib/storage/projects";
 import { hasRoomFor, storageEstimate } from "@/lib/storage/space";
 import { formatBytes, timeAgo } from "@/lib/utils/format";
 import type { ProjectSummary } from "@/types";
+import { noteInAppNav } from "@/lib/back-stack";
 
 interface Props {
   open: boolean;
@@ -119,7 +120,10 @@ export default function LowSpaceModal({
                 </div>
                 <Button
                   icon={<FolderOpenOutlined />}
-                  onClick={() => router.push(`/editor?id=${project.id}`)}
+                  onClick={() => {
+                    noteInAppNav();
+                    router.push(`/editor?id=${project.id}`);
+                  }}
                   disabled={busyId !== null}
                 >
                   Finish

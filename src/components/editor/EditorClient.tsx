@@ -94,6 +94,7 @@ import type {
   ProjectKind,
   VideoRatio,
 } from "@/types";
+import { leaveScreen, useBackLayer } from "@/lib/back-stack";
 
 type Scope =
   { kind: "all" } | { kind: "clip"; id: string } | { kind: "trim" } | null;
@@ -296,14 +297,22 @@ export default function EditorClient({
     if (changed) {
       setLeaveIsNew(first?.isNew ?? false);
       setLeaveOpen(true);
-    } else router.push("/");
+    } else goHome();
   };
+
+  /** Back to the projects: back through history when the editor was opened from there, so no extra step piles up. */
+  const goHome = () =>
+    leaveScreen((cameFromApp) =>
+      cameFromApp ? router.back() : router.replace("/"),
+    );
+  // Phone Back works like the editor's own Back button (asks about unsaved changes first).
+  useBackLayer(!!project, onBack);
 
   const saveAndLeave = async () => {
     setLeaveBusy(true);
     try {
       await flush();
-      router.push("/");
+      goHome();
     } catch {
       setLeaveBusy(false);
       message.error("Couldn't save. Please try again.");
@@ -362,7 +371,7 @@ export default function EditorClient({
         await removeFiles(extra).catch(() => undefined);
         stopSaving();
       }
-      router.push("/");
+      goHome();
     } catch {
       setLeaveBusy(false);
       message.error("Couldn't discard the changes. Please try again.");
@@ -1106,7 +1115,7 @@ export default function EditorClient({
       stopSaving();
       setFinish(null);
       message.success("Project removed. Space freed.");
-      router.replace("/");
+      goHome();
     } catch {
       setFinishBusy(false);
       message.error("Couldn't remove the project. Please try again.");
@@ -1117,7 +1126,7 @@ export default function EditorClient({
     if (!project) return;
     await deleteProject(project.id);
     stopSaving();
-    router.replace("/");
+    goHome();
   };
 
   /* -------------------------------- render -------------------------------- */

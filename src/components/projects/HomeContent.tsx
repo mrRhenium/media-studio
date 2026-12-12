@@ -24,6 +24,7 @@ import { VIDEO_ENABLED } from "@/lib/features";
 import { createProject } from "@/lib/storage/projects";
 import type { ProjectKind } from "@/types";
 import { looksLikePrivateMode } from "@/lib/storage/space";
+import { noteInAppNav } from "@/lib/back-stack";
 
 export default function HomeContent() {
   const router = useRouter();
@@ -59,6 +60,7 @@ export default function HomeContent() {
         kind === "video" ? "Untitled video" : "Untitled mix",
         kind,
       );
+      noteInAppNav();
       router.push(`${kind === "video" ? "/video" : "/editor"}?id=${p.id}`);
     } catch {
       setBroken(true);

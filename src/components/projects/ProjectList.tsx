@@ -47,6 +47,7 @@ import {
   timeAgo,
 } from "@/lib/utils/format";
 import type { Category, Project, ProjectSummary } from "@/types";
+import { noteInAppNav } from "@/lib/back-stack";
 
 /** The note kept on a project after it was exported, until the user answers "did it download?". */
 function markExported(fileName: string) {
@@ -532,6 +533,7 @@ export default function ProjectList({
                       } else openPlayer(s);
                     } else if (key === "edit") {
                       player.stop();
+                      noteInAppNav();
                       router.push(
                         `${project.kind === "video" ? "/video" : "/editor"}?id=${project.id}`,
                       );

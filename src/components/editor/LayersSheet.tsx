@@ -121,9 +121,9 @@ export default function LayersSheet({
         <SheetFooterSingle button={{ label: "Done", onClick: onClose }} />
       }
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5">
         {edge("Front")}
-        <ul className="m-0 flex max-h-[52dvh] list-none flex-col gap-1.5 overflow-y-auto p-0">
+        <ul className="m-0 flex max-h-[52dvh] list-none flex-col gap-1.5 overflow-y-auto p-0 pb-1">
           {layers.map((l, i) => {
             const k = KIND[l.kind];
             const dragging = drag?.id === l.id;
