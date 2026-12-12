@@ -12,7 +12,6 @@ import type { CaptionIn, CaptionOut } from "@/workers/captions.worker";
 
 const RATE = 16000;
 
-
 /** The sound of a clip's kept part as mono 16 kHz samples, which is what the speech model reads. */
 async function clipAudio(clip: Clip): Promise<Float32Array> {
   const input = new Input({
@@ -25,10 +24,9 @@ async function clipAudio(clip: Clip): Promise<Float32Array> {
     const count = new Uint16Array(length);
     const track = await input.getPrimaryAudioTrack();
     if (!track || !(await track.canDecode())) return new Float32Array(0);
-    for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers(
-      clip.start,
-      clip.end,
-    )) {
+    for await (const { buffer, timestamp } of new AudioBufferSink(
+      track,
+    ).buffers(clip.start, clip.end)) {
       const rate = buffer.sampleRate;
       const ch = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
         buffer.getChannelData(c),
@@ -74,6 +72,43 @@ export function splitCue(cue: Cue, max = 34): Cue[] {
   });
 }
 
+/** The model reads up to 30 seconds at a time; windows are a bit shorter and end in a quiet spot, not mid-word. */
+const WINDOW = 28;
+const SEARCH = 4;
+const LOOKAHEAD = 3;
+
+/** Cuts the audio into windows of about 28 s, each ending where the sound is quietest near its end. */
+export function planWindows(audio: Float32Array): Array<[number, number]> {
+  const len = audio.length;
+  const win = WINDOW * RATE;
+  const hop = Math.round(RATE * 0.05);
+  const out: Array<[number, number]> = [];
+  let at = 0;
+  while (at < len) {
+    let end = Math.min(len, at + win);
+    if (len - at > win + SEARCH * RATE) {
+      let best = Infinity;
+      for (let t = end - SEARCH * RATE; t <= end; t += hop) {
+        let sum = 0;
+        for (let i = t; i < Math.min(len, t + hop); i++)
+          sum += audio[i] * audio[i];
+        if (sum < best) {
+          best = sum;
+          end = t + hop;
+        }
+      }
+    } else end = len;
+    out.push([at, end]);
+    at = end;
+  }
+  return out;
+}
+
+class StallError extends Error {}
+
+/** How long the model download may go without any sign of life before it is given up on. */
+const STALL_MS = 25000;
+
 /**
  * Turns the speech in the clips into captions timed on the video (clips are read one after another, and a clip's
  * speed is taken into account). `status` tells what is happening and how far along it is (0 to 1).
@@ -91,55 +126,136 @@ export async function transcribeClips(
     );
   const model = CAPTION_MODELS.find((m) => m.id === options.model)!.model;
   const language = options.language === "auto" ? null : options.language;
-  const worker = new Worker(new URL("../../workers/captions.worker.ts", import.meta.url), {
-    type: "module",
-  });
+  const worker = new Worker(
+    new URL("../../workers/captions.worker.ts", import.meta.url),
+    {
+      type: "module",
+    },
+  );
   const abort = () => worker.terminate();
   signal.addEventListener("abort", abort);
-  const ask = (msg: CaptionIn, onDownload?: (f: number) => void) =>
+  /**
+   * Sends one message and waits for the answer. `onSign` is called for every sign of life from the worker; with
+   * `stallMs` set, no sign for that long fails it with a StallError (a download that hangs must not wait forever).
+   */
+  const ask = (
+    msg: CaptionIn,
+    onSign?: (m: CaptionOut) => void,
+    stallMs?: number,
+  ) =>
     new Promise<CaptionOut>((resolve, reject) => {
-      worker.onmessage = (e: MessageEvent<CaptionOut>) => {
-        if (e.data.type === "download") onDownload?.(e.data.fraction);
-        else if (e.data.type === "error") reject(new Error(e.data.message));
-        else resolve(e.data);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        if (!stallMs) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          worker.onmessage = null;
+          reject(new StallError("stalled"));
+        }, stallMs);
       };
-      worker.onerror = () => reject(new Error("The speech tool stopped unexpectedly."));
+      const finish = () => clearTimeout(timer);
+      worker.onmessage = (e: MessageEvent<CaptionOut>) => {
+        arm();
+        if (e.data.type === "download" || e.data.type === "alive")
+          onSign?.(e.data);
+        else if (e.data.type === "error") {
+          finish();
+          reject(new Error(e.data.message));
+        } else {
+          finish();
+          resolve(e.data);
+        }
+      };
+      worker.onerror = (e) => {
+        finish();
+        reject(new Error(e.message || "The speech tool stopped unexpectedly."));
+      };
+      worker.onmessageerror = () => {
+        finish();
+        reject(new Error("The speech tool stopped unexpectedly."));
+      };
+      arm();
       worker.postMessage(msg);
     });
   const stop = () => {
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
   };
+  const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
   try {
-    status("Getting the speech model ready…", 0);
-    await ask({ type: "load", model }, (f) =>
-      status(`Downloading the speech model… ${Math.round(f * 100)}%`, f * 0.15),
-    );
+    status("Downloading the speech model…", 0);
+    try {
+      await ask(
+        { type: "load", model },
+        (m) => {
+          if (m.type === "download")
+            status(
+              `Downloading the speech model… ${mb(m.loaded)} of ${mb(m.total)}`,
+              m.fraction * 0.15,
+            );
+        },
+        STALL_MS,
+      );
+    } catch (err) {
+      if (err instanceof StallError)
+        throw new Error(
+          "The speech model is not downloading. Check your internet connection (it needs to reach huggingface.co once) and try again.",
+        );
+      throw err;
+    }
     stop();
     const cues: Cue[] = [];
     let timeline = 0; // where the clip starts in the video
     let done = 0;
     for (const [i, clip] of clips.entries()) {
       stop();
-      status(`Listening… clip ${i + 1} of ${clips.length}`, 0.15 + (0.85 * done) / total);
+      status(
+        `Reading the sound… clip ${i + 1} of ${clips.length}`,
+        0.15 + (0.85 * done) / total,
+      );
       const audio = await clipAudio(clip);
       const loud = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      const speed = clipSpeed(clip);
+      const length = clipLength(clip);
       if (audio.length > RATE && loud > 0.005) {
-        const out = await ask({ type: "run", model, audio, language });
-        stop();
-        if (out.type === "done") {
-          const speed = clipSpeed(clip);
-          const length = clipLength(clip);
+        for (const [from, to] of planWindows(audio)) {
+          stop();
+          // The model also hears a few seconds past the cut, so the last words of the window are not treated as the
+          // end of the recording (they get dropped otherwise); what it hears past the cut is left for the next window.
+          const part = audio.slice(
+            from,
+            Math.min(audio.length, to + LOOKAHEAD * RATE),
+          );
+          const offset = from / RATE;
+          status(
+            `Listening… ${Math.round(((done + offset) / total) * 100)}%`,
+            0.15 + (0.85 * (done + offset)) / total,
+          );
+          if (
+            to - from < RATE * 0.5 ||
+            part.reduce((m, v) => Math.max(m, Math.abs(v)), 0) < 0.005
+          )
+            continue;
+          const out = await ask({ type: "run", model, audio: part, language });
+          stop();
+          if (out.type !== "done") continue;
           for (const c of out.chunks) {
             const text = c.text.trim();
-            if (!text) continue;
-            const a = timeline + Math.min(length, c.timestamp[0] / speed);
-            const b = timeline + Math.min(length, (c.timestamp[1] ?? audio.length / RATE) / speed);
+            // What starts past the cut belongs to the next window.
+            if (!text || c.timestamp[0] >= (to - from) / RATE - 0.05) continue;
+            const a =
+              timeline + Math.min(length, (offset + c.timestamp[0]) / speed);
+            const b =
+              timeline +
+              Math.min(
+                length,
+                (offset + (c.timestamp[1] ?? part.length / RATE)) / speed,
+              );
             if (b - a > 0.1) cues.push(...splitCue({ start: a, end: b, text }));
           }
         }
       }
-      timeline += clipLength(clip);
+      timeline += length;
       done += clip.end - clip.start;
     }
     status("Done", 1);
