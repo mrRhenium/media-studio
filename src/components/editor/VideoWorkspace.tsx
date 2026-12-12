@@ -5,8 +5,10 @@ import {
   AudioOutlined,
   BgColorsOutlined,
   BlockOutlined,
+  AppstoreAddOutlined,
   AppstoreOutlined,
   CommentOutlined,
+  FieldTimeOutlined,
   LineChartOutlined,
   RocketOutlined,
   SwitcherOutlined,
@@ -69,6 +71,7 @@ import {
   FilterPanel,
   AnimPanel,
   RampPanel,
+  SilencePanel,
   MotionPanel,
   PipPanel,
   RatioPanel,
@@ -103,6 +106,10 @@ import { uid } from "@/lib/utils/format";
 import { downloadBlob } from "@/lib/utils/download";
 import { parseSrt, toSrt, type Cue } from "@/lib/video/srt";
 import type { Ramp } from "@/lib/video/ramp";
+import type { SilencePlan } from "@/lib/video/silence";
+import TemplatesSheet from "@/components/editor/TemplatesSheet";
+import type { Template } from "@/lib/video/templates";
+import type { CaptionOptions } from "@/lib/video/caption-options";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
 import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
@@ -174,6 +181,12 @@ interface Props {
   onFreeze: (clip: Clip, at: number) => void;
   /** Cut a clip into parts at different speeds (see src/lib/video/ramp.ts). */
   onRamp: (clip: Clip, ramp: Ramp) => void;
+  /** Cut the quiet parts out of a clip (see src/lib/video/silence.ts). */
+  onSilences: (clip: Clip, plan: SilencePlan) => void;
+  /** Makes the waveform of a clip's file when it has none yet (video files start without one). */
+  onAnalyze: (fileId: string) => Promise<Uint8Array | undefined>;
+  /** Apply a ready-made look to the whole project (see src/lib/video/templates.ts). */
+  onTemplate: (t: Template) => void;
   /** Replaces the clip with a copy that plays backwards. */
   onReverse: (clip: Clip) => void;
   onTrim: (clip: Clip, start: number, end: number) => void;
@@ -239,6 +252,9 @@ export default function VideoWorkspace({
   onSplit,
   onFreeze,
   onRamp,
+  onSilences,
+  onAnalyze,
+  onTemplate,
   onReverse,
   onTrim,
   onOpenSheet,
@@ -1039,23 +1055,11 @@ export default function VideoWorkspace({
     setPanel(kind === "text" ? { kind: "overlay", owner: o.id } : null);
   };
 
-  /** An .srt file becomes texts along the bottom, timed like the file (one undo step). */
-  const importSubtitles = async (file: File) => {
-    if (locked) return;
-    let cues: Cue[];
-    try {
-      cues = parseSrt(await file.text());
-    } catch {
-      cues = [];
-    }
+  /** Cues become texts along the bottom, timed like the cues (one undo step). Returns how many were added. */
+  const addCues = (all: Cue[]) => {
     const end = totalRef.current;
-    cues = cues.filter((c) => c.start < end - 0.05);
-    if (cues.length === 0) {
-      message.info(
-        "No subtitles found in that file, or they come after the end of the video.",
-      );
-      return;
-    }
+    const cues = all.filter((c) => c.start < end - 0.05);
+    if (cues.length === 0) return 0;
     const made: Overlay[] = cues.map((c) => ({
       id: uid(),
       kind: "text",
@@ -1075,8 +1079,69 @@ export default function VideoWorkspace({
       boxOpacity: 0.55,
     }));
     onOverlays((list) => [...list, ...made], `Added ${made.length} subtitles`);
-    message.success(`Added ${made.length} subtitles.`);
+    return made.length;
+  };
+
+  /** An .srt file becomes subtitles. */
+  const importSubtitles = async (file: File) => {
+    if (locked) return;
+    let cues: Cue[];
+    try {
+      cues = parseSrt(await file.text());
+    } catch {
+      cues = [];
+    }
+    const added = addCues(cues);
+    if (added === 0) {
+      message.info(
+        "No subtitles found in that file, or they come after the end of the video.",
+      );
+      return;
+    }
+    message.success(`Added ${added} subtitles.`);
     setPanel(null);
+  };
+
+  // Captions made from the speech, on this device. Closing the panel (or Cancel) stops it.
+  const [captionBusy, setCaptionBusy] = useState<{
+    message: string;
+    fraction: number;
+  } | null>(null);
+  const captionAbort = useRef<AbortController | null>(null);
+  const makeCaptions = async (options: CaptionOptions) => {
+    if (locked || captionAbort.current) return;
+    const ctrl = new AbortController();
+    captionAbort.current = ctrl;
+    setCaptionBusy({ message: "Starting…", fraction: 0 });
+    try {
+      const mod =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await import("@/lib/video/captions")
+          : null;
+      if (!mod) return;
+      const cues = await mod.transcribeClips(
+        clips,
+        options,
+        (m, f) => setCaptionBusy({ message: m, fraction: f }),
+        ctrl.signal,
+      );
+      const added = addCues(cues);
+      if (added === 0) message.info("No speech was found in this video.");
+      else {
+        message.success(`Added ${added} captions. Edit any of them like a text.`);
+        setPanel(null);
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError")
+        message.error(
+          err instanceof Error
+            ? err.message
+            : "Couldn't make captions on this device.",
+        );
+    } finally {
+      captionAbort.current = null;
+      setCaptionBusy(null);
+    }
   };
 
   const exportSubtitles = () => {
@@ -1185,10 +1250,12 @@ export default function VideoWorkspace({
     | "cover"
     | "subtitles"
     | "animate"
-    | "ramp";
+    | "ramp"
+    | "silence";
   const [cropId, setCropId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [pipPanelKey, setPipPanelKey] = useState(0);
   const [panel, setPanel] = useState<{
     kind: PanelKind;
@@ -1358,6 +1425,14 @@ export default function VideoWorkspace({
                 active={!!selected && selected.volume !== 1}
               />
   );
+  const toolSilence = (
+    <Tool
+      label="Silences"
+      icon={<FieldTimeOutlined />}
+      onClick={() => showPanel("silence")}
+      off={locked || !selected}
+    />
+  );
   const toolFade = (
     <Tool
                 label="Fade"
@@ -1428,6 +1503,14 @@ export default function VideoWorkspace({
                 }}
                 off={locked || clips.length === 0}
               />
+  );
+  const toolTemplates = (
+    <Tool
+      label="Templates"
+      icon={<AppstoreAddOutlined />}
+      onClick={() => setTemplatesOpen(true)}
+      off={locked || clips.length === 0}
+    />
   );
   const toolShape = (
     <Tool
@@ -1612,9 +1695,9 @@ export default function VideoWorkspace({
               />
   );
   const moreGroups = [
-    { title: "Clip", tools: [toolRamp, toolFade, toolAdjust, toolTransition, toolCrop, toolFreeze, toolReverse, toolRotate, toolMirror, toolFill, toolDuplicate] },
+    { title: "Clip", tools: [toolRamp, toolSilence, toolFade, toolAdjust, toolTransition, toolCrop, toolFreeze, toolReverse, toolRotate, toolMirror, toolFill, toolDuplicate] },
     { title: "Add", tools: [toolOverlay, toolSticker, toolSubtitles] },
-    { title: "Video", tools: [toolShape, toolCover, toolLayers] },
+    { title: "Video", tools: [toolTemplates, toolShape, toolCover, toolLayers] },
   ];
   const moreActive = moreGroups.some((g) =>
     g.tools.some((t) => t.props.active),
@@ -2110,7 +2193,20 @@ export default function VideoWorkspace({
           paddingBottom: "max(28px, calc(env(safe-area-inset-bottom) + 18px))",
         }}
       >
-        {openPanel === "ramp" && selected ? (
+        {openPanel === "silence" && selected ? (
+          <SilencePanel
+            key={selected.id}
+            clip={selected}
+            peaks={peaks[selected.fileId]}
+            onAnalyze={() => onAnalyze(selected.fileId)}
+            onApply={(plan) => {
+              pauseNow();
+              setPanel(null);
+              onSilences(selected, plan);
+            }}
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "ramp" && selected ? (
           <RampPanel
             key={selected.id}
             clip={selected}
@@ -2245,6 +2341,9 @@ export default function VideoWorkspace({
         ) : openPanel === "subtitles" ? (
           <SubtitlesPanel
             count={overlays.filter((o) => o.kind === "text").length}
+            auto={captionBusy}
+            onAuto={(o) => void makeCaptions(o)}
+            onCancelAuto={() => captionAbort.current?.abort()}
             onImport={(f) => void importSubtitles(f)}
             onExport={exportSubtitles}
             onClose={() => setPanel(null)}
@@ -2581,6 +2680,15 @@ export default function VideoWorkspace({
           </div>
         )}
       </div>
+      <TemplatesSheet
+        open={templatesOpen}
+        onPick={(t) => {
+          pauseNow();
+          setTemplatesOpen(false);
+          onTemplate(t);
+        }}
+        onClose={() => setTemplatesOpen(false)}
+      />
       <MoreSheet
         open={moreOpen}
         groups={moreGroups}

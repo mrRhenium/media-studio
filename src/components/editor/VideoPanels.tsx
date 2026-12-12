@@ -34,6 +34,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
 import { RATIOS } from "@/lib/video/ratio";
 import { RAMPS, canRamp, type Ramp } from "@/lib/video/ramp";
+import {
+  CAPTION_LANGUAGES,
+  CAPTION_MODELS,
+  type CaptionModel,
+  type CaptionOptions,
+} from "@/lib/video/caption-options";
+import {
+  SILENCE_LEVELS,
+  planSilences,
+  type SilenceLevel,
+  type SilencePlan,
+} from "@/lib/video/silence";
 import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
   ANIMS,
@@ -1437,6 +1449,72 @@ export function CoverPanel({
   );
 }
 
+/** Cuts out the quiet stretches of a clip (pauses in a talking video), leaving the parts with sound. */
+export function SilencePanel({
+  clip,
+  peaks,
+  onAnalyze,
+  onApply,
+  onClose,
+}: {
+  clip: Clip;
+  peaks?: Uint8Array;
+  /** Makes the waveform when the file has none yet. */
+  onAnalyze: () => Promise<Uint8Array | undefined>;
+  onApply: (plan: SilencePlan) => void;
+  onClose: () => void;
+}) {
+  const [level, setLevel] = useState<SilenceLevel>("normal");
+  const known = !!peaks && peaks.length > 0;
+  // "listening" while the sound is being read; "done" once it has been (with or without a result).
+  const [state, setState] = useState<"listening" | "done">(
+    known ? "done" : "listening",
+  );
+  useEffect(() => {
+    if (known) return;
+    let cancelled = false;
+    onAnalyze().finally(() => {
+      if (!cancelled) setState("done");
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Once per clip: the panel is keyed by the clip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const plan = known ? planSilences(peaks, clip.start, clip.end, level) : null;
+  const can = !!plan && plan.removed >= 0.2;
+  return (
+    <Panel title="Cut silences" onClose={onClose}>
+      <div className="grid grid-cols-3 gap-1.5">
+        {SILENCE_LEVELS.map((l) => (
+          <Choice key={l.id} on={level === l.id} onClick={() => setLevel(l.id)}>
+            {l.label}
+          </Choice>
+        ))}
+      </div>
+      <div className="text-hint text-muted">
+        {state === "listening" && !known
+          ? "Listening to the clip…"
+          : !plan
+          ? "This clip has no clear sound to work with."
+          : can
+            ? `Removes ${plan.removed.toFixed(1)} s of quiet in ${plan.gaps} place${plan.gaps === 1 ? "" : "s"} and splits the clip into ${plan.keep.length} parts.`
+            : "No pauses long enough to cut. Try Tight."}
+      </div>
+      <button
+        type="button"
+        disabled={!can}
+        onClick={() => plan && onApply(plan)}
+        className="h-11 w-full cursor-pointer rounded-xl border-0 text-button font-bold text-brand-contrast disabled:cursor-not-allowed disabled:opacity-45"
+        style={{ background: "var(--brand-grad)" }}
+      >
+        Cut silences
+      </button>
+    </Panel>
+  );
+}
+
 /** The tallest bar in the ramp pictures, so every picture is drawn to the same scale. */
 const RAMP_TOP = Math.max(...RAMPS.flatMap((r) => r.speeds));
 
@@ -1487,53 +1565,137 @@ export function RampPanel({
   );
 }
 
-/** Subtitles: bring in an .srt file as texts along the bottom, or save the video's texts as an .srt file. */
+/** Subtitles: automatic captions from the speech, an .srt file brought in, or the video's texts saved as an .srt file. */
 export function SubtitlesPanel({
   count,
+  auto,
+  onAuto,
+  onCancelAuto,
   onImport,
   onExport,
   onClose,
 }: {
   /** How many texts the video has (what "Save .srt" would write). */
   count: number;
+  /** Set while captions are being made: what is happening and how far along it is (0 to 1). */
+  auto: { message: string; fraction: number } | null;
+  onAuto: (options: CaptionOptions) => void;
+  onCancelAuto: () => void;
   onImport: (file: File) => void;
   onExport: () => void;
   onClose: () => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
+  const [model, setModel] = useState<CaptionModel>("fast");
+  const [language, setLanguage] = useState("auto");
+  const size = CAPTION_MODELS.find((m) => m.id === model)?.size;
   return (
-    <Panel title="Subtitles" onClose={onClose}>
-      <div className="grid grid-cols-2 gap-2">
-        <CoverButton
-          icon={<UploadOutlined />}
-          label="Import .srt"
-          onClick={() => file.current?.click()}
-          disabled={false}
-          main
-        />
-        <CoverButton
-          icon={<DownloadOutlined />}
-          label="Save .srt"
-          onClick={onExport}
-          disabled={count === 0}
-        />
-        <input
-          ref={file}
-          type="file"
-          accept=".srt,.vtt,text/plain"
-          className="hidden"
-          aria-label="Choose a subtitle file"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) onImport(f);
-          }}
-        />
-      </div>
-      <div className="-mt-1 text-hint text-muted">
-        Each line becomes a text at the bottom, timed like the file. You can
-        edit them like any text.
-      </div>
+    <Panel
+      title="Subtitles"
+      onClose={() => {
+        if (auto) onCancelAuto();
+        onClose();
+      }}
+    >
+      {auto ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-small font-medium">
+            <span className="min-w-0 flex-1 truncate">{auto.message}</span>
+            <span className="tabular-nums text-muted">
+              {Math.round(auto.fraction * 100)}%
+            </span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-fg/10">
+            <div
+              className="h-full rounded-full"
+              style={{
+                width: `${Math.round(auto.fraction * 100)}%`,
+                background: "var(--brand-grad)",
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={onCancelAuto}
+            className="h-10 w-full cursor-pointer rounded-xl border border-line bg-surface text-button-sm font-semibold text-fg"
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-[1fr_1fr] gap-2">
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-hint text-muted">Language</span>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                aria-label="Language of the speech"
+                className="h-10 min-w-0 rounded-lg border border-line bg-surface px-2 text-small text-fg"
+              >
+                {CAPTION_LANGUAGES.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-hint text-muted">Quality</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAPTION_MODELS.map((m) => (
+                  <Choice
+                    key={m.id}
+                    on={model === m.id}
+                    onClick={() => setModel(m.id)}
+                  >
+                    {m.label}
+                  </Choice>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onAuto({ model, language })}
+            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 text-button font-bold text-brand-contrast"
+            style={{ background: "var(--brand-grad)" }}
+          >
+            <AudioOutlined />
+            Make captions from speech
+          </button>
+          <div className="-mt-1 text-hint text-muted">
+            Done on your phone. The first time it downloads a speech model ({size}),
+            then it works offline. Takes a while on long videos.
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <CoverButton
+              icon={<UploadOutlined />}
+              label="Import .srt"
+              onClick={() => file.current?.click()}
+              disabled={false}
+            />
+            <CoverButton
+              icon={<DownloadOutlined />}
+              label="Save .srt"
+              onClick={onExport}
+              disabled={count === 0}
+            />
+          </div>
+        </>
+      )}
+      <input
+        ref={file}
+        type="file"
+        accept=".srt,.vtt,text/plain"
+        className="hidden"
+        aria-label="Choose a subtitle file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onImport(f);
+        }}
+      />
     </Panel>
   );
 }

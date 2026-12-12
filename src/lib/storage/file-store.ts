@@ -125,6 +125,13 @@ export async function getPeaks(
   return row?.data;
 }
 
+/** Stores a waveform made later (video files are saved without one). */
+export async function savePeaks(fileId: string, data: Uint8Array): Promise<void> {
+  await withTx([STORES.peaks], "readwrite", async (tx) => {
+    await req(tx.objectStore(STORES.peaks).put({ id: fileId, data }));
+  });
+}
+
 /** Removes files completely: bytes, record and waveform. */
 export async function removeFiles(fileIds: string[]): Promise<void> {
   if (fileIds.length === 0) return;

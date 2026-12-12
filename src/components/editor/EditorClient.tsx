@@ -77,11 +77,14 @@ import {
 } from "@/lib/audio/player";
 import { mixLength } from "@/lib/audio/crossfade";
 import { canRamp, rampParts, type Ramp } from "@/lib/video/ramp";
+import { applyTemplate, type Template } from "@/lib/video/templates";
+import { silenceParts, type SilencePlan } from "@/lib/video/silence";
 import LeaveModal from "@/components/editor/LeaveModal";
 import {
   getAudioBlob,
   listFileMetas,
   removeFiles,
+  savePeaks,
 } from "@/lib/storage/file-store";
 import { deleteProject } from "@/lib/storage/projects";
 import { requestPersistence } from "@/lib/storage/space";
@@ -1113,6 +1116,13 @@ export default function EditorClient({
   };
 
   /** Cuts one clip into two at `at` (a time in the audio file). Both parts keep using the same file. */
+  const applyLook = (t: Template) => {
+    player.stop();
+    void commit((p) => applyTemplate(p, t, uid), `Template “${t.name}”`, {
+      immediate: true,
+    });
+  };
+
   const rampClip = (clip: Clip, ramp: Ramp) => {
     player.stop();
     void commit(
@@ -1124,6 +1134,43 @@ export default function EditorClient({
         return { ...p, clips: next };
       },
       `Speed ramp “${clip.name}”`,
+      { immediate: true },
+    );
+  };
+
+  // Video files have no waveform when they are added; the tools that need one (Cut silences) ask for it here.
+  const analyzeSound = async (fileId: string): Promise<Uint8Array | undefined> => {
+    const have = peaks[fileId];
+    if (have && have.length > 0) return have;
+    try {
+      const mod =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await import("@/lib/video/levels")
+          : null;
+      if (!mod) return undefined;
+      const levels = await mod.fileLevels(await getAudioBlob(fileId));
+      if (levels.length > 0) {
+        await savePeaks(fileId, levels);
+        setPeak(fileId, levels);
+      }
+      return levels;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const cutSilences = (clip: Clip, plan: SilencePlan) => {
+    player.stop();
+    if (plan.keep.length === 0) return;
+    void commit(
+      (p) => {
+        const i = p.clips.findIndex((c) => c.id === clip.id);
+        if (i < 0) return p;
+        const next = [...p.clips];
+        next.splice(i, 1, ...silenceParts(p.clips[i], plan.keep, uid));
+        return { ...p, clips: next };
+      },
+      `Cut silences in “${clip.name}”`,
       { immediate: true },
     );
   };
@@ -1760,6 +1807,9 @@ export default function EditorClient({
             onSplit={splitClipAt}
             onFreeze={freezeClipAt}
             onRamp={rampClip}
+            onSilences={cutSilences}
+            onAnalyze={analyzeSound}
+            onTemplate={applyLook}
             onReverse={reverseClip}
             onTrim={trimClipEdges}
             onOpenSheet={(clip) => {
