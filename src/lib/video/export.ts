@@ -53,6 +53,21 @@ export const VIDEO_QUALITIES: Array<[VideoQuality, string]> = [
 
 const SAMPLE_RATE = 48000;
 const CHUNK_SECONDS = 4;
+/** Every sound starts and ends with a fade this short, so a hard cut doesn't click. Too short to hear. */
+const DECLICK_SECONDS = 0.005;
+
+/** Gain for a tiny fade at both edges of a sound `length` seconds long, at `time` seconds into it. */
+const declick = (time: number, length: number) => {
+  const edge = Math.min(DECLICK_SECONDS, length / 2);
+  return edge > 0 ? Math.max(0, Math.min(1, time / edge, (length - time) / edge)) : 1;
+};
+
+/** Keeps a sample inside -1..1 by bending loud peaks smoothly instead of cutting them flat (which crackles). */
+const softLimit = (x: number) => {
+  const m = Math.abs(x);
+  if (m <= 0.8) return x;
+  return Math.sign(x) * (0.8 + 0.2 * Math.tanh((m - 0.8) / 0.2));
+};
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -169,17 +184,13 @@ async function prepareTracks(
         const i = src + o;
         if (i >= a.length) break;
         const time = o / SAMPLE_RATE;
-        let g = Math.max(0, t.volume);
+        let g = Math.max(0, t.volume) * declick(time, len);
         if (fi > 0) g *= Math.min(1, time / fi);
         if (fo > 0) g *= Math.min(1, (len - time) / fo);
         const k = j - from;
         l[k] += a[i] * g;
         r[k] += b[i] * g;
       }
-    }
-    for (let k = 0; k < n; k++) {
-      l[k] = Math.max(-1, Math.min(1, l[k]));
-      r[k] = Math.max(-1, Math.min(1, r[k]));
     }
   };
 }
@@ -551,6 +562,10 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     let sent = 0; // samples of sound sent so far, i.e. where the next piece begins in the finished video
     const send = async (l: Float32Array, r: Float32Array, n: number) => {
       mix?.(l, r, sent, n);
+      for (let k = 0; k < n; k++) {
+        l[k] = softLimit(l[k]);
+        r[k] = softLimit(r[k]);
+      }
       sent += n;
       const buffer = new AudioBuffer({
         length: n,
@@ -569,7 +584,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const fadeIn = Math.min(clip.fadeIn, length / 2);
       const fadeOut = Math.min(clip.fadeOut, length / 2);
       const gainAt = (t: number) => {
-        let v = clip.volume;
+        let v = clip.volume * declick(t, length);
         if (fadeIn > 0) v *= Math.min(1, t / fadeIn);
         if (fadeOut > 0) v *= Math.min(1, (length - t) / fadeOut);
         return Math.max(0, v);
@@ -596,36 +611,54 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const track = await input.getPrimaryAudioTrack();
       if (track && (await track.canDecode())) {
         const sink = new AudioBufferSink(track);
+        // The file's sound comes in pieces. They are read as one unbroken stream: every output sample is
+        // filled exactly once, and a sample that falls between two pieces is blended from both (a missed
+        // or doubled sample at each join is heard as a constant crackle).
+        let next = 0; // next output sample to fill
+        let prevA = 0; // last sample of the piece before, to blend across the join
+        let prevB = 0;
+        let prevEnd = Number.NEGATIVE_INFINITY; // file time just after the piece before
         for await (const part of sink.buffers(clip.start, clip.end)) {
           check();
           const src = part.buffer;
           const rate = src.sampleRate;
           const a = src.getChannelData(0);
           const b = src.numberOfChannels > 1 ? src.getChannelData(1) : a;
+          const lastPos = src.length - 1;
+          // A piece that starts where the last one ended continues it; otherwise the gap stays silent.
+          const joined = Math.abs(part.timestamp - prevEnd) < 2 / rate;
           // Output sample j is at mix time j / SAMPLE_RATE, which is `speed` times as far into the file.
-          const first = Math.max(
-            0,
-            Math.ceil(((part.timestamp - clip.start) / speed) * SAMPLE_RATE),
-          );
-          const lastIdx = Math.min(
-            samples,
-            Math.floor(
-              ((part.timestamp + src.length / rate - clip.start) / speed) *
-                SAMPLE_RATE,
-            ),
-          );
-          for (let j = first; j < lastIdx; j++) {
-            if (j >= chunkStart + chunk) await flushUpTo(j);
+          while (next < samples) {
+            const j = next;
             const t = j / SAMPLE_RATE;
             const pos = (t * speed + clip.start - part.timestamp) * rate;
-            const i0 = Math.min(src.length - 1, Math.max(0, Math.floor(pos)));
-            const i1 = Math.min(src.length - 1, i0 + 1);
-            const f = pos - i0;
+            if (pos > lastPos) break; // belongs to the next piece
+            next++;
+            let va: number;
+            let vb: number;
+            if (pos < 0) {
+              if (!joined || pos < -1) continue;
+              const f = pos + 1;
+              va = prevA + (a[0] - prevA) * f;
+              vb = prevB + (b[0] - prevB) * f;
+            } else {
+              const i0 = Math.floor(pos);
+              const i1 = Math.min(lastPos, i0 + 1);
+              const f = pos - i0;
+              va = a[i0] + (a[i1] - a[i0]) * f;
+              vb = b[i0] + (b[i1] - b[i0]) * f;
+            }
+            if (j >= chunkStart + chunk) await flushUpTo(j);
             const gain = gainAt(t);
             const k = j - chunkStart;
-            L[k] = (a[i0] + (a[i1] - a[i0]) * f) * gain;
-            R[k] = (b[i0] + (b[i1] - b[i0]) * f) * gain;
+            L[k] = va * gain;
+            R[k] = vb * gain;
           }
+          if (src.length > 0) {
+            prevA = a[lastPos];
+            prevB = b[lastPos];
+          }
+          prevEnd = part.timestamp + src.length / rate;
         }
       }
       // Send what is left (zeros where there was no sound), so this clip is exactly as long as its picture.
