@@ -16,11 +16,16 @@ import {
   AudioMutedOutlined,
   AudioOutlined,
   BoldOutlined,
+  CameraOutlined,
   CustomerServiceOutlined,
+  DownloadOutlined,
   ItalicOutlined,
+  PictureOutlined,
   SoundOutlined,
 } from "@ant-design/icons";
 import { Slider } from "antd";
+import { useBlobUrl } from "@/hooks/useBlobUrl";
+import { IMAGE_ACCEPT_ATTR } from "@/constants/limits";
 import { BLEND_GROUPS } from "@/lib/video/blend";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
@@ -1248,6 +1253,126 @@ export function AddAudioPanel({
   );
 }
 
+/** One button of the Cover panel: a filled main one, or an outlined one. */
+function CoverButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+  main,
+}: {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  disabled: boolean;
+  main?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-button-sm font-bold disabled:cursor-wait disabled:opacity-50 ${
+        main
+          ? "border-transparent text-brand-contrast"
+          : "border-line bg-surface text-fg"
+      }`}
+      style={main ? { background: "var(--brand-grad)" } : undefined}
+    >
+      <span className="text-body leading-none">{icon}</span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * The video's cover: the picture that stands for it on the project list. It is taken from the frame under the
+ * playhead, exactly as the finished video shows it there, and can also be saved as a picture (for a thumbnail).
+ */
+export function CoverPanel({
+  cover,
+  time,
+  busy,
+  onUse,
+  onSave,
+  onPick,
+  onRemove,
+  onClose,
+}: {
+  cover?: Blob;
+  /** Where the playhead is (seconds): the frame that "Use this frame" and "Save picture" take. */
+  time: number;
+  busy: boolean;
+  onUse: () => void;
+  onSave: () => void;
+  /** A picture chosen from the gallery, to be the cover instead. */
+  onPick: (file: File) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const url = useBlobUrl(cover);
+  const gallery = useRef<HTMLInputElement>(null);
+  return (
+    <Panel
+      title="Cover"
+      value={formatTime(time)}
+      canReset={!!cover}
+      onReset={onRemove}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-[5.5rem_1fr_1fr] grid-rows-2 gap-2">
+        <div
+          className="row-span-2 grid place-items-center overflow-hidden rounded-xl border border-line bg-soft text-hint font-semibold text-muted"
+          aria-label={cover ? "Current cover" : "No cover chosen"}
+        >
+          {url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+            <img src={url} alt="" className="h-full w-full object-cover" />
+          ) : (
+            "Auto"
+          )}
+        </div>
+        <div className="col-span-2 grid">
+          <CoverButton
+            icon={<CameraOutlined />}
+            label="Use this frame"
+            onClick={onUse}
+            disabled={busy}
+            main
+          />
+        </div>
+        <CoverButton
+          icon={<PictureOutlined />}
+          label="From gallery"
+          onClick={() => gallery.current?.click()}
+          disabled={busy}
+        />
+        <CoverButton
+          icon={<DownloadOutlined />}
+          label="Save picture"
+          onClick={onSave}
+          disabled={busy}
+        />
+        <input
+          ref={gallery}
+          type="file"
+          accept={IMAGE_ACCEPT_ATTR}
+          className="hidden"
+          aria-label="Choose a picture from your gallery for the cover"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) onPick(file);
+          }}
+        />
+      </div>
+      <div className="-mt-1 text-hint text-muted">
+        Move the playhead to pick another frame.
+      </div>
+    </Panel>
+  );
+}
+
 /** Records your voice while the video plays, then puts it on the timeline where you started. */
 export function VoicePanel({
   startAt,
@@ -1975,10 +2100,14 @@ export function ChromaPanel({
 export function RatioPanel({
   value,
   onChange,
+  blur,
+  onBlur,
   onClose,
 }: {
   value: VideoRatio;
   onChange: (ratio: VideoRatio) => void;
+  blur: boolean;
+  onBlur: (blur: boolean) => void;
   onClose: () => void;
 }) {
   return (
@@ -2037,6 +2166,39 @@ export function RatioPanel({
             </button>
           );
         })}
+      </div>
+      {/* What fills the bars when a clip does not match the shape. */}
+      <div className="mt-2 flex items-center gap-2 border-t border-line pt-2">
+        <span className="shrink-0 text-button-sm font-semibold text-muted">
+          Bars
+        </span>
+        <div
+          role="radiogroup"
+          aria-label="Background behind the picture"
+          className="grid flex-1 grid-cols-2 rounded-lg bg-soft"
+        >
+          {(
+            [
+              [false, "Black"],
+              [true, "Blurred"],
+            ] as const
+          ).map(([on, label]) => (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={blur === on}
+              onClick={() => onBlur(on)}
+              className={`cursor-pointer rounded-lg border py-1.5 text-button-sm ${
+                blur === on
+                  ? "border-brand/40 bg-brand/15 font-bold text-fg"
+                  : "border-transparent font-medium text-fg"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
     </Panel>
   );

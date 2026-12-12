@@ -281,6 +281,81 @@ export class VideoPlayer {
     e.webkitPreservesPitch = false;
   }
 
+  /* ----------------------- blurred background (instead of black bars) ----------------------- */
+
+  private backdrop: HTMLCanvasElement | null = null;
+  private backdropRaf = 0;
+
+  /**
+   * With `on`, the bars around a picture that does not fill the stage show a dark, blurred copy of the picture
+   * instead of black. The copy is drawn small, every screen frame, and blurred by the browser.
+   */
+  setBackdrop(on: boolean) {
+    if ((this.backdrop !== null) === on) return;
+    if (!on) {
+      cancelAnimationFrame(this.backdropRaf);
+      this.backdrop?.remove();
+      this.backdrop = null;
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas.style, {
+      position: "absolute",
+      inset: "0",
+      width: "100%",
+      height: "100%",
+      pointerEvents: "none",
+      // Blown up a little so the blurred edge is outside the stage.
+      transform: "scale(1.25)",
+      filter: "blur(10px) brightness(0.6)",
+    });
+    this.backdrop = canvas;
+    this.place();
+    const draw = () => {
+      this.drawBackdrop();
+      this.backdropRaf = requestAnimationFrame(draw);
+    };
+    draw();
+  }
+
+  private drawBackdrop() {
+    const canvas = this.backdrop;
+    const el = this.els[this.cur];
+    const stage = canvas?.parentElement;
+    if (!canvas || !el || !stage) return;
+    const W = 64;
+    const H = Math.max(
+      8,
+      Math.round((W * stage.clientHeight) / Math.max(1, stage.clientWidth)),
+    );
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    const g = canvas.getContext("2d");
+    if (!g) return;
+    g.clearRect(0, 0, W, H);
+    const vw = el.videoWidth;
+    const vh = el.videoHeight;
+    const look = this.shown.get(el)?.look;
+    // A picture that fills the stage has no bars to fill.
+    if (!vw || !vh || el.readyState < 2 || look?.fill) return;
+    const c = look?.crop;
+    const sx = c ? c.x * vw : 0;
+    const sy = c ? c.y * vh : 0;
+    const sw = c ? c.w * vw : vw;
+    const sh = c ? c.h * vh : vh;
+    const sideways = look?.rotate === 90 || look?.rotate === 270;
+    const k = Math.max(W / (sideways ? sh : sw), H / (sideways ? sw : sh));
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.scale(look?.flip ? -1 : 1, 1);
+    g.rotate(((look?.rotate ?? 0) * Math.PI) / 180);
+    g.drawImage(el, sx, sy, sw, sh, (-sw * k) / 2, (-sh * k) / 2, sw * k, sh * k);
+    g.restore();
+    canvas.style.opacity = el.style.opacity || "1";
+  }
+
   /** Shows the picture inside `container`. The newest container wins; when it goes away the previous one takes over. */
   attach(container: HTMLElement): () => void {
     this.ensure();
@@ -295,6 +370,9 @@ export class VideoPlayer {
   private place() {
     const top = this.stages[this.stages.length - 1];
     if (!top) return;
+    // The blurred background goes first, so the pictures are drawn over it.
+    if (this.backdrop && this.backdrop.parentElement !== top)
+      top.insertBefore(this.backdrop, top.firstChild);
     for (const el of this.els)
       if (el.parentElement !== top) top.appendChild(el);
   }
@@ -635,6 +713,7 @@ export class VideoPlayer {
 
   dispose() {
     this.stop();
+    this.setBackdrop(false);
     for (const el of this.els) {
       el.removeAttribute("src");
       el.load();

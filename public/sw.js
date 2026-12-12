@@ -4,7 +4,7 @@
  * - Build files (/_next/static): cache first (the file names are hashed, so they never go stale).
  * - Icons (/icons): network first, with the saved copy as the offline fallback. Their names are NOT hashed,
  *   so a new logo has to win over an old saved copy. */
-const VERSION = "v11";
+const VERSION = "v12";
 const CACHE = `kinistudio-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/", "/icons/icon-192.png", "/icons/icon-512.png"];
@@ -30,8 +30,34 @@ self.addEventListener("activate", (event) => {
 // The editor page is the same HTML for every project, so pages are stored without their query string.
 const pageKey = (url) => new Request(url.origin + url.pathname);
 
+// Files shared to the app ("Share" in the gallery or files app): kept for a moment, then the app picks them up.
+const SHARED = "kinistudio-shared";
+async function takeShare(req) {
+  try {
+    const form = await req.formData();
+    const files = form.getAll("media").filter((f) => typeof f !== "string");
+    await caches.delete(SHARED);
+    const cache = await caches.open(SHARED);
+    await Promise.all(
+      files.map((f, i) =>
+        cache.put(
+          new Request(self.location.origin + "/shared/" + i),
+          new Response(f, { headers: { "content-type": f.type || "application/octet-stream", "x-file-name": encodeURIComponent(f.name) } }),
+        ),
+      ),
+    );
+    return Response.redirect("/?shared=" + files.length, 303);
+  } catch {
+    return Response.redirect("/", 303);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  if (req.method === "POST" && new URL(req.url).pathname === "/share-target") {
+    event.respondWith(takeShare(req));
+    return;
+  }
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;

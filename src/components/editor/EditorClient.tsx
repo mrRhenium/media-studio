@@ -83,14 +83,16 @@ import {
 } from "@/lib/storage/file-store";
 import { deleteProject } from "@/lib/storage/projects";
 import { requestPersistence } from "@/lib/storage/space";
+import { takeSharedFiles } from "@/lib/shared-files";
 import { currentLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
-import { formatTime, uid } from "@/lib/utils/format";
+import { formatTime, safeFileName, uid } from "@/lib/utils/format";
 import type {
   AudioTrack,
   Clip,
   Overlay,
   Pip,
+  Project,
   ProjectKind,
   VideoRatio,
 } from "@/types";
@@ -107,6 +109,8 @@ interface FinishState {
 
 /** How long a new picture on top shows, and the longest it can be stretched to, in seconds. */
 const IMAGE_PIP_SECONDS = 5;
+/** How long a freeze frame lasts at first (it can be trimmed shorter, or slowed down to last longer). */
+const FREEZE_SECONDS = 3;
 const IMAGE_PIP_MAX_SECONDS = 3600;
 
 // Video-only code is loaded on demand, and left out of the build completely while the flag is off.
@@ -181,6 +185,8 @@ export default function EditorClient({
     index: number;
     total: number;
     name: string;
+    /** Replaces "Adding 1 of 1…" when something is being made (a freeze frame, a backwards clip). */
+    title?: string;
   } | null>(null);
   const [pending, setPending] = useState<File[]>([]);
   const [lowSpace, setLowSpace] = useState(false);
@@ -463,6 +469,12 @@ export default function EditorClient({
     videoPlayer?.setPips(pipsNow);
   }, [videoPlayer, pipsNow]);
 
+  // Bars around a picture that doesn't fill the shape: black, or a blurred copy of the picture.
+  const blurNow = project?.background === "blur";
+  useEffect(() => {
+    videoPlayer?.setBackdrop(blurNow);
+  }, [videoPlayer, blurNow]);
+
   // Open the wrong kind of project here? Send it to its own editor.
   const projectKind = project?.kind === "video" ? "video" : "audio";
   useEffect(() => {
@@ -675,6 +687,17 @@ export default function EditorClient({
     [getLatest, player, setPeak, commit, message, modal, isVideo],
   );
 
+  // Files sent from the phone's Share menu: the home page started this project, and they are added once it is open.
+  const sharedTaken = useRef(false);
+  useEffect(() => {
+    if (!project || sharedTaken.current) return;
+    if (new URLSearchParams(window.location.search).get("shared") !== "1")
+      return;
+    sharedTaken.current = true;
+    router.replace(`${basePath}?id=${project.id}`);
+    void takeSharedFiles().then((files) => addFiles(files));
+  }, [project, addFiles, router, basePath]);
+
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -794,6 +817,108 @@ export default function EditorClient({
     void commit(
       (p) => ({ ...p, ratio: ratio === "original" ? undefined : ratio }),
       "Changed the video shape",
+      { immediate: true },
+    );
+  };
+
+  /* ------------------------------ cover picture ------------------------------ */
+
+  const [coverBusy, setCoverBusy] = useState(false);
+  /** Takes a picture of the finished video at `time` and gives it to `use`. */
+  const takeStill = async (
+    time: number,
+    resolution: 480 | 1080,
+    done: (jpeg: Blob) => Promise<void> | void,
+  ) => {
+    const current = getLatest();
+    if (!current || coverBusy) return;
+    setCoverBusy(true);
+    player.stop();
+    try {
+      const still =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await import("@/lib/video/still")
+          : null;
+      if (!still) return;
+      await done(await still.renderStill(current, time, resolution));
+    } catch (err) {
+      message.error(
+        err instanceof Error
+          ? err.message
+          : "Couldn't take the picture. Please try again.",
+      );
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+  const useAsCover = (time: number) =>
+    void takeStill(time, 480, async (jpeg) => {
+      await commit((p) => ({ ...p, cover: jpeg }), "Changed the cover", {
+        immediate: true,
+      });
+      message.success("This frame is now the cover.");
+    });
+  /** A picture from the gallery as the cover: cut to the video's shape (the middle of it), then kept small. */
+  const coverFromPicture = async (file: File) => {
+    if (coverBusy) return;
+    setCoverBusy(true);
+    try {
+      let bmp: ImageBitmap;
+      try {
+        bmp = await createImageBitmap(file);
+      } catch {
+        message.error(
+          "That picture can't be read. Try a PNG, JPG or WebP picture.",
+        );
+        return;
+      }
+      const short = 480;
+      const w = aspect >= 1 ? Math.round(short * aspect) : short;
+      const h = aspect >= 1 ? short : Math.round(short / aspect);
+      const canvas = new OffscreenCanvas(w, h);
+      const g = canvas.getContext("2d");
+      if (!g) throw new Error("Couldn't prepare the picture.");
+      // Fill the shape, cutting what sticks out of the middle.
+      const k = Math.max(w / bmp.width, h / bmp.height);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(
+        bmp,
+        (w - bmp.width * k) / 2,
+        (h - bmp.height * k) / 2,
+        bmp.width * k,
+        bmp.height * k,
+      );
+      bmp.close();
+      const jpeg = await canvas.convertToBlob({
+        type: "image/jpeg",
+        quality: 0.9,
+      });
+      await commit((p) => ({ ...p, cover: jpeg }), "Changed the cover", {
+        immediate: true,
+      });
+      message.success("Your picture is now the cover.");
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Couldn't set the cover.",
+      );
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+  const clearCover = () =>
+    void commit((p) => ({ ...p, cover: undefined }), "Removed the cover", {
+      immediate: true,
+    });
+  const saveCoverPicture = (time: number) =>
+    void takeStill(time, 1080, (jpeg) => {
+      downloadBlob(jpeg, `${safeFileName(project?.name ?? "Video")} cover.jpg`);
+    });
+
+  const setBackground = (blur: boolean) => {
+    player.stop();
+    void commit(
+      (p) => ({ ...p, background: blur ? "blur" : undefined }),
+      blur ? "Blurred the background" : "Black background",
       { immediate: true },
     );
   };
@@ -1001,6 +1126,130 @@ export default function EditorClient({
       { immediate: true },
     );
   };
+
+  /**
+   * Makes a new clip from `clip` with `make` (a freeze frame, a backwards copy), saves it like an added video, and
+   * puts it in the timeline with `place`. Nothing changes if any step fails.
+   */
+  const makeClip = async (
+    clip: Clip,
+    title: string,
+    make: (
+      gen: typeof import("@/lib/video/generate"),
+    ) => Promise<File>,
+    place: (p: Project, res: Clip) => Project,
+    label: string,
+  ) => {
+    const current = getLatest();
+    if (!current || busy.current) return;
+    busy.current = true;
+    player.stop();
+    setImporting({ index: 1, total: 1, name: clip.name, title });
+    try {
+      const mods =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await Promise.all([
+              import("@/lib/video/generate"),
+              import("@/lib/video/import"),
+            ])
+          : null;
+      if (!mods) return;
+      const [gen, vid] = mods;
+      const file = await make(gen);
+      const res = await vid.importVideoFile(file, current.id, {
+        limits: currentLimits(),
+        currentTotalSeconds: 0,
+      });
+      await commit((p) => place(p, res.clip), label, { immediate: true });
+      void requestPersistence();
+    } catch (err) {
+      if (err instanceof ImportError && err.code === "no_space") setLowSpace(true);
+      else
+        message.error(
+          err instanceof Error && err.name !== "AbortError"
+            ? err.message
+            : "Couldn't do that. Please try again.",
+        );
+    } finally {
+      setImporting(null);
+      busy.current = false;
+    }
+  };
+
+  /** Holds the picture at `at` (seconds into the file) still for a few seconds, between the two halves of the clip. */
+  const freezeClipAt = (clip: Clip, at: number) =>
+    void makeClip(
+      clip,
+      "Making the freeze frame…",
+      (gen) =>
+        gen.freezeFrameFile({
+          fileId: clip.fileId,
+          time: at,
+          seconds: FREEZE_SECONDS,
+        }),
+      (p, made) => {
+        const i = p.clips.findIndex((c) => c.id === clip.id);
+        if (i < 0) return p;
+        const cur = p.clips[i];
+        const hold: Clip = {
+          ...made,
+          name: `${cur.name} (freeze)`,
+          rotate: cur.rotate,
+          flip: cur.flip,
+          fill: cur.fill,
+          crop: cur.crop,
+          filter: cur.filter,
+          adjust: cur.adjust,
+        };
+        const next = [...p.clips];
+        if (at <= cur.start + 0.05) next.splice(i, 0, hold);
+        else if (at >= cur.end - 0.05) next.splice(i + 1, 0, hold);
+        else
+          next.splice(
+            i,
+            1,
+            { ...cur, end: at, fadeOut: 0, transition: undefined },
+            hold,
+            { ...cur, id: uid(), start: at, fadeIn: 0 },
+          );
+        return { ...p, clips: next };
+      },
+      `Froze a frame of “${clip.name}”`,
+    );
+
+  /** Replaces the clip with a copy that plays backwards. */
+  const reverseClip = (clip: Clip) =>
+    void makeClip(
+      clip,
+      "Reversing the clip…",
+      (gen) =>
+        gen.reverseVideoFile({
+          fileId: clip.fileId,
+          start: clip.start,
+          end: clip.end,
+        }),
+      (p, made) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === clip.id
+            ? {
+                ...c,
+                fileId: made.fileId,
+                sourceDuration: made.sourceDuration,
+                start: 0,
+                end: made.end,
+                // What faded in now fades out, and the other way round.
+                fadeIn: c.fadeOut,
+                fadeOut: c.fadeIn,
+                name: c.name.endsWith("(reversed)")
+                  ? c.name.replace(/ \(reversed\)$/, "")
+                  : `${c.name} (reversed)`,
+              }
+            : c,
+        ),
+      }),
+      `Reversed “${clip.name}”`,
+    );
 
   /** Normal removal can be undone. Repairing a damaged project cannot (the audio is already gone). */
   const removeClips = useCallback(
@@ -1338,7 +1587,8 @@ export default function EditorClient({
             <Spin />
             <div className="min-w-0 text-message leading-sm">
               <div className="font-semibold">
-                Adding {importing.index} of {importing.total}…
+                {importing.title ??
+                  `Adding ${importing.index} of ${importing.total}…`}
               </div>
               <div className="truncate text-muted">{importing.name}</div>
             </div>
@@ -1460,6 +1710,8 @@ export default function EditorClient({
             }
             onPause={() => player.stop()}
             onSplit={splitClipAt}
+            onFreeze={freezeClipAt}
+            onReverse={reverseClip}
             onTrim={trimClipEdges}
             onOpenSheet={(clip) => {
               player.stop();
@@ -1477,6 +1729,14 @@ export default function EditorClient({
             onTracks={editTracks}
             ratio={project.ratio ?? "original"}
             onRatio={setRatio}
+            blur={project?.background === "blur"}
+            onBlur={setBackground}
+            cover={project?.cover}
+            coverBusy={coverBusy}
+            onCover={useAsCover}
+            onSavePicture={saveCoverPicture}
+            onPickCover={coverFromPicture}
+            onClearCover={clearCover}
             pips={project.pips ?? EMPTY_PIPS}
             onPips={editPips}
             onLayers={restackLayers}

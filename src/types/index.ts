@@ -223,6 +223,10 @@ export interface Project {
   pips?: Pip[];
   /** Video projects: the shape of the finished video (missing = "original"). */
   ratio?: VideoRatio;
+  /** Video projects: what fills the bars around a picture that does not fill the shape (missing = black). */
+  background?: "blur";
+  /** Video projects: the picture chosen to stand for the video (a small JPEG). Missing = a frame of the first clip. */
+  cover?: Blob;
   /** "deleting" projects are finished off by the start-up check. */
   status: "draft" | "deleting";
   /** Set by the start-up check when a clip's audio is missing. */
@@ -268,6 +272,8 @@ export interface ProjectSummary {
   project: Project;
   sizeBytes: number;
   fileCount: number;
+  /** Video projects: the picture shown on the project's card (its cover, or a frame of the first clip). */
+  thumb?: Blob;
 }
 
 export type ExportFormat = "mp3" | "wav";

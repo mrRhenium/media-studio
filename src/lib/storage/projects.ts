@@ -1,7 +1,7 @@
 import { STORES, req, withTx } from "@/lib/storage/db";
 import { listFileMetas, removeFiles } from "@/lib/storage/file-store";
 import { uid } from "@/lib/utils/format";
-import type { Project, ProjectKind, ProjectSummary } from "@/types";
+import type { FileMeta, Project, ProjectKind, ProjectSummary } from "@/types";
 
 export async function createProject(
   name = "Untitled mix",
@@ -63,6 +63,14 @@ export async function renameProject(
   return saveProject({ ...existing, name });
 }
 
+/** A frame from the first clip's preview pictures (not the very first, which is often black). */
+function firstThumb(project: Project, files: Map<string, FileMeta>) {
+  const thumbs = project.clips
+    .map((c) => files.get(c.fileId)?.thumbs)
+    .find((t) => t && t.length > 0);
+  return thumbs ? thumbs[Math.min(thumbs.length - 1, 2)] : undefined;
+}
+
 export async function listProjects(): Promise<ProjectSummary[]> {
   const [projects, metas] = await Promise.all([
     withTx([STORES.projects], "readonly", (tx) =>
@@ -70,6 +78,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     ),
     listFileMetas(),
   ]);
+  const byId = new Map(metas.map((m) => [m.id, m]));
   const sizes = new Map<string, { bytes: number; count: number }>();
   for (const m of metas) {
     const s = sizes.get(m.projectId) ?? { bytes: 0, count: 0 };
@@ -83,6 +92,10 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       project,
       sizeBytes: sizes.get(project.id)?.bytes ?? 0,
       fileCount: sizes.get(project.id)?.count ?? 0,
+      thumb:
+        project.kind === "video"
+          ? (project.cover ?? firstThumb(project, byId))
+          : undefined,
     }))
     .sort((a, b) => b.project.updatedAt - a.project.updatedAt);
 }

@@ -65,12 +65,15 @@ export interface TempOutput {
   discard: () => Promise<void>;
 }
 
-/** Opens an empty scratch file for the video, or null when this browser can't. */
-export async function openVideoTemp(): Promise<TempOutput | null> {
+/**
+ * Opens an empty scratch file for the video, or null when this browser can't. Earlier scratch files are deleted
+ * first, unless `keepEarlier` (the parts of one video are made one after another, and all must stay).
+ */
+export async function openVideoTemp(keepEarlier = false): Promise<TempOutput | null> {
   try {
     const root = await folder();
     if (!root) return null;
-    await clearVideoTemp();
+    if (!keepEarlier) await clearVideoTemp();
     const dir = await root.getDirectoryHandle(DIR, { create: true });
     const name = `video-${Date.now()}.mp4`;
     const handle = await dir.getFileHandle(name, { create: true });

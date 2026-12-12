@@ -67,6 +67,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
     const p = new VideoPlayer();
     p.setTracks(project.audioTracks);
     p.setPips(project.pips);
+    p.setBackdrop(project.background === "blur");
     return p;
   });
   useDisposeOnUnmount(player);

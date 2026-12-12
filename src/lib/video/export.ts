@@ -33,6 +33,7 @@ import {
 } from "@/lib/video/fx";
 import { openVideoTemp } from "@/lib/video/temp";
 import { decodeBlob } from "@/lib/audio/decode";
+import { Mp3Session } from "@/lib/audio/mp3-client";
 import { canvasAspect } from "@/lib/video/ratio";
 import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 
@@ -118,10 +119,24 @@ export interface VideoExportOptions {
   pips?: Pip[];
   /** The shape of the finished video. */
   ratio?: VideoRatio;
+  /** One of several parts made in a row: keep the files of the parts made before it. */
+  keepEarlier?: boolean;
+  /** What fills the bars around a picture that does not fill the shape (missing = black). */
+  background?: "blur";
   resolution: VideoResolution;
   quality: VideoQuality;
   onProgress: (fraction: number) => void;
   signal: AbortSignal;
+  /**
+   * Only the sound, no picture: "m4a" (an audio file made like the video's sound) or "mp3" (needs `kbps`).
+   * The same mix as the video's own sound: clips with speed and fades, music, voice-overs and videos on top.
+   */
+  audioOnly?: "m4a" | "mp3";
+  kbps?: number;
+  /** Called with each finished picture before it is encoded. It may stop the export (see `renderStill`). */
+  onFrame?: (canvas: OffscreenCanvas) => void | Promise<void>;
+  /** No sound at all (used when only a picture is wanted). */
+  silent?: boolean;
 }
 
 /**
@@ -202,8 +217,8 @@ const aborted = () => new DOMException("Export canceled", "AbortError");
  * browser's own video encoder, so nothing is uploaded. Video frames and sound are produced side by side.
  */
 export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
-  const { clips, signal } = opts;
-  if (typeof VideoEncoder === "undefined")
+  const { clips, signal, audioOnly } = opts;
+  if (!audioOnly && typeof VideoEncoder === "undefined")
     throw new Error(
       "This browser can't make videos yet. Please try Chrome, Edge or a recent Safari.",
     );
@@ -212,19 +227,25 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   const total = clips.reduce((s, c) => s + clipLength(c), 0);
 
   const format = new Mp4OutputFormat();
-  const videoCodec = await getFirstEncodableVideoCodec(
-    format.getSupportedVideoCodecs(),
-    { width, height, quality },
-  );
-  if (!videoCodec)
+  const videoCodec = audioOnly
+    ? null
+    : await getFirstEncodableVideoCodec(format.getSupportedVideoCodecs(), {
+        width,
+        height,
+        quality,
+      });
+  if (!audioOnly && !videoCodec)
     throw new Error("This browser can't encode video at this size.");
-  const audioCodec = await getFirstEncodableAudioCodec(
-    format.getSupportedAudioCodecs(),
-    { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality },
-  );
+  const audioCodec = opts.silent
+    ? null
+    : await getFirstEncodableAudioCodec(format.getSupportedAudioCodecs(), {
+        numberOfChannels: 2,
+        sampleRate: SAMPLE_RATE,
+        quality,
+      });
 
   // The finished file goes to disk when this browser allows it, so a long video doesn't fill up memory.
-  const temp = await openVideoTemp();
+  const temp = await openVideoTemp(opts.keepEarlier);
   const target = temp
     ? new StreamTarget(temp.writable as WritableStream<never>, {
         chunked: true,
@@ -246,18 +267,37 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   }
   // Browsers without canvas filters (Safari) get the same look worked out pixel by pixel.
   const nativeFilter = "filter" in g;
-  const videoSource = new CanvasSource(canvas, { codec: videoCodec, quality });
-  output.addVideoTrack(videoSource);
-  const audioSource = audioCodec
-    ? new AudioBufferSource({ codec: audioCodec, quality })
+  const videoSource = videoCodec
+    ? new CanvasSource(canvas, { codec: videoCodec, quality })
     : null;
+  if (videoSource) output.addVideoTrack(videoSource);
+  // A sound-only MP3 does not go through the video file at all: it is encoded by the MP3 worker.
+  const mp3 =
+    audioOnly === "mp3"
+      ? await Mp3Session.start(SAMPLE_RATE, opts.kbps ?? 192)
+      : null;
+  if (audioOnly === "m4a" && !audioCodec)
+    throw new Error(
+      "This browser can't make M4A sound files. Try MP3, or Chrome or Edge.",
+    );
+  const audioSource =
+    audioCodec && !mp3
+      ? new AudioBufferSource({ codec: audioCodec, quality })
+      : null;
   if (audioSource) output.addAudioTrack(audioSource);
 
   let videoDone = 0; // seconds of finished video
   let audioDone = 0;
   const report = () =>
     opts.onProgress(
-      Math.min(0.99, total > 0 ? (videoDone + audioDone) / (2 * total) : 0),
+      Math.min(
+        0.99,
+        total > 0
+          ? audioOnly
+            ? audioDone / total
+            : (videoDone + audioDone) / (2 * total)
+          : 0,
+      ),
     );
   const check = () => {
     if (signal.aborted) throw aborted();
@@ -361,6 +401,13 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const css = clipFilterCss(clip);
       const fxParams = clipFx(clip);
       let scratch: OffscreenCanvas | null = null;
+      // Blurred bars: a small copy of the picture, blown up (smoothly) behind it and darkened.
+      const BACK_W = 64;
+      const backH = Math.max(8, Math.round((BACK_W * height) / width));
+      const backdrop =
+        opts.background === "blur" && !clip.fill
+          ? new OffscreenCanvas(BACK_W, backH)
+          : null;
       const input = await openClip(clip);
       const track = await input.getPrimaryVideoTrack();
       if (!track || !(await track.canDecode()))
@@ -426,6 +473,40 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             sg.putImageData(px, 0, 0);
             picture = scratch;
           }
+        }
+        const bk = backdrop?.getContext("2d");
+        if (backdrop && bk) {
+          const sw = from[2];
+          const sh = from[3];
+          const k = Math.max(
+            BACK_W / (sideways ? sh : sw),
+            backH / (sideways ? sw : sh),
+          );
+          bk.clearRect(0, 0, BACK_W, backH);
+          bk.save();
+          bk.translate(BACK_W / 2, backH / 2);
+          bk.scale(clip.flip ? -1 : 1, 1);
+          bk.rotate((turn * Math.PI) / 180);
+          bk.drawImage(
+            picture,
+            from[0],
+            from[1],
+            from[2],
+            from[3],
+            (-sw * k) / 2,
+            (-sh * k) / 2,
+            sw * k,
+            sh * k,
+          );
+          bk.restore();
+          g.save();
+          g.globalAlpha = fx.alpha;
+          g.imageSmoothingEnabled = true;
+          g.imageSmoothingQuality = "high";
+          g.drawImage(backdrop, 0, 0, width, height);
+          g.fillStyle = "rgba(0,0,0,0.4)";
+          g.fillRect(0, 0, width, height);
+          g.restore();
         }
         g.save();
         g.globalAlpha = fx.alpha;
@@ -521,7 +602,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           );
           g.restore();
         }
-        await videoSource.add(
+        await opts.onFrame?.(canvas);
+        check();
+        await videoSource?.add(
           ts,
           Math.min(frame.duration / speed, length - rel),
         );
@@ -536,7 +619,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   };
 
   const audioPipeline = async () => {
-    if (!audioSource) return;
+    if (!audioSource && !mp3) return;
     const mix = await prepareTracks(
       [
         ...(opts.audioTracks ?? []),
@@ -567,6 +650,16 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         r[k] = softLimit(r[k]);
       }
       sent += n;
+      if (mp3) {
+        const li = new Int16Array(n);
+        const ri = new Int16Array(n);
+        for (let k = 0; k < n; k++) {
+          li[k] = Math.round(Math.max(-1, Math.min(1, l[k])) * 32767);
+          ri[k] = Math.round(Math.max(-1, Math.min(1, r[k])) * 32767);
+        }
+        await mp3.push(li, ri);
+        return;
+      }
       const buffer = new AudioBuffer({
         length: n,
         numberOfChannels: 2,
@@ -574,7 +667,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       });
       buffer.copyToChannel(l.subarray(0, n) as Float32Array<ArrayBuffer>, 0);
       buffer.copyToChannel(r.subarray(0, n) as Float32Array<ArrayBuffer>, 1);
-      await audioSource.add(buffer);
+      await audioSource?.add(buffer);
     };
     let offset = 0;
     for (const clip of clips) {
@@ -672,11 +765,24 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   };
 
   try {
+    if (mp3) {
+      // Sound only, as MP3: nothing goes to the video file.
+      await audioPipeline();
+      check();
+      const blob = await mp3.finish();
+      await temp?.discard();
+      opts.onProgress(1);
+      return blob;
+    }
     await output.start();
-    await Promise.all([videoPipeline(), audioPipeline()]);
+    await Promise.all([
+      videoSource ? videoPipeline() : Promise.resolve(),
+      audioPipeline(),
+    ]);
     check();
     await output.finalize();
   } catch (err) {
+    mp3?.cancel();
     await output.cancel().catch(() => {});
     await temp?.discard();
     if (
@@ -691,11 +797,10 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   opts.onProgress(1);
   if (temp) {
     const file = await temp.finish();
-    return file.type === "video/mp4"
-      ? file
-      : new Blob([file], { type: "video/mp4" });
+    const type = audioOnly ? "audio/mp4" : "video/mp4";
+    return file.type === type ? file : new Blob([file], { type });
   }
   const buffer = target instanceof BufferTarget ? target.buffer : null;
   if (!buffer) throw new Error("Couldn't finish the video.");
-  return new Blob([buffer], { type: "video/mp4" });
+  return new Blob([buffer], { type: audioOnly ? "audio/mp4" : "video/mp4" });
 }

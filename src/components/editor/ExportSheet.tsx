@@ -11,6 +11,8 @@ import { Alert, Button, Drawer, Input, Progress } from "antd";
 import { useRef, useState } from "react";
 import { MP3_QUALITIES, WAV_TOTAL_MINUTES } from "@/constants/limits";
 import { renderMix } from "@/lib/audio/render";
+import { ringtoneClips } from "@/lib/audio/ringtone";
+import { keepAwake } from "@/lib/wake-lock";
 import { formatBytes, formatTime, safeFileName } from "@/lib/utils/format";
 import type { ExportFormat, Project } from "@/types";
 
@@ -37,7 +39,10 @@ export default function ExportSheet({
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
 
-  const total = project.clips.reduce((s, c) => s + (c.end - c.start), 0);
+  // 0 = the whole mix; otherwise only the first N seconds, fading out (a ringtone).
+  const [ring, setRing] = useState(0);
+  const clips = ring > 0 ? ringtoneClips(project.clips, ring) : project.clips;
+  const total = clips.reduce((s, c) => s + (c.end - c.start), 0);
   const wavTooLong = total > WAV_TOTAL_MINUTES * 60;
   const effectiveFormat: ExportFormat =
     format === "wav" && wavTooLong ? "mp3" : format;
@@ -52,9 +57,10 @@ export default function ExportSheet({
     setError(null);
     setProgress(0);
     setRunning(true);
+    const release = await keepAwake();
     try {
       const blob = await renderMix({
-        clips: project.clips,
+        clips,
         format: effectiveFormat,
         kbps,
         onProgress: setProgress,
@@ -71,13 +77,16 @@ export default function ExportSheet({
         );
       }
     } finally {
+      release();
       setRunning(false);
       abort.current = null;
     }
   }
 
-  const untouched = format === "mp3" && kbps === 192 && custom === null;
+  const untouched =
+    format === "mp3" && kbps === 192 && ring === 0 && custom === null;
   const reset = () => {
+    setRing(0);
     setFormat("mp3");
     setKbps(192);
     setCustom(null);
@@ -140,6 +149,38 @@ export default function ExportSheet({
             suffix={`.${effectiveFormat}`}
             aria-label="File name"
           />
+        </div>
+
+        <div>
+          <Label>Length</Label>
+          <div
+            role="radiogroup"
+            aria-label="Length"
+            className="grid grid-cols-3 rounded-xl bg-soft"
+          >
+            {(
+              [
+                [0, "Whole mix"],
+                [30, "Ringtone 30 s"],
+                [40, "Ringtone 40 s"],
+              ] as const
+            ).map(([value, label]) => (
+              <Tile
+                key={value}
+                selected={ring === value}
+                disabled={running}
+                onClick={() => setRing(value)}
+              >
+                {label}
+              </Tile>
+            ))}
+          </div>
+          {ring > 0 && (
+            <div className="mt-1 text-hint text-muted">
+              Only the first {ring} seconds, with a soft fade-out. Save it, then
+              pick it as a ringtone in your phone&apos;s sound settings.
+            </div>
+          )}
         </div>
 
         <div>

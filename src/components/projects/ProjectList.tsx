@@ -1,5 +1,6 @@
 "use client";
 
+import { useBlobUrl } from "@/hooks/useBlobUrl";
 import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
   CustomerServiceFilled,
@@ -48,6 +49,13 @@ import {
 } from "@/lib/utils/format";
 import type { Category, Project, ProjectSummary } from "@/types";
 import { noteInAppNav } from "@/lib/back-stack";
+
+/** A stored picture (a video's cover), shown on the project's card. */
+function CoverImage({ blob }: { blob: Blob }) {
+  const url = useBlobUrl(blob);
+  // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+  return url ? <img src={url} alt="" className="h-full w-full object-cover" /> : null;
+}
 
 /** The note kept on a project after it was exported, until the user answers "did it download?". */
 function markExported(fileName: string) {
@@ -428,9 +436,13 @@ export default function ProjectList({
               <span
                 className={`flex min-w-0 items-center gap-2.5 ${categoryName(project.categoryId) ? "" : "pr-8"}`}
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-heading-lg leading-lg text-brand-text">
+                <span className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand/15 text-heading-lg leading-lg text-brand-text">
                   {project.kind === "video" ? (
-                    <VideoCameraFilled />
+                    s.thumb ? (
+                      <CoverImage blob={s.thumb} />
+                    ) : (
+                      <VideoCameraFilled />
+                    )
                   ) : (
                     <CustomerServiceFilled />
                   )}

@@ -7,7 +7,9 @@ import {
   BlockOutlined,
   SwitcherOutlined,
   GatewayOutlined,
+  BackwardOutlined,
   BorderOutlined,
+  CameraOutlined,
   CaretRightFilled,
   CompressOutlined,
   CopyOutlined,
@@ -23,6 +25,7 @@ import {
   PauseOutlined,
   PlusOutlined,
   RedoOutlined,
+  PauseCircleOutlined,
   RotateRightOutlined,
   ScissorOutlined,
   SlidersOutlined,
@@ -50,6 +53,7 @@ import LayersSheet, {
   LayersIcon,
   type LayerRow,
 } from "@/components/editor/LayersSheet";
+import { MAX_REVERSE_SECONDS } from "@/constants/limits";
 import { stackOf, zIndexes } from "@/lib/video/layers";
 import {
   AddAudioPanel,
@@ -60,6 +64,7 @@ import {
   MotionPanel,
   PipPanel,
   RatioPanel,
+  CoverPanel,
   TrackPanel,
   VoicePanel,
   OverlayPanel,
@@ -150,6 +155,10 @@ interface Props {
   onPlay: (from: number) => void;
   onPause: () => void;
   onSplit: (clip: Clip, at: number) => void;
+  /** Holds the picture still for a few seconds at this moment (seconds into the file). */
+  onFreeze: (clip: Clip, at: number) => void;
+  /** Replaces the clip with a copy that plays backwards. */
+  onReverse: (clip: Clip) => void;
   onTrim: (clip: Clip, start: number, end: number) => void;
   onOpenSheet: (clip: Clip) => void;
   onDuplicate: (clip: Clip) => void;
@@ -174,6 +183,17 @@ interface Props {
   /** The shape of the finished video, and how to change it. */
   ratio: VideoRatio;
   onRatio: (ratio: VideoRatio) => void;
+  /** Blurred background in the bars around the picture (instead of black). */
+  blur: boolean;
+  onBlur: (blur: boolean) => void;
+  /** The video's cover picture, and what can be done with it (a time is seconds into the finished video). */
+  cover?: Blob;
+  coverBusy: boolean;
+  onCover: (time: number) => void;
+  onSavePicture: (time: number) => void;
+  /** A picture from the gallery, to be the cover. */
+  onPickCover: (file: File) => void;
+  onClearCover: () => void;
   /** Videos on top of the main one (picture in picture). */
   pips: Pip[];
   onPips: (fn: (list: Pip[]) => Pip[], label: string) => void;
@@ -200,6 +220,8 @@ export default function VideoWorkspace({
   onPlay,
   onPause,
   onSplit,
+  onFreeze,
+  onReverse,
   onTrim,
   onOpenSheet,
   onDuplicate,
@@ -213,6 +235,14 @@ export default function VideoWorkspace({
   onTracks,
   onAddTrack,
   ratio,
+  blur,
+  onBlur,
+  cover,
+  coverBusy,
+  onCover,
+  onSavePicture,
+  onPickCover,
+  onClearCover,
   onRatio,
   pips,
   onPips,
@@ -1084,7 +1114,8 @@ export default function VideoWorkspace({
     | "blend"
     | "motion"
     | "addaudio"
-    | "voice";
+    | "voice"
+    | "cover";
   const [cropId, setCropId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [pipPanelKey, setPipPanelKey] = useState(0);
@@ -1744,6 +1775,8 @@ export default function VideoWorkspace({
           <RatioPanel
             value={ratio}
             onChange={onRatio}
+            blur={blur}
+            onBlur={onBlur}
             onClose={() => setPanel(null)}
           />
         ) : openPanel === "pip" && selectedPip ? (
@@ -1813,6 +1846,19 @@ export default function VideoWorkspace({
               if (clips.length === 0) return;
               showPanel("voice");
             }}
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "cover" ? (
+          <CoverPanel
+            cover={cover}
+            time={clamp(headT, 0, Math.max(0, total - 0.1))}
+            busy={coverBusy}
+            onUse={() => onCover(clamp(headT, 0, Math.max(0, total - 0.1)))}
+            onSave={() =>
+              onSavePicture(clamp(headT, 0, Math.max(0, total - 0.1)))
+            }
+            onPick={onPickCover}
+            onRemove={onClearCover}
             onClose={() => setPanel(null)}
           />
         ) : openPanel === "voice" ? (
@@ -2165,6 +2211,16 @@ export default function VideoWorkspace({
               alwaysTappable
             />
             <Tool
+              label="Cover"
+              icon={<CameraOutlined />}
+              onClick={() => {
+                setSelectedId(null);
+                setPanel({ kind: "cover", owner: null });
+              }}
+              off={locked || clips.length === 0}
+              active={!!cover}
+            />
+            <Tool
               label="Shape"
               icon={<BorderOutlined />}
               onClick={() => showPanel("ratio")}
@@ -2219,6 +2275,38 @@ export default function VideoWorkspace({
               }}
               off={locked || !selected}
               active={!!selected?.crop}
+            />
+            <Tool
+              label="Freeze"
+              icon={<PauseCircleOutlined />}
+              onClick={() => {
+                if (locked || !here) return;
+                pauseNow();
+                setSelectedId(null);
+                onFreeze(
+                  here.clip,
+                  here.clip.start + here.offset * clipSpeed(here.clip),
+                );
+              }}
+              off={locked || !here}
+              alwaysTappable
+            />
+            <Tool
+              label="Reverse"
+              icon={<BackwardOutlined />}
+              onClick={() => {
+                if (!selected) return;
+                if (selected.end - selected.start > MAX_REVERSE_SECONDS) {
+                  message.info(
+                    `Reverse works on clips up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this clip first.`,
+                  );
+                  return;
+                }
+                pauseNow();
+                onReverse(selected);
+              }}
+              off={locked || !selected}
+              alwaysTappable
             />
             <Tool
               label="Rotate"

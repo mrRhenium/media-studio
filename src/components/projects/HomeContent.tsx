@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { Alert, App, Badge, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import FilterDrawer from "@/components/projects/FilterDrawer";
 import NewProjectModal from "@/components/projects/NewProjectModal";
 import ProjectList from "@/components/projects/ProjectList";
@@ -25,6 +25,7 @@ import { createProject } from "@/lib/storage/projects";
 import type { ProjectKind } from "@/types";
 import { looksLikePrivateMode } from "@/lib/storage/space";
 import { noteInAppNav } from "@/lib/back-stack";
+import { sharedTypes } from "@/lib/shared-files";
 
 export default function HomeContent() {
   const router = useRouter();
@@ -53,7 +54,22 @@ export default function HomeContent() {
     });
   }, []);
 
-  async function newProject(kind: ProjectKind = "audio") {
+  // Files shared from the phone's Share menu start a new project with those files in it.
+  const sharedHandled = useRef(false);
+  useEffect(() => {
+    if (sharedHandled.current) return;
+    if (!new URLSearchParams(window.location.search).get("shared")) return;
+    sharedHandled.current = true;
+    window.history.replaceState(window.history.state, "", "/");
+    void sharedTypes().then((types) => {
+      if (types.length === 0) return;
+      const video = VIDEO_ENABLED && types.some((t) => t.startsWith("video/"));
+      void newProject(video ? "video" : "audio", true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+  }, []);
+
+  async function newProject(kind: ProjectKind = "audio", shared = false) {
     setCreating(true);
     try {
       const p = await createProject(
@@ -61,7 +77,9 @@ export default function HomeContent() {
         kind,
       );
       noteInAppNav();
-      router.push(`${kind === "video" ? "/video" : "/editor"}?id=${p.id}`);
+      router.push(
+        `${kind === "video" ? "/video" : "/editor"}?id=${p.id}${shared ? "&shared=1" : ""}`,
+      );
     } catch {
       setBroken(true);
       setCreating(false);
