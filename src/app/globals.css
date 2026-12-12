@@ -10,6 +10,8 @@
 :root {
   --brand: #ee6a1f;
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
+  --info: #3b82f6; /* the blue dot on a note that only explains something */
+  --info: #3b82f6; /* the blue dot on a note that only explains something */
   --danger: #e5484d; /* recording, errors and other things that need attention */
   --crop-frame: #ffffff; /* the crop box and its corner handles, drawn over a video picture */
   --sample-stage: #3a3a40; /* the grey behind a sample of text, standing in for a video picture */
@@ -303,6 +305,8 @@
   --color-brand-light: var(--brand-light);
   --color-brand-dark: var(--brand-dark);
   --color-brand-contrast: var(--brand-contrast);
+  --color-info: var(--info);
+  --color-info: var(--info);
   --color-danger: var(--danger);
   --color-crop-frame: var(--crop-frame);
   --color-crop-shade: var(--crop-shade);

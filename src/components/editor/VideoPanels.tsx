@@ -15,12 +15,32 @@ import {
   AlignRightOutlined,
   AudioMutedOutlined,
   AudioOutlined,
+  BgColorsOutlined,
+  BlockOutlined,
+  BorderOutlined,
   BoldOutlined,
   CameraOutlined,
   CustomerServiceOutlined,
+  DashboardOutlined,
   DeleteOutlined,
+  DownOutlined,
   DownloadOutlined,
+  DragOutlined,
+  ExperimentOutlined,
+  FontSizeOutlined,
+  GlobalOutlined,
+  InfoCircleOutlined,
   ItalicOutlined,
+  LineChartOutlined,
+  MessageOutlined,
+  PlayCircleOutlined,
+  ScissorOutlined,
+  SlidersOutlined,
+  SmileOutlined,
+  StarOutlined,
+  SwapOutlined,
+  ThunderboltOutlined,
+  VideoCameraOutlined,
   PictureOutlined,
   PlusOutlined,
   SoundOutlined,
@@ -86,11 +106,14 @@ const SPEED_CHIPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 const MAX_VOLUME = 2;
 
 /**
- * Frame shared by every panel that takes the toolbar's place: a title (and its current value) on the left,
- * Reset and Done on the right, then the controls. Reset is always there, greyed out while nothing has changed.
+ * Frame shared by every panel that takes the toolbar's place: a small icon tile, the title with a grey line under it
+ * (and its current value as a chip), Reset and Done on the right, then the controls. Reset is always there, greyed
+ * out while nothing has changed.
  */
 function Panel({
   title,
+  icon,
+  subtitle,
   value,
   hint,
   canReset,
@@ -99,7 +122,12 @@ function Panel({
   children,
 }: {
   title: string;
+  /** Goes in the rounded tile before the title. */
+  icon?: ReactNode;
+  /** The grey line under the title: what the panel is for. */
+  subtitle?: string;
   value?: string;
+  /** Replaces the subtitle while it has something more useful to say (the voice-over start time). */
   hint?: string;
   /** Leave out for a panel with nothing to put back (the sticker picker). */
   onReset?: () => void;
@@ -107,24 +135,40 @@ function Panel({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const line = hint ?? subtitle;
   return (
     <div className="flex flex-col gap-3 px-1 pb-1.5 pt-2">
-      <div className="flex items-center gap-2 border-b border-line pb-2.5">
-        <span className="text-section-title-sm font-bold">{title}</span>
-        {value && (
-          <span className="rounded-md bg-brand/15 px-2 py-0.5 text-card-meta font-semibold tabular-nums text-brand-text">
-            {value}
+      <div className="flex items-center gap-2.5 border-b border-line pb-2.5">
+        {icon && (
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
+            {icon}
           </span>
         )}
-        {hint && <span className="text-hint text-muted">{hint}</span>}
-        <div className="ml-auto flex items-center gap-1.5">
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-section-title-sm font-bold">
+              {title}
+            </span>
+            {value && (
+              <span className="shrink-0 rounded-md bg-brand/15 px-2 py-0.5 text-card-meta font-semibold tabular-nums text-brand-text">
+                {value}
+              </span>
+            )}
+          </span>
+          {line && (
+            <span className="block truncate text-sheet-subtitle text-muted">
+              {line}
+            </span>
+          )}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
           {onReset && (
             <button
               type="button"
               onClick={onReset}
               disabled={!canReset}
               aria-label={`Reset ${title.toLowerCase()}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-button-sm font-semibold text-muted enabled:hover:bg-fg/5 enabled:hover:text-fg disabled:opacity-40"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border-0 bg-transparent px-2.5 text-button-sm font-semibold text-muted enabled:hover:bg-fg/5 enabled:hover:text-fg disabled:opacity-40"
               style={{ cursor: canReset ? "pointer" : "not-allowed" }}
             >
               Reset
@@ -133,14 +177,51 @@ function Panel({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-brand px-3.5 text-button-sm font-bold text-brand-contrast"
-            style={{ boxShadow: "var(--shadow-card)" }}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border-0 px-4 text-button-sm font-bold text-brand-contrast"
+            style={{
+              background: "var(--brand-grad)",
+              boxShadow:
+                "0 4px 12px color-mix(in srgb, var(--brand) 28%, transparent)",
+            }}
           >
             Done
           </button>
         </div>
       </div>
       {children}
+    </div>
+  );
+}
+
+/** A small label with an icon, above a control. */
+function Field({
+  icon,
+  label,
+  children,
+}: {
+  icon?: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="flex items-center gap-1.5 text-field-label font-semibold">
+        {icon && <span className="text-muted">{icon}</span>}
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+/** A quiet card that explains something: a blue "i" in a round tile, then the words. */
+function Note({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.5 rounded-xl border border-line bg-soft px-2.5 py-2">
+      <span className="mt-px grid h-6 w-6 shrink-0 place-items-center rounded-full bg-info/15 text-hint text-info">
+        <InfoCircleOutlined />
+      </span>
+      <span className="min-w-0 text-hint text-muted">{children}</span>
     </div>
   );
 }
@@ -166,10 +247,10 @@ function Choice({
       disabled={disabled}
       aria-pressed={on}
       aria-label={label}
-      className={`h-9 min-w-0 shrink-0 cursor-pointer rounded-lg border px-3 text-button-sm font-semibold tabular-nums ${
+      className={`h-9 min-w-0 shrink-0 cursor-pointer rounded-xl border px-3 text-button-sm font-semibold tabular-nums ${
         on
           ? "border-brand bg-brand/15 text-brand-text"
-          : "border-line bg-surface text-fg"
+          : "border-line bg-soft text-fg"
       }`}
     >
       {children}
@@ -263,6 +344,9 @@ export function SpeedPanel({
   return (
     <Panel
       title="Speed"
+
+      icon={<DashboardOutlined />}
+      subtitle="Slower or faster playback"
       value={`${+value.toFixed(2)}×`}
       canReset={Math.abs(value - 1) > 0.001}
       onReset={() => set(1)}
@@ -316,6 +400,9 @@ export function VolumePanel({
   return (
     <Panel
       title="Volume"
+
+      icon={<SoundOutlined />}
+      subtitle="Make this clip louder or quieter"
       value={value === 0 ? "Muted" : `${Math.round(value * 100)}%`}
       canReset={Math.abs(value - 1) > 0.001}
       onReset={() => set(1)}
@@ -392,7 +479,8 @@ export function FadePanel({
   return (
     <Panel
       title="Fade"
-      hint="picture and sound"
+      icon={<LineChartOutlined />}
+      subtitle="Ease the picture and sound in and out"
       canReset={fin > 0 || fout > 0}
       onReset={() => {
         setFin(0);
@@ -438,6 +526,9 @@ export function FilterPanel({
   return (
     <Panel
       title="Filter"
+
+      icon={<BgColorsOutlined />}
+      subtitle="Give the clip a colour look"
       value={
         id === "none" ? undefined : FILTERS.find((f) => f.id === id)?.label
       }
@@ -566,6 +657,9 @@ export function AdjustPanel({
   return (
     <Panel
       title="Adjust"
+
+      icon={<SlidersOutlined />}
+      subtitle="Brightness, contrast and colour"
       canReset={flat(a) !== undefined}
       onReset={() => {
         setA(ZERO_ADJUST);
@@ -617,6 +711,9 @@ export function TransitionPanel({
   return (
     <Panel
       title="Transition"
+
+      icon={<SwapOutlined />}
+      subtitle="How this clip joins the next one"
       canReset={type !== "none"}
       onReset={() => pick("none", DEFAULT_TRANSITION)}
       onClose={onClose}
@@ -766,14 +863,7 @@ const SIZE_PRESETS: Array<[string, number]> = [
   ["Huge", 0.15],
 ];
 
-type TextTab =
-  | "look"
-  | "font"
-  | "size"
-  | "color"
-  | "stroke"
-  | "box"
-  | "style";
+type TextTab = "look" | "font" | "size" | "color" | "stroke" | "box" | "style";
 const TEXT_TABS: Array<{ id: TextTab; label: string }> = [
   { id: "look", label: "Look" },
   { id: "font", label: "Font" },
@@ -869,6 +959,10 @@ export function OverlayPanel({
   return (
     <Panel
       title={isText ? "Text" : "Sticker"}
+      icon={isText ? <FontSizeOutlined /> : <SmileOutlined />}
+      subtitle={
+        isText ? "Words on top of the video" : "A picture on top of the video"
+      }
       canReset={canReset}
       onReset={() =>
         set(
@@ -1177,7 +1271,12 @@ export function StickerPicker({
   onClose: () => void;
 }) {
   return (
-    <Panel title="Stickers" hint="Tap one to add it" onClose={onClose}>
+    <Panel
+      title="Stickers"
+      icon={<SmileOutlined />}
+      subtitle="Tap one to add it"
+      onClose={onClose}
+    >
       <div
         className="-mx-1 grid grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={{ gridAutoColumns: "2.75rem" }}
@@ -1245,6 +1344,8 @@ export function TrackPanel({
   return (
     <Panel
       title={track.voice ? "Voice-over" : "Music"}
+      icon={track.voice ? <AudioOutlined /> : <CustomerServiceOutlined />}
+      subtitle={track.voice ? "Your recorded voice" : "Sound under the video"}
       value={vol === 0 ? "Muted" : `${Math.round(vol * 100)}%`}
       canReset={Math.abs(vol - 1) > 0.001 || fin > 0 || fout > 0}
       onReset={() => {
@@ -1320,7 +1421,12 @@ export function AddAudioPanel({
     </button>
   );
   return (
-    <Panel title="Add audio" onClose={onClose}>
+    <Panel
+      title="Add audio"
+      icon={<CustomerServiceOutlined />}
+      subtitle="Music, a sound or your own voice"
+      onClose={onClose}
+    >
       <div className="flex gap-2">
         {card(<CustomerServiceOutlined />, "Music", "From your files", onMusic)}
         {card(<AudioOutlined />, "Voice-over", "Record with the mic", onVoice)}
@@ -1391,6 +1497,9 @@ export function CoverPanel({
   return (
     <Panel
       title="Cover"
+
+      icon={<PictureOutlined />}
+      subtitle="The picture that stands for the video"
       value={formatTime(time)}
       canReset={!!cover}
       onReset={onRemove}
@@ -1485,7 +1594,12 @@ export function SilencePanel({
   const plan = known ? planSilences(peaks, clip.start, clip.end, level) : null;
   const can = !!plan && plan.removed >= 0.2;
   return (
-    <Panel title="Cut silences" onClose={onClose}>
+    <Panel
+      title="Cut silences"
+      icon={<ScissorOutlined />}
+      subtitle="Remove the quiet gaps"
+      onClose={onClose}
+    >
       <div className="grid grid-cols-3 gap-1.5">
         {SILENCE_LEVELS.map((l) => (
           <Choice key={l.id} on={level === l.id} onClick={() => setLevel(l.id)}>
@@ -1497,10 +1611,10 @@ export function SilencePanel({
         {state === "listening" && !known
           ? "Listening to the clip…"
           : !plan
-          ? "This clip has no clear sound to work with."
-          : can
-            ? `Removes ${plan.removed.toFixed(1)} s of quiet in ${plan.gaps} place${plan.gaps === 1 ? "" : "s"} and splits the clip into ${plan.keep.length} parts.`
-            : "No pauses long enough to cut. Try Tight."}
+            ? "This clip has no clear sound to work with."
+            : can
+              ? `Removes ${plan.removed.toFixed(1)} s of quiet in ${plan.gaps} place${plan.gaps === 1 ? "" : "s"} and splits the clip into ${plan.keep.length} parts.`
+              : "No pauses long enough to cut. Try Tight."}
       </div>
       <button
         type="button"
@@ -1530,7 +1644,12 @@ export function RampPanel({
 }) {
   const ok = canRamp(clip);
   return (
-    <Panel title="Speed ramp" onClose={onClose}>
+    <Panel
+      title="Speed ramp"
+      icon={<ThunderboltOutlined />}
+      subtitle="Speed changes inside one clip"
+      onClose={onClose}
+    >
       <div className="grid grid-cols-4 gap-2">
         {RAMPS.map((r) => (
           <button
@@ -1592,6 +1711,8 @@ export function SubtitlesPanel({
   return (
     <Panel
       title="Subtitles"
+      icon={<MessageOutlined />}
+      subtitle="Add subtitles to your video"
       onClose={() => {
         if (auto) onCancelAuto();
         onClose();
@@ -1624,24 +1745,25 @@ export function SubtitlesPanel({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-[1fr_1fr] gap-2">
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="text-hint text-muted">Language</span>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                aria-label="Language of the speech"
-                className="h-10 min-w-0 rounded-lg border border-line bg-surface px-2 text-small text-fg"
-              >
-                {CAPTION_LANGUAGES.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-hint text-muted">Quality</span>
+          <div className="grid grid-cols-2 gap-3">
+            <Field icon={<GlobalOutlined />} label="Language">
+              <span className="relative block">
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  aria-label="Language of the speech"
+                  className="h-10 w-full min-w-0 cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-3 pr-8 text-small text-fg"
+                >
+                  {CAPTION_LANGUAGES.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <DownOutlined className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-hint text-muted" />
+              </span>
+            </Field>
+            <Field icon={<StarOutlined />} label="Quality">
               <div className="grid grid-cols-2 gap-1.5">
                 {CAPTION_MODELS.map((m) => (
                   <Choice
@@ -1653,21 +1775,20 @@ export function SubtitlesPanel({
                   </Choice>
                 ))}
               </div>
-            </div>
+            </Field>
           </div>
           <button
             type="button"
             onClick={() => onAuto({ model, language })}
-            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 text-button font-bold text-brand-contrast"
-            style={{ background: "var(--brand-grad)" }}
+            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand bg-brand/15 text-button font-bold text-brand-text"
           >
             <AudioOutlined />
             Make captions from speech
           </button>
-          <div className="-mt-1 text-hint text-muted">
-            Done on your phone. The first time it downloads a speech model ({size}),
-            then it works offline. Takes a while on long videos.
-          </div>
+          <Note>
+            Done on your phone. The first time it downloads a speech model (
+            {size}), then it works offline. Takes a while on long videos.
+          </Note>
           <div className="grid grid-cols-2 gap-2">
             <CoverButton
               icon={<UploadOutlined />}
@@ -1815,6 +1936,8 @@ export function VoicePanel({
   return (
     <Panel
       title="Voice-over"
+      icon={<AudioOutlined />}
+      subtitle="Record your voice while the video plays"
       value={recording ? formatTime(seconds, true) : undefined}
       hint={recording ? undefined : `starts at ${formatTime(startAt, true)}`}
       onClose={() => {
@@ -1957,6 +2080,9 @@ export function AnimPanel({
   return (
     <Panel
       title="Animate"
+
+      icon={<PlayCircleOutlined />}
+      subtitle="How it comes in and goes out"
       canReset={!!overlay.animIn || !!overlay.animOut}
       onReset={() => onCommit({ animIn: undefined, animOut: undefined })}
       onClose={onClose}
@@ -2092,7 +2218,11 @@ export function MotionPanel({
     setAt("end");
   };
   // The dots of the keyframe line, and where the playhead is on it.
-  const dots: Array<{ id: "start" | "end" | number; at: number; label: string }> = [
+  const dots: Array<{
+    id: "start" | "end" | number;
+    at: number;
+    label: string;
+  }> = [
     { id: "start", at: 0, label: "Start" },
     ...keys.map((k, i) => ({
       id: i,
@@ -2167,6 +2297,9 @@ export function MotionPanel({
   return (
     <Panel
       title="Motion"
+
+      icon={<DragOutlined />}
+      subtitle="Move it across the picture"
       value={
         last
           ? (PRESETS.find((p) => p.id === preset)?.label ?? "Custom")
@@ -2354,6 +2487,8 @@ export function PipPanel({
   return (
     <Panel
       title={image ? "Picture on top" : "Video on top"}
+      icon={<BlockOutlined />}
+      subtitle="Place and resize it on the picture"
       canReset={
         cur.x !== home.x ||
         cur.y !== home.y ||
@@ -2431,6 +2566,9 @@ export function BlendPanel({
   return (
     <Panel
       title="Blend"
+
+      icon={<ExperimentOutlined />}
+      subtitle="Mix it into the picture below"
       value={cur === "normal" ? undefined : label}
       canReset={cur !== "normal" || opacity !== 1}
       onReset={() => {
@@ -2554,6 +2692,9 @@ export function ChromaPanel({
   return (
     <Panel
       title="Green screen"
+
+      icon={<VideoCameraOutlined />}
+      subtitle="Remove one colour from the picture"
       value={on ? "On" : "Off"}
       canReset={on}
       onReset={() => {
@@ -2623,6 +2764,9 @@ export function RatioPanel({
   return (
     <Panel
       title="Video shape"
+
+      icon={<BorderOutlined />}
+      subtitle="Pick the shape of the whole video"
       value={value === "original" ? "Original" : value}
       canReset={value !== "original"}
       onReset={() => onChange("original")}
