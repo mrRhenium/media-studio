@@ -1,5 +1,7 @@
 import type { PlayItem, PlayPosition } from "@/lib/audio/player";
-import { NO_FX, fxAt, type EdgeFx } from "@/lib/video/fx";
+import { NO_FX, dissolveGain, fxAt, type EdgeFx } from "@/lib/video/fx";
+import { clipSpeed } from "@/lib/clip";
+import { pipFade, pipFileTime, pipLength, pipPose } from "@/lib/video/pip";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
 import type { AudioTrack, ClipCrop, Pip } from "@/types";
@@ -66,6 +68,8 @@ export class VideoPlayer {
   /** What each element is showing, so the turn and a transition can be put together into one transform. */
   private shown = new WeakMap<HTMLVideoElement, { look?: Look; fx: EdgeFx }>();
   private advancing = false;
+  /** During a cross-dissolve: the clip that is going out, still playing under the one that is coming in. */
+  private ghost: { el: HTMLVideoElement; item: PlayItem } | null = null;
   /** Music and voice-overs that play along with the clips. Set before `play`. */
   private tracks: AudioTrack[] = [];
   private buffers = new Map<string, Promise<AudioBuffer>>();
@@ -121,40 +125,72 @@ export class VideoPlayer {
     for (const pip of this.pips) {
       const el = this.pipEls.get(pip.id);
       if (!el) continue;
-      const len = pip.end - pip.start;
-      const active = t >= pip.at - 1e-3 && t < pip.at + len;
-      const host = el.parentElement;
-      if (host) host.style.visibility = active ? "visible" : "hidden";
-      // A picture only needs showing or hiding.
+      const active = t >= pip.at - 1e-3 && t < pip.at + pipLength(pip);
+      const win = el.closest<HTMLElement>("[data-pip-window]");
+      if (win) win.style.visibility = active ? "visible" : "hidden";
+      const host = el.closest<HTMLElement>("[data-pip-host]");
+      if (host) this.posePip(host, pip, t, playing);
+      // A picture only needs showing, hiding and posing.
       if (!(el instanceof HTMLVideoElement)) continue;
       if (!active) {
         if (!el.paused) el.pause();
         continue;
       }
-      const want = pip.start + Math.max(0, t - pip.at);
+      const want = pipFileTime(pip, t);
+      const speed = clipSpeed(pip);
+      const loud = pip.volume * pipFade(pip, t - pip.at);
       el.muted = pip.volume === 0;
-      el.volume = Math.min(1, pip.volume);
+      el.volume = Math.min(1, Math.max(0, loud));
       if (playing) {
         if (el.paused) {
           if (el.readyState > 0) el.currentTime = want;
-          el.playbackRate = 1;
+          this.pipRate(el, speed, speed);
           void el.play().catch(() => {});
         } else if (!el.seeking) {
           // Small differences are fixed by playing a little faster or slower (no jump in the picture or the
           // sound); only a big one is fixed by jumping.
           const drift = el.currentTime - want;
-          if (Math.abs(drift) > 1) el.currentTime = want;
-          else if (Math.abs(drift) > 0.08)
-            el.playbackRate = Math.min(1.15, Math.max(0.85, 1 - drift * 0.6));
-          else if (el.playbackRate !== 1) el.playbackRate = 1;
+          if (Math.abs(drift) > speed) el.currentTime = want;
+          else if (Math.abs(drift) > 0.08 * speed)
+            this.pipRate(
+              el,
+              speed,
+              speed * Math.min(1.15, Math.max(0.85, 1 - (drift / speed) * 0.6)),
+            );
+          else if (el.playbackRate !== speed) this.pipRate(el, speed, speed);
         }
       } else {
         if (!el.paused) el.pause();
-        if (el.playbackRate !== 1) el.playbackRate = 1;
         if (el.readyState > 0 && Math.abs(el.currentTime - want) > 0.03)
           el.currentTime = want;
       }
     }
+  }
+
+  /** Plays a window at `rate`. Like a clip, the pitch follows only a speed that was chosen. */
+  private pipRate(el: HTMLVideoElement, speed: number, rate: number) {
+    this.rate(el, rate);
+    if (speed === 1) el.preservesPitch = true;
+  }
+
+  /** The fade and the appear / disappear movement of a window at this moment. */
+  private posePip(host: HTMLElement, pip: Pip, t: number, playing: boolean) {
+    // The one being edited stays fully visible while paused, so it can be seen and placed.
+    const { alpha, pose } =
+      !playing && host.dataset.still === "true"
+        ? { alpha: 1, pose: null }
+        : pipPose(pip, t);
+    host.style.opacity = alpha < 0.999 ? String(alpha) : "";
+    const box = host.closest<HTMLElement>("[data-pip-frame]");
+    host.style.transform =
+      pose && box && (pose.scale !== 1 || pose.dx !== 0 || pose.dy !== 0)
+        ? `translate(${pose.dx * box.clientWidth}px, ${pose.dy * box.clientHeight}px) scale(${pose.scale})`
+        : "";
+  }
+
+  /** Puts the windows right again after something about them changed on screen. */
+  refreshPips() {
+    this.syncPips(this.lastT, this.playing);
   }
 
   private pausePips() {
@@ -351,7 +387,17 @@ export class VideoPlayer {
     g.translate(W / 2, H / 2);
     g.scale(look?.flip ? -1 : 1, 1);
     g.rotate(((look?.rotate ?? 0) * Math.PI) / 180);
-    g.drawImage(el, sx, sy, sw, sh, (-sw * k) / 2, (-sh * k) / 2, sw * k, sh * k);
+    g.drawImage(
+      el,
+      sx,
+      sy,
+      sw,
+      sh,
+      (-sw * k) / 2,
+      (-sh * k) / 2,
+      sw * k,
+      sh * k,
+    );
     g.restore();
     canvas.style.opacity = el.style.opacity || "1";
   }
@@ -378,7 +424,10 @@ export class VideoPlayer {
   }
 
   private show(el: HTMLVideoElement) {
-    for (const e of this.els) e.style.opacity = e === el ? "1" : "0";
+    for (const e of this.els) {
+      e.style.opacity = e === el ? "1" : "0";
+      e.style.zIndex = "";
+    }
   }
 
   /* ------------------------------ loading ----------------------------- */
@@ -532,6 +581,13 @@ export class VideoPlayer {
       v *= Math.min(1, Math.max(0, (t - item.start) / sp / fadeIn));
     if (fadeOut > 0)
       v *= Math.min(1, Math.max(0, (item.end - t) / sp / fadeOut));
+    // In a cross-dissolve the clip going out gets quieter while the one coming in gets louder.
+    const di = item.dissolveIn;
+    if (di && di.overlap > 0)
+      v *= dissolveGain(Math.max(0, (t - item.start) / sp) / di.overlap);
+    const dout = item.dissolveOut;
+    if (dout && dout.overlap > 0)
+      v *= dissolveGain(Math.max(0, (item.end - t) / sp) / dout.overlap);
     const gain = this.gains.get(el);
     if (gain) gain.gain.value = v;
     else el.volume = Math.min(1, v);
@@ -540,7 +596,13 @@ export class VideoPlayer {
   /* ----------------------------- playing ----------------------------- */
 
   /** Shows a still frame (no sound, no playing). Used to show the picture when nothing is playing. */
-  async preview(fileId: string, at: number, look?: Look): Promise<void> {
+  async preview(
+    fileId: string,
+    at: number,
+    look?: Look,
+    /** Inside a cross-dissolve: the clip that is going out (still under the picture, which is only partly there). */
+    under?: { fileId: string; at: number; look?: Look; alpha: number },
+  ): Promise<void> {
     this.stop();
     const run = ++this.run;
     this.ensure();
@@ -549,7 +611,19 @@ export class VideoPlayer {
     this.look(el, look);
     this.rate(el, 1);
     await this.load(el, fileId, at).catch(() => {});
-    if (run === this.run) this.show(el);
+    if (!under) {
+      if (run === this.run) this.show(el);
+      return;
+    }
+    const back = this.els[1 - this.cur];
+    this.look(back, under.look);
+    this.rate(back, 1);
+    await this.load(back, under.fileId, under.at).catch(() => {});
+    if (run !== this.run) return;
+    back.style.opacity = "1";
+    back.style.zIndex = "1";
+    el.style.opacity = String(under.alpha);
+    el.style.zIndex = "2";
   }
 
   /** Plays from the start, or from `from` seconds into the whole mix (to resume and to seek). */
@@ -560,19 +634,25 @@ export class VideoPlayer {
     const before: number[] = [];
     let skip = Math.max(0, from);
     let at = Math.max(0, from);
+    let lostUnder = false; // the clip before was skipped, so there is nothing for a dissolve to fade in over
     for (const item of items) {
       const sp = item.speed ?? 1;
       const length = (item.end - item.start) / sp;
       if (length <= 0.01) continue;
-      if (skip >= length) {
-        skip -= length;
+      // A clip is in charge of its length less what the next clip starts over (a cross-dissolve).
+      const slot = length - (item.dissolveOut?.overlap ?? 0);
+      if (skip >= slot) {
+        skip -= slot;
+        lostUnder = true;
         continue;
       }
+      const base = lostUnder ? { ...item, dissolveIn: undefined } : item;
+      lostUnder = false;
       list.push(
-        skip > 0 ? { ...item, start: item.start + skip * sp, fadeIn: 0 } : item,
+        skip > 0 ? { ...base, start: base.start + skip * sp, fadeIn: 0 } : base,
       );
       before.push(at);
-      at += length - skip;
+      at += slot - skip;
       skip = 0;
     }
     if (list.length === 0) return;
@@ -609,6 +689,16 @@ export class VideoPlayer {
     this.raf = requestAnimationFrame(() => this.frame(run));
   }
 
+  /** Puts a clip's transition effect (and fade) on the picture of `el`. */
+  private styleFx(el: HTMLVideoElement, item: PlayItem) {
+    const sp = item.speed ?? 1;
+    const r = (el.currentTime - item.start) / sp;
+    const length = (item.end - item.start) / sp;
+    const fx = fxAt(item, r, length);
+    el.style.opacity = String(fx.alpha);
+    this.look(el, this.shown.get(el)?.look, fx);
+  }
+
   /** Every screen frame: puts the transition effect on the picture that is playing. */
   private frame(run: number) {
     if (run !== this.run || !this.playing) return;
@@ -621,14 +711,18 @@ export class VideoPlayer {
     if (
       el &&
       item &&
-      (item.fxIn || item.fxOut || item.fadeIn > 0 || item.fadeOut > 0)
-    ) {
-      const sp = item.speed ?? 1;
-      const r = (el.currentTime - item.start) / sp;
-      const length = (item.end - item.start) / sp;
-      const fx = fxAt(item, r, length);
-      el.style.opacity = String(fx.alpha);
-      this.look(el, this.shown.get(el)?.look, fx);
+      (item.fxIn ||
+        item.fxOut ||
+        item.dissolveIn ||
+        item.fadeIn > 0 ||
+        item.fadeOut > 0)
+    )
+      this.styleFx(el, item);
+    const ghost = this.ghost;
+    if (ghost) {
+      this.styleFx(ghost.el, ghost.item);
+      this.setGain(ghost.el, ghost.item, ghost.el.currentTime);
+      if (el && item) this.setGain(el, item, el.currentTime);
     }
     this.raf = requestAnimationFrame(() => this.frame(run));
   }
@@ -641,14 +735,61 @@ export class VideoPlayer {
   }
 
   private tick(run: number) {
-    if (run !== this.run || this.advancing) return;
+    if (run !== this.run) return;
+    const ghost = this.ghost;
+    if (ghost) {
+      // The clip that went out under the new one: stopped when it reaches its end.
+      const t = ghost.el.currentTime;
+      if (
+        t >= ghost.item.end - 0.04 * (ghost.item.speed ?? 1) ||
+        ghost.el.ended
+      ) {
+        ghost.el.pause();
+        ghost.el.style.opacity = "0";
+        this.ghost = null;
+        this.preloadNext();
+      }
+    }
+    if (this.advancing) return;
     const el = this.els[this.cur];
     const item = this.queue[this.qi];
     if (!item) return;
     const t = el.currentTime;
     this.setGain(el, item, t);
-    if (t >= item.end - 0.04 * (item.speed ?? 1) || el.ended)
-      void this.advance(run);
+    const sp = item.speed ?? 1;
+    const overlap = item.dissolveOut?.overlap ?? 0;
+    if (
+      overlap > 0 &&
+      !this.ghost &&
+      this.queue[this.qi + 1] &&
+      t >= item.end - overlap * sp
+    ) {
+      void this.overlapNext(run);
+      return;
+    }
+    if (t >= item.end - 0.04 * sp || el.ended) void this.advance(run);
+  }
+
+  /** A cross-dissolve begins: the next clip starts playing over the end of this one, which keeps playing. */
+  private async overlapNext(run: number) {
+    this.advancing = true;
+    try {
+      const next = this.queue[this.qi + 1];
+      await this.preloading;
+      if (run !== this.run || !next) return;
+      const old = this.els[this.cur];
+      const other = this.els[1 - this.cur];
+      this.ghost = { el: old, item: this.queue[this.qi] };
+      this.qi++;
+      this.cur = 1 - this.cur;
+      old.style.zIndex = "1";
+      other.style.zIndex = "2";
+      other.style.opacity = "0"; // the dissolve raises it, every screen frame
+      this.setGain(other, next, next.start);
+      await other.play().catch(() => {});
+    } finally {
+      this.advancing = false;
+    }
   }
 
   private async advance(run: number) {
@@ -691,6 +832,8 @@ export class VideoPlayer {
     const shownEl = this.els[this.cur];
     if (shownEl && shownEl.style.opacity !== "0") shownEl.style.opacity = "1";
     this.advancing = false;
+    this.ghost = null;
+    for (const e of this.els) e.style.zIndex = "";
     const was = this.playing;
     this.playing = false;
     if (was) this.emit();

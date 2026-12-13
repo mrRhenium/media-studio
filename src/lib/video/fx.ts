@@ -1,6 +1,8 @@
+import { overlapAfter } from "@/lib/clip";
 import type {
   Clip,
   ClipTransition,
+  DissolveEase,
   FilterId,
   Overlay,
   OverlayAnim,
@@ -207,6 +209,7 @@ export const lookOf = (c: Clip) => ({
 /* ------------------------------ transitions ------------------------------ */
 
 export const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
+  { id: "dissolve", label: "Dissolve" },
   { id: "fade", label: "Fade" },
   { id: "zoom", label: "Zoom" },
   { id: "slide", label: "Slide" },
@@ -215,6 +218,37 @@ export const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
 export const MIN_TRANSITION = 0.2;
 export const MAX_TRANSITION = 1.5;
 export const DEFAULT_TRANSITION = 0.6;
+/** A dissolve is an overlap of two whole clips, so it can be longer than the other transitions. */
+export const DEFAULT_DISSOLVE = 1;
+export const MIN_DISSOLVE = 0.2;
+export const MAX_DISSOLVE = 3;
+
+export const DISSOLVE_EASES: Array<{ id: DissolveEase; label: string }> = [
+  { id: "linear", label: "Even" },
+  { id: "in", label: "Ease in" },
+  { id: "out", label: "Ease out" },
+  { id: "smooth", label: "Smooth" },
+];
+
+/** How far a dissolve has gone (0 to 1) after `p` of its length has passed (0 to 1). */
+export function dissolveProgress(p: number, ease: DissolveEase = "linear") {
+  const k = Math.min(1, Math.max(0, p));
+  if (ease === "in") return k * k;
+  if (ease === "out") return 1 - (1 - k) * (1 - k);
+  if (ease === "smooth") return k * k * (3 - 2 * k);
+  return k;
+}
+
+/** The sound of a dissolve: the clip going out and the clip coming in keep a steady loudness together. */
+export const dissolveGain = (p: number) =>
+  Math.sin((Math.min(1, Math.max(0, p)) * Math.PI) / 2);
+
+/** What a clip knows about a dissolve at its start (`In`: the clip before ends over it) or its end (`Out`). */
+export interface ItemDissolve {
+  /** Seconds the two clips overlap. */
+  overlap: number;
+  ease: DissolveEase;
+}
 
 /** How the end of one clip and the start of the next are changed at a transition. */
 export interface EdgeFx {
@@ -231,7 +265,7 @@ export const NO_FX: EdgeFx = { alpha: 1, scale: 1, dx: 0 };
  * the start of the next one from 1 to 0.
  */
 export function edgeFx(
-  type: TransitionType,
+  type: Exclude<TransitionType, "dissolve">,
   p: number,
   side: "out" | "in",
 ): EdgeFx {
@@ -254,7 +288,7 @@ export function transitionHalf(
 }
 
 export interface ItemFx {
-  type: TransitionType;
+  type: Exclude<TransitionType, "dissolve">;
   half: number;
 }
 
@@ -263,27 +297,50 @@ export function edgesOf(
   clips: Clip[],
   index: number,
   len: (c: Clip) => number,
-): { fxIn?: ItemFx; fxOut?: ItemFx } {
+): {
+  fxIn?: ItemFx;
+  fxOut?: ItemFx;
+  dissolveIn?: ItemDissolve;
+  dissolveOut?: ItemDissolve;
+} {
   const me = clips[index];
   const prev = clips[index - 1];
   const next = clips[index + 1];
-  const out: { fxIn?: ItemFx; fxOut?: ItemFx } = {};
-  if (me.transition && next)
-    out.fxOut = {
-      type: me.transition.type,
-      half: transitionHalf(me.transition, len(me), len(next)),
-    };
-  if (prev?.transition)
-    out.fxIn = {
-      type: prev.transition.type,
-      half: transitionHalf(prev.transition, len(prev), len(me)),
-    };
+  const out: ReturnType<typeof edgesOf> = {};
+  if (me.transition && next) {
+    if (me.transition.type === "dissolve") {
+      const overlap = overlapAfter(clips, index);
+      if (overlap > 0)
+        out.dissolveOut = { overlap, ease: me.transition.ease ?? "linear" };
+    } else
+      out.fxOut = {
+        type: me.transition.type,
+        half: transitionHalf(me.transition, len(me), len(next)),
+      };
+  }
+  if (prev?.transition) {
+    if (prev.transition.type === "dissolve") {
+      const overlap = overlapAfter(clips, index - 1);
+      if (overlap > 0)
+        out.dissolveIn = { overlap, ease: prev.transition.ease ?? "linear" };
+    } else
+      out.fxIn = {
+        type: prev.transition.type,
+        half: transitionHalf(prev.transition, len(prev), len(me)),
+      };
+  }
   return out;
 }
 
 /** The effect on a frame `r` seconds into a clip that lasts `length` seconds. */
 export function fxAt(
-  fx: { fxIn?: ItemFx; fxOut?: ItemFx; fadeIn?: number; fadeOut?: number },
+  fx: {
+    fxIn?: ItemFx;
+    fxOut?: ItemFx;
+    dissolveIn?: ItemDissolve;
+    fadeIn?: number;
+    fadeOut?: number;
+  },
   r: number,
   length: number,
 ): EdgeFx {
@@ -295,6 +352,13 @@ export function fxAt(
   if (fi > 0) fade *= Math.min(1, Math.max(0, r / fi));
   if (fo > 0) fade *= Math.min(1, Math.max(0, (length - r) / fo));
   if (fade < 1) out = { ...NO_FX, alpha: fade };
+  // A dissolve brings the clip in over the end of the one before it (which is still playing underneath).
+  const d = fx.dissolveIn;
+  if (d && d.overlap > 0 && r < d.overlap)
+    out = {
+      ...out,
+      alpha: out.alpha * dissolveProgress(r / d.overlap, d.ease),
+    };
   if (fx.fxIn && fx.fxIn.half > 0 && r < fx.fxIn.half) {
     out = edgeFx(fx.fxIn.type, 1 - r / fx.fxIn.half, "in");
   }
@@ -333,13 +397,14 @@ export const MIN_OVERLAY_SECONDS = 0.3;
 /** How long an appear / disappear animation lasts at most, in seconds (shorter for a short text). */
 export const ANIM_SECONDS = 0.5;
 
-export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> = [
-  { id: "fade", label: "Fade" },
-  { id: "pop", label: "Pop" },
-  { id: "slide", label: "Slide up" },
-  { id: "bounce", label: "Bounce" },
-  { id: "type", label: "Typing", text: true },
-];
+export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> =
+  [
+    { id: "fade", label: "Fade" },
+    { id: "pop", label: "Pop" },
+    { id: "slide", label: "Slide up" },
+    { id: "bounce", label: "Bounce" },
+    { id: "type", label: "Typing", text: true },
+  ];
 
 const easeInOut = (p: number) =>
   p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
@@ -600,7 +665,12 @@ export const TEXT_PRESETS: Array<{
   {
     id: "boxed",
     label: "Boxed",
-    patch: { ...TEXT_STYLE_RESET, box: true, boxColor: "#000000", boxOpacity: 0.62 },
+    patch: {
+      ...TEXT_STYLE_RESET,
+      box: true,
+      boxColor: "#000000",
+      boxOpacity: 0.62,
+    },
   },
   {
     id: "caption",

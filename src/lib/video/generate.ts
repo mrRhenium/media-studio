@@ -9,15 +9,16 @@ import {
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
+  QUALITY_VERY_HIGH,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
 } from "mediabunny";
-import { MAX_REVERSE_SECONDS } from "@/constants/limits";
+import { MAX_PHOTO_SECONDS, MAX_REVERSE_SECONDS } from "@/constants/limits";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
 
 /*
- * Small videos made from a clip, so the editor can treat them like any other clip: a frozen picture that lasts a
+ * Small videos made from a clip or a photo, so the editor can treat them like any other clip: a frozen picture that lasts a
  * few seconds, and a clip played backwards. Both are made on this device and saved as new files.
  */
 
@@ -46,11 +47,15 @@ async function openVideo(fileId: string) {
   return { input, track, width, height };
 }
 
-async function newVideoOutput(width: number, height: number) {
+async function newVideoOutput(
+  width: number,
+  height: number,
+  quality = QUALITY_HIGH,
+) {
   const format = new Mp4OutputFormat();
   const codec = await getFirstEncodableVideoCodec(
     format.getSupportedVideoCodecs(),
-    { width, height, quality: QUALITY_HIGH },
+    { width, height, quality },
   );
   if (!codec) throw new Error("This browser can't make this video.");
   const target = new BufferTarget();
@@ -58,7 +63,7 @@ async function newVideoOutput(width: number, height: number) {
   const canvas = new OffscreenCanvas(width, height);
   const g = canvas.getContext("2d");
   if (!g) throw new Error("Couldn't prepare the picture.");
-  const source = new CanvasSource(canvas, { codec, quality: QUALITY_HIGH });
+  const source = new CanvasSource(canvas, { codec, quality });
   output.addVideoTrack(source);
   return { format, output, target, canvas, g, source };
 }
@@ -84,10 +89,43 @@ export async function freezeFrameFile(opts: {
   out.g.drawImage(shot.canvas, 0, 0, width, height);
   await out.output.start();
   const frames = Math.max(2, Math.round(opts.seconds * FPS));
-  for (let i = 0; i < frames; i++)
-    await out.source.add(i / FPS, 1 / FPS);
+  for (let i = 0; i < frames; i++) await out.source.add(i / FPS, 1 / FPS);
   await out.output.finalize();
   return asFile(out.target, "Freeze frame.mp4");
+}
+
+/** Longest side of a photo clip: the largest size a video is saved at. */
+const PHOTO_MAX_SIDE = 1920;
+/** A photo does not move, so its file needs very few pictures (the export adds the rest). */
+const PHOTO_FPS = 2;
+
+/**
+ * A photo as a silent video that holds it still, so it can be a clip on the timeline like any other. The file is
+ * the longest a photo can be shown; the clip uses only as much of it as it needs.
+ */
+export async function photoClipFile(image: Blob, name: string): Promise<File> {
+  // Turns the picture upright first (phones store rotation beside the pixels).
+  const bmp = await createImageBitmap(image, {
+    imageOrientation: "from-image",
+  });
+  try {
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const width = even(bmp.width * scale);
+    const height = even(bmp.height * scale);
+    const out = await newVideoOutput(width, height, QUALITY_VERY_HIGH);
+    // See-through parts of a picture show black, the same as the bars round a video.
+    out.g.fillStyle = "#000";
+    out.g.fillRect(0, 0, width, height);
+    out.g.imageSmoothingQuality = "high";
+    out.g.drawImage(bmp, 0, 0, width, height);
+    await out.output.start();
+    for (let i = 0; i < MAX_PHOTO_SECONDS * PHOTO_FPS; i++)
+      await out.source.add(i / PHOTO_FPS, 1 / PHOTO_FPS);
+    await out.output.finalize();
+    return asFile(out.target, `${name}.mp4`);
+  } finally {
+    bmp.close();
+  }
 }
 
 /** The part `start`..`end` of a video, played backwards (picture and sound). */
@@ -141,7 +179,10 @@ export async function reverseVideoFile(opts: {
   const feedSound = async () => {
     if (!audio) return;
     try {
-      const buf = await decodeBlob(await getAudioBlob(opts.fileId), SAMPLE_RATE);
+      const buf = await decodeBlob(
+        await getAudioBlob(opts.fileId),
+        SAMPLE_RATE,
+      );
       const from = Math.max(0, Math.round(start * SAMPLE_RATE));
       const to = Math.min(buf.length, Math.round(end * SAMPLE_RATE));
       const n = Math.max(0, to - from);

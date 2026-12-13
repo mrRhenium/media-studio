@@ -1,5 +1,5 @@
 import { getAudioBlob } from "@/lib/storage/file-store";
-import type { ItemFx } from "@/lib/video/fx";
+import type { ItemDissolve, ItemFx } from "@/lib/video/fx";
 import { clipFilterCss } from "@/lib/video/fx";
 import { clipGain } from "@/lib/clip";
 import { RUMBLE_HZ } from "@/lib/audio/filter";
@@ -29,6 +29,9 @@ export interface PlayItem {
   /** Video only: what the start and end of the clip do at a transition. */
   fxIn?: ItemFx;
   fxOut?: ItemFx;
+  /** Video only: the clip before ends over this clip's start (dissolveIn), or the clip after starts over its end. */
+  dissolveIn?: ItemDissolve;
+  dissolveOut?: ItemDissolve;
 }
 
 /** What the player needs from a clip. */

@@ -24,4 +24,47 @@ export function shownSize(
 }
 
 /** The volume a clip plays at: its own setting, times the "even out volume" gain when that is on. */
-export const clipGain = (c: Pick<Clip, "volume" | "gain">) => c.volume * (c.gain ?? 1);
+export const clipGain = (c: Pick<Clip, "volume" | "gain">) =>
+  c.volume * (c.gain ?? 1);
+
+/** The longest a cross-dissolve can be, as a share of the shorter of its two clips (so no clip is covered whole). */
+const MAX_OVERLAP_SHARE = 0.4;
+
+/**
+ * How many seconds the next clip overlaps the end of clip `i` (a cross-dissolve), or 0. The next clip starts
+ * that long before this one ends and fades in over it.
+ */
+export function overlapAfter(clips: ReadonlyArray<Clip>, i: number): number {
+  const c = clips[i];
+  const next = clips[i + 1];
+  if (!next || c?.transition?.type !== "dissolve") return 0;
+  return Math.max(
+    0,
+    Math.min(
+      c.transition.duration,
+      MAX_OVERLAP_SHARE * Math.min(clipLength(c), clipLength(next)),
+    ),
+  );
+}
+
+/** The stretch of the video that clip `i` is in charge of: its length, less what the next clip overlaps. */
+export const slotLength = (clips: ReadonlyArray<Clip>, i: number) =>
+  clipLength(clips[i]) - overlapAfter(clips, i);
+
+/** Where each clip begins in the finished video, in seconds (cross-dissolves make clips start early). */
+export function clipStarts(clips: ReadonlyArray<Clip>): number[] {
+  const out: number[] = [];
+  let t = 0;
+  for (let i = 0; i < clips.length; i++) {
+    out.push(t);
+    t += slotLength(clips, i);
+  }
+  return out;
+}
+
+/** How long the whole video is, in seconds. */
+export function videoLength(clips: ReadonlyArray<Clip>): number {
+  let t = 0;
+  for (let i = 0; i < clips.length; i++) t += slotLength(clips, i);
+  return t;
+}

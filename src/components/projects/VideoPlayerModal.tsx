@@ -20,11 +20,18 @@ import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
 import { zIndexes } from "@/lib/video/layers";
 import VideoStage from "@/components/editor/VideoStage";
-import { clipLength, clipSpeed } from "@/lib/clip";
+import {
+  clipLength,
+  clipSpeed,
+  clipStarts,
+  overlapAfter,
+  slotLength,
+  videoLength,
+} from "@/lib/clip";
 import { clipToPlayItem } from "@/lib/audio/player";
 import { VideoPlayer } from "@/lib/video/player";
 import { canvasAspect } from "@/lib/video/ratio";
-import { edgesOf, lookOf } from "@/lib/video/fx";
+import { dissolveProgress, edgesOf, lookOf } from "@/lib/video/fx";
 import { formatTime } from "@/lib/utils/format";
 import type { Project } from "@/types";
 
@@ -77,16 +84,12 @@ function Body({ project, onExport }: Props & { project: Project }) {
     () => false,
   );
 
-  const lens = useMemo(() => clips.map(clipLength), [clips]);
-  const total = lens.reduce((a, b) => a + b, 0);
-  const starts = useMemo(
-    () =>
-      lens.reduce<number[]>(
-        (acc, _, i) => [...acc, i === 0 ? 0 : acc[i - 1] + lens[i - 1]],
-        [],
-      ),
-    [lens],
+  const lens = useMemo(
+    () => clips.map((_, i) => slotLength(clips, i)),
+    [clips],
   );
+  const total = useMemo(() => videoLength(clips), [clips]);
+  const starts = useMemo(() => clipStarts(clips), [clips]);
   const aspect = canvasAspect(clips, project.ratio);
   const z = useMemo(
     () => zIndexes(project.pips, overlays),
@@ -106,7 +109,22 @@ function Body({ project, onExport }: Props & { project: Project }) {
     if (!c) return;
     const into = Math.min(Math.max(0, t - starts[i]), lens[i]);
     player.syncPips(t, false);
-    void player.preview(c.fileId, c.start + into * clipSpeed(c), lookOf(c));
+    // Inside a cross-dissolve the clip before is still there, under this one.
+    const out = i > 0 ? clips[i - 1] : null;
+    const overlap = i > 0 ? overlapAfter(clips, i - 1) : 0;
+    void player.preview(
+      c.fileId,
+      c.start + into * clipSpeed(c),
+      lookOf(c),
+      out && into < overlap
+        ? {
+            fileId: out.fileId,
+            at: out.end - (overlap - into) * clipSpeed(out),
+            look: lookOf(out),
+            alpha: dissolveProgress(into / overlap, out.transition?.ease),
+          }
+        : undefined,
+    );
   };
   useEffect(() => {
     if (clips[0])

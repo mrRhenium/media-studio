@@ -1,4 +1,4 @@
-import { clipLength } from "@/lib/clip";
+import { videoLength } from "@/lib/clip";
 import type {
   Clip,
   FilterId,
@@ -446,7 +446,7 @@ export function applyTemplate(project: Project, t: Template, newId: () => string
     next.transition = t.transition && i < last ? { ...t.transition } : undefined;
     return next;
   });
-  const total = clips.reduce((s, c) => s + clipLength(c), 0);
+  const total = videoLength(clips);
   const mine: Overlay[] = t.items.flatMap((it) => {
     const { at, for: len, ...rest } = it;
     const start = Math.max(0, at < 0 ? total + at : at);

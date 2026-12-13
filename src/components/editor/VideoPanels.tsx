@@ -27,6 +27,7 @@ import {
   DownloadOutlined,
   DragOutlined,
   ExperimentOutlined,
+  FieldTimeOutlined,
   FontSizeOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
@@ -48,7 +49,11 @@ import {
 } from "@ant-design/icons";
 import { Slider } from "antd";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
-import { IMAGE_ACCEPT_ATTR } from "@/constants/limits";
+import {
+  IMAGE_ACCEPT_ATTR,
+  MAX_PHOTO_SECONDS,
+  PHOTO_SECONDS,
+} from "@/constants/limits";
 import { BLEND_GROUPS } from "@/lib/video/blend";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
@@ -72,10 +77,14 @@ import {
   DEFAULT_STICKER_SIZE,
   DEFAULT_STROKE_WIDTH,
   DEFAULT_TEXT_SIZE,
+  DEFAULT_DISSOLVE,
   DEFAULT_TRANSITION,
+  DISSOLVE_EASES,
   FILTERS,
+  MAX_DISSOLVE,
   MAX_STROKE_WIDTH,
   MAX_TRANSITION,
+  MIN_DISSOLVE,
   MIN_TRANSITION,
   STICKERS,
   TEXT_COLORS,
@@ -94,6 +103,7 @@ import type {
   ClipAdjust,
   ClipFilter,
   ClipTransition,
+  DissolveEase,
   Overlay,
   OverlayAnim,
   OverlayEnd,
@@ -247,7 +257,7 @@ function Choice({
       disabled={disabled}
       aria-pressed={on}
       aria-label={label}
-      className={`h-9 min-w-0 shrink-0 cursor-pointer rounded-xl border px-3 text-button-sm font-semibold tabular-nums ${
+      className={`h-9 min-w-0 shrink-0 cursor-pointer rounded-xl border px-2 text-button-sm font-semibold tabular-nums ${
         on
           ? "border-brand bg-brand/15 text-brand-text"
           : "border-line bg-soft text-fg"
@@ -449,6 +459,81 @@ export function VolumePanel({
           aria-label="Volume"
         />
       </Scale>
+    </Panel>
+  );
+}
+
+const PHOTO_CHIPS = [3, 5, 10, 15, 30, MAX_PHOTO_SECONDS];
+const MIN_PHOTO_SECONDS = 0.5;
+
+/** How long a photo stays on screen. */
+export function DurationPanel({
+  clip,
+  toMusic,
+  onChange,
+  onClose,
+}: {
+  clip: Clip;
+  /** The length that makes the video end with the music (missing = there is no music). */
+  toMusic?: number;
+  onChange: (seconds: number) => void;
+  onClose: () => void;
+}) {
+  const [seconds, setSeconds] = useState(clip.end - clip.start);
+  const set = (v: number) => {
+    const next = Math.min(MAX_PHOTO_SECONDS, Math.max(MIN_PHOTO_SECONDS, v));
+    setSeconds(next);
+    onChange(+next.toFixed(3));
+  };
+  const fits =
+    toMusic !== undefined &&
+    toMusic >= MIN_PHOTO_SECONDS &&
+    toMusic <= MAX_PHOTO_SECONDS;
+  return (
+    <Panel
+      title="Duration"
+      icon={<FieldTimeOutlined />}
+      subtitle="How long the photo shows"
+      value={`${seconds.toFixed(1)}s`}
+      canReset={Math.abs(seconds - PHOTO_SECONDS) > 0.01}
+      onReset={() => set(PHOTO_SECONDS)}
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-6 gap-1.5">
+        {PHOTO_CHIPS.map((v) => (
+          <Choice
+            key={v}
+            on={Math.abs(seconds - v) < 0.01}
+            onClick={() => set(v)}
+          >
+            {v}s
+          </Choice>
+        ))}
+      </div>
+      <Row label="Length" value={`${seconds.toFixed(1)}s`}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={MIN_PHOTO_SECONDS}
+          max={MAX_PHOTO_SECONDS}
+          step={0.5}
+          value={seconds}
+          tooltip={{ open: false }}
+          onChange={(v) => setSeconds(v)}
+          onChangeComplete={set}
+          aria-label="Photo length"
+        />
+      </Row>
+      {toMusic !== undefined && (
+        <button
+          type="button"
+          onClick={() => set(toMusic)}
+          disabled={!fits}
+          className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand bg-brand/15 text-button-sm font-bold text-brand-text disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <CustomerServiceOutlined />
+          Match the music
+        </button>
+      )}
     </Panel>
   );
 }
@@ -714,54 +799,88 @@ export function TransitionPanel({
   const [duration, setDuration] = useState(
     clip.transition?.duration ?? DEFAULT_TRANSITION,
   );
-  const make = (t: string, d: number): ClipTransition | undefined =>
+  const [ease, setEase] = useState<DissolveEase>(
+    clip.transition?.ease ?? "linear",
+  );
+  const dissolve = type === "dissolve";
+  const make = (
+    t: string,
+    d: number,
+    e: DissolveEase,
+  ): ClipTransition | undefined =>
     t === "none"
       ? undefined
-      : { type: t as ClipTransition["type"], duration: d };
-  const pick = (t: string, d: number) => {
+      : {
+          type: t as ClipTransition["type"],
+          duration: d,
+          ...(t === "dissolve" && e !== "linear" ? { ease: e } : {}),
+        };
+  const pick = (t: string, d: number, e = ease) => {
     setType(t);
     setDuration(d);
-    onChange(make(t, d));
+    onChange(make(t, d, e));
+  };
+  // A dissolve is an overlap of two clips, so it has its own usual length and a longer range.
+  const choose = (t: string) => {
+    if (t === "dissolve" && !dissolve) pick(t, DEFAULT_DISSOLVE);
+    else if (t !== "dissolve" && dissolve)
+      pick(t, Math.min(DEFAULT_TRANSITION, MAX_TRANSITION));
+    else pick(t, duration);
   };
   return (
     <Panel
       title="Transition"
-
       icon={<SwapOutlined />}
-      subtitle="How this clip joins the next one"
+      subtitle={
+        dissolve
+          ? "Blend into the next clip"
+          : "How this clip joins the next one"
+      }
       canReset={type !== "none"}
-      onReset={() => pick("none", DEFAULT_TRANSITION)}
+      onReset={() => pick("none", DEFAULT_TRANSITION, "linear")}
       onClose={onClose}
     >
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-5 gap-1.5">
         {[{ id: "none", label: "None" }, ...TRANSITIONS].map((t) => (
-          <Choice
-            key={t.id}
-            on={type === t.id}
-            onClick={() => pick(t.id, duration)}
-          >
+          <Choice key={t.id} on={type === t.id} onClick={() => choose(t.id)}>
             {t.label}
           </Choice>
         ))}
       </div>
       <Row
-        label="Length"
+        label={dissolve ? "Overlap" : "Length"}
         value={`${duration.toFixed(1)}s`}
         disabled={type === "none"}
       >
         <Slider
           className="player-slider !my-1.5"
-          min={MIN_TRANSITION}
-          max={MAX_TRANSITION}
+          min={dissolve ? MIN_DISSOLVE : MIN_TRANSITION}
+          max={dissolve ? MAX_DISSOLVE : MAX_TRANSITION}
           step={0.1}
           value={duration}
           disabled={type === "none"}
           tooltip={{ open: false }}
           onChange={(v) => setDuration(v)}
-          onChangeComplete={(v) => onChange(make(type, v))}
-          aria-label="Transition length"
+          onChangeComplete={(v) => onChange(make(type, v, ease))}
+          aria-label={dissolve ? "Dissolve overlap" : "Transition length"}
         />
       </Row>
+      {dissolve && (
+        <div className="grid grid-cols-4 gap-1.5">
+          {DISSOLVE_EASES.map((e) => (
+            <Choice
+              key={e.id}
+              on={ease === e.id}
+              onClick={() => {
+                setEase(e.id);
+                onChange(make(type, duration, e.id));
+              }}
+            >
+              {e.label}
+            </Choice>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }
@@ -2070,16 +2189,21 @@ const PRESETS: MotionPreset[] = [
 
 /** How a text or sticker appears and disappears: a short animation at its start and at its end. */
 export function AnimPanel({
-  overlay,
+  target,
   onCommit,
   onClose,
 }: {
-  overlay: Overlay;
-  onCommit: (patch: Partial<Overlay>) => void;
+  /** A text, a sticker, or a video or picture on top. */
+  target: Overlay | Pip;
+  onCommit: (patch: Pick<Overlay, "animIn" | "animOut">) => void;
   onClose: () => void;
 }) {
-  const isText = overlay.kind === "text";
-  const choices = ANIMS.filter((a) => !a.text || isText);
+  const onTop = "fileId" in target;
+  const isText = !onTop && target.kind === "text";
+  // A video or picture on top has its own Fade tool, so fading is not offered twice.
+  const choices = ANIMS.filter(
+    (a) => (!a.text || isText) && !(onTop && a.id === "fade"),
+  );
   const row = (
     title: string,
     value: OverlayAnim | undefined,
@@ -2109,14 +2233,14 @@ export function AnimPanel({
 
       icon={<PlayCircleOutlined />}
       subtitle="How it comes in and goes out"
-      canReset={!!overlay.animIn || !!overlay.animOut}
+      canReset={!!target.animIn || !!target.animOut}
       onReset={() => onCommit({ animIn: undefined, animOut: undefined })}
       onClose={onClose}
     >
-      {row("Appears", overlay.animIn, "animIn")}
-      {row("Disappears", overlay.animOut, "animOut")}
+      {row("Appears", target.animIn, "animIn")}
+      {row("Disappears", target.animOut, "animOut")}
       <div className="-mt-1 text-hint text-muted">
-        Play the video to see it. The text you are editing stays fully visible.
+        Play the video to see it. What you are editing stays fully visible while paused.
       </div>
     </Panel>
   );

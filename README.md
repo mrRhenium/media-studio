@@ -85,6 +85,7 @@ Video lives in the same app (`/video`, same editor screen as audio) but is **hid
 ### Video editor: video on top, green screen and motion
 
 - **Video on top** (`Project.pips`, the Overlay tool): a second video shown in a window over the main one, with its own lane on the timeline (drag to move, drag the ends to trim). Size, position, opacity and volume are in its Edit panel. The preview is `PipLayer.tsx` (one `<video>` per window, started, stopped and kept in step by `VideoPlayer.syncPips`); the export reads each window's frames with a `CanvasSink` and draws them between the main picture and the text, and mixes its sound in with the music.
+- **Clip tools on videos and pictures on top**: Split, Duplicate, Speed (video), Duration (picture), Volume, Filter, Adjust, Fade, Animate (pop, slide up, bounce), Crop, Rotate and Mirror, next to Edit, Green screen, Blend and Layers. The optional `Pip` fields have the same names as a clip's, so the clip's own panels work on them through `pipAsClip()` (`src/lib/video/pip.ts`). That file also holds the length on the timeline (`(end - start) / speed`), the moment in the file, and the fade and animation, shared by the preview (`syncPips`) and the export. A speed changes the pitch, as it does on a clip. Reverse, Freeze, Ramp and Silences are for timeline clips only.
 - **Green screen** (`Pip.chroma`): one colour of the window becomes see-through (`applyChromaKey` in `src/lib/video/fx.ts`, measured on colour only so shadows go too). The preview draws a keyed window on a canvas; the export runs the same function on the frame.
 - **Motion** (`Overlay.to`): a text or sticker moves smoothly from its own position, size and opacity to the last keyframe over the time it shows (`overlayAt`). The Motion panel has ready-made presets and sliders for where it ends.
 - Not built yet: automatic captions (needs a speech-to-text model).
@@ -136,3 +137,14 @@ Both are saved in a cookie (`fontsize4`, `fontfamily`, see `src/lib/appearance.t
 - **Templates** (`src/lib/video/templates.ts`, `TemplatesSheet.tsx`, More › Video): 21 ready-made looks in four groups (chips: All / Social / Business / Cinematic / Celebrate): Social (Reel intro, Travel diary, Quick cuts, Vlog, Food, Fitness, Music), Business (Clean caption, Product showcase, Corporate intro with a lower third, Announcement, Tutorial, Quote), Cinematic (Cinematic, Black & white, Retro camcorder, Movie trailer), Celebrate (Celebration, Wedding, Diwali, Graduation). A template sets the shape, bars, colour look, fill, transitions, an optional per-clip length and a few placeholder texts and stickers (ids start with `tpl-`, so applying another template replaces them). One undo step.
 - Not built: text-to-speech / AI voice, and background removal for people (each needs its own on-device model and a per-frame step in the preview and the export).
 
+
+### Cross-dissolve transition
+
+- **Transition › Dissolve** (on a clip that has another clip after it). Unlike Fade, Zoom and Slide, the next clip starts early, under the end of this one, and fades in over it, so the clips are both on screen and the video gets shorter by the overlap. Overlap 0.2 to 3 s (1 s to begin with), at most 40 % of the shorter clip, and a curve: Even, Ease in, Ease out, Smooth. The sound crossfades with equal loudness.
+- Time arithmetic lives in `src/lib/clip.ts` (`overlapAfter`, `slotLength`, `clipStarts`, `videoLength`): a clip's tile on the timeline is its own stretch (its length less the overlap). The preview (`player.ts`: `overlapNext`, `ghost`) plays both clips at once; the export (`export.ts`) draws the next clip over the end of this one and mixes the two sounds. Slicing the timeline (`slice.ts`) keeps a dissolve only between two pieces that still overlap.
+
+### Photos as clips
+
+- **Add** takes photos (JPG, PNG, WebP, GIF, AVIF) as well as videos. A photo becomes a 3 s clip, so trim, transitions, filters, texts, crop, music and export work on it like on any clip.
+- **Duration** (in place of Speed for a photo): 3 / 5 / 10 / 15 / 30 / 60 s, a slider from 0.5 to 60 s, and **Match the music**, which sets the photo so the video ends with the last music or voice-over.
+- On import the photo is turned upright, made at most 1920 px on its longer side and stored as a silent 60 s video at 2 frames a second (`photoClipFile` in `generate.ts`, `Clip.still`). The export draws a still clip at 30 frames a second. An animated GIF shows its first picture only.

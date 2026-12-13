@@ -1,4 +1,4 @@
-import { clipLength } from "@/lib/clip";
+import { videoLength } from "@/lib/clip";
 import { renderVideo, type VideoResolution } from "@/lib/video/export";
 import { stillTimeline } from "@/lib/video/slice";
 import type { Project } from "@/types";
@@ -17,7 +17,7 @@ export async function renderStill(
   resolution: VideoResolution,
   quality = 0.92,
 ): Promise<Blob> {
-  const total = project.clips.reduce((s, c) => s + clipLength(c), 0);
+  const total = videoLength(project.clips);
   if (total <= 0) throw new Error("There is nothing to take a picture of.");
   // The last moments are not a whole picture long; take the picture a little earlier.
   const at = Math.max(0, Math.min(time, total - 0.25));

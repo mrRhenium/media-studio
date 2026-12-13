@@ -1,6 +1,7 @@
+import { pipFileTime, pipLength, pipPose, pipShape } from "@/lib/video/pip";
 import { canvasBlend } from "@/lib/video/blend";
 import { stackOf } from "@/lib/video/layers";
-import { cornerRadius, keptAspect } from "@/lib/video/crop";
+import { cornerRadius } from "@/lib/video/crop";
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -17,7 +18,13 @@ import {
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
 } from "mediabunny";
-import { clipGain, clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import {
+  clipGain,
+  clipLength,
+  clipSpeed,
+  shownSize,
+  videoLength,
+} from "@/lib/clip";
 import { HighPass } from "@/lib/audio/filter";
 import { getAudioBlob } from "@/lib/storage/file-store";
 import {
@@ -25,9 +32,11 @@ import {
   applyFxToPixels,
   clipFilterCss,
   clipFx,
+  dissolveGain,
   drawOverlay,
   edgesOf,
   fxAt,
+  type EdgeFx,
   overlayActive,
   overlayAt,
   applyChromaKey,
@@ -61,7 +70,9 @@ const DECLICK_SECONDS = 0.005;
 /** Gain for a tiny fade at both edges of a sound `length` seconds long, at `time` seconds into it. */
 const declick = (time: number, length: number) => {
   const edge = Math.min(DECLICK_SECONDS, length / 2);
-  return edge > 0 ? Math.max(0, Math.min(1, time / edge, (length - time) / edge)) : 1;
+  return edge > 0
+    ? Math.max(0, Math.min(1, time / edge, (length - time) / edge))
+    : 1;
 };
 
 /** Keeps a sample inside -1..1 by bending loud peaks smoothly instead of cutting them flat (which crackles). */
@@ -162,10 +173,14 @@ export const MAX_TRACK_SECONDS = 20 * 60;
 
 /** Decodes the music and gives back a function that adds its sound to a stretch of the finished video's sound. */
 async function prepareTracks(
-  tracks: Array<AudioTrack & { optional?: boolean }>,
+  tracks: Array<AudioTrack & { optional?: boolean; speed?: number }>,
   check: () => void,
 ) {
-  const parts: Array<{ t: AudioTrack; a: Float32Array; b: Float32Array }> = [];
+  const parts: Array<{
+    t: AudioTrack & { speed?: number };
+    a: Float32Array;
+    b: Float32Array;
+  }> = [];
   for (const t of tracks) {
     if (t.end - t.start <= 0.01) continue;
     check();
@@ -187,7 +202,9 @@ async function prepareTracks(
   /** Adds the music to samples `from` .. `from + n` of the finished sound. */
   return (l: Float32Array, r: Float32Array, from: number, n: number) => {
     for (const { t, a, b } of parts) {
-      const len = t.end - t.start;
+      // A faster video on top gets through its sound sooner (and higher), like a clip.
+      const speed = clipSpeed(t);
+      const len = (t.end - t.start) / speed;
       const fi = Math.min(t.fadeIn, len / 2);
       const fo = Math.min(t.fadeOut, len / 2);
       const at = Math.round(t.at * SAMPLE_RATE);
@@ -197,15 +214,19 @@ async function prepareTracks(
       const hi = Math.min(from + n, at + count);
       for (let j = lo; j < hi; j++) {
         const o = j - at;
-        const i = src + o;
+        // Between two samples of the file the sound is blended from both (only needed at another speed).
+        const pos = src + o * speed;
+        const i = Math.floor(pos);
         if (i >= a.length) break;
+        const i1 = Math.min(a.length - 1, i + 1);
+        const f = pos - i;
         const time = o / SAMPLE_RATE;
         let g = Math.max(0, t.volume) * declick(time, len);
         if (fi > 0) g *= Math.min(1, time / fi);
         if (fo > 0) g *= Math.min(1, (len - time) / fo);
         const k = j - from;
-        l[k] += a[i] * g;
-        r[k] += b[i] * g;
+        l[k] += (a[i] + (a[i1] - a[i]) * f) * g;
+        r[k] += (b[i] + (b[i1] - b[i]) * f) * g;
       }
     }
   };
@@ -250,6 +271,24 @@ async function decodeGif<T>(
 
 const aborted = () => new DOMException("Export canceled", "AbortError");
 
+/** Frames per second a photo clip is drawn at. */
+const STILL_FPS = 30;
+
+/** The pictures of a photo clip: the same one, `STILL_FPS` times for every second it shows. */
+async function* stillFrames(sink: CanvasSink, clip: Clip) {
+  const shot = await sink.getCanvas(clip.start);
+  if (!shot) return;
+  const speed = clipSpeed(clip);
+  const step = speed / STILL_FPS; // in the file's own time
+  const count = Math.max(1, Math.round((clip.end - clip.start) / step));
+  for (let i = 0; i < count; i++)
+    yield {
+      canvas: shot.canvas,
+      timestamp: clip.start + i * step,
+      duration: step,
+    };
+}
+
 /**
  * Makes one MP4 from the clips, in order, with their cuts, volume and fades. Runs on this device with the
  * browser's own video encoder, so nothing is uploaded. Video frames and sound are produced side by side.
@@ -262,7 +301,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
     );
   const { width, height } = outputSize(clips, opts.resolution, opts.ratio);
   const quality = new Quality(opts.quality);
-  const total = clips.reduce((s, c) => s + clipLength(c), 0);
+  const total = videoLength(clips);
 
   const format = new Mp4OutputFormat();
   const videoCodec = audioOnly
@@ -356,6 +395,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       still?: CanvasImageSource;
       /** An animated picture (a GIF): every frame already sized, and when each one starts (seconds). */
       anim?: { frames: CanvasImageSource[]; starts: number[]; total: number };
+      /** The size it is drawn at, before it is turned. */
       w: number;
       h: number;
       /** The kept part of each read frame, when the video on top is cropped. */
@@ -367,8 +407,12 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   // A cropped window reads the whole picture bigger, so its kept part fills the window.
   const pipSize = (pip: Pip) => {
     const c = pip.crop;
-    const w = even(pip.width * width);
-    const h = even(w / keptAspect(pip.aspect, c));
+    // The window's size on screen; a picture turned a quarter is drawn lying the other way round in it.
+    const winW = even(pip.width * width);
+    const winH = even(winW / pipShape(pip));
+    const sideways = pip.rotate === 90 || pip.rotate === 270;
+    const w = sideways ? winH : winW;
+    const h = sideways ? winW : winH;
     if (!c) return { w, h, readW: w, readH: h };
     const fullW = w / c.w;
     const fullH = h / c.h;
@@ -392,17 +436,19 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       if (pip.kind === "image") {
         const { w, h, readW, readH, cut } = pipSize(pip);
         const blob = await getAudioBlob(pip.fileId);
-        // Sizes one decoded picture (and cuts / keys it) the way the picture on top is drawn.
+        // Sizes one decoded picture (and cuts / keys / colours it) the way the picture on top is drawn.
+        const tint = clipFilterCss(pip) && !nativeFilter;
         const shape = (bmp: ImageBitmap): CanvasImageSource => {
-          if (!pip.chroma && !cut) return bmp;
+          if (!pip.chroma && !cut && !tint) return bmp;
           const keyed = new OffscreenCanvas(w, h);
           const kg = keyed.getContext("2d", { willReadFrequently: true });
           if (!kg) return bmp;
           if (cut) kg.drawImage(bmp, cut.x, cut.y, cut.w, cut.h, 0, 0, w, h);
           else kg.drawImage(bmp, 0, 0, w, h);
-          if (pip.chroma) {
+          if (pip.chroma || tint) {
             const px = kg.getImageData(0, 0, w, h);
-            applyChromaKey(px.data, pip.chroma);
+            if (pip.chroma) applyChromaKey(px.data, pip.chroma);
+            if (tint) applyFxToPixels(px.data, clipFx(pip));
             kg.putImageData(px, 0, 0);
           }
           bmp.close();
@@ -442,12 +488,18 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         cut,
       });
     }
-    let offset = 0;
-    for (const [clipIndex, clip] of clips.entries()) {
+    /** Everything needed to draw one clip's pictures: how its picture sits on the canvas, and `paint`. */
+    interface ClipDraw {
+      clip: Clip;
+      speed: number;
+      length: number;
+      sink: CanvasSink;
+      /** Draws one decoded picture of the clip onto the output canvas, with a transition's effect on it. */
+      paint: (picture: CanvasImageSource, fx: EdgeFx) => void;
+    }
+    const openDraw = async (clip: Clip): Promise<ClipDraw> => {
       const speed = clipSpeed(clip);
       const length = clipLength(clip);
-      const sourceLength = clip.end - clip.start;
-      const edges = edgesOf(clips, clipIndex, clipLength);
       const css = clipFilterCss(clip);
       const fxParams = clipFx(clip);
       let scratch: OffscreenCanvas | null = null;
@@ -495,22 +547,8 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         height: readH,
         fit: "fill",
       });
-      let last = -1;
-      for await (const frame of sink.canvases(clip.start, clip.end)) {
-        check();
-        const into = Math.max(0, frame.timestamp - clip.start);
-        if (into >= sourceLength) break;
-        const rel = into / speed;
-        const ts = offset + rel;
-        if (ts <= last) continue;
-        const fx = fxAt(
-          { ...edges, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
-          rel,
-          length,
-        );
-        g.fillStyle = "#000";
-        g.fillRect(0, 0, width, height);
-        let picture = frame.canvas as CanvasImageSource;
+      const paint = (shot: CanvasImageSource, fx: EdgeFx) => {
+        let picture = shot;
         let from = cut;
         if (css && !nativeFilter) {
           scratch ??= new OffscreenCanvas(drawW, drawH);
@@ -578,6 +616,68 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         }
         g.drawImage(picture, ...from, -drawW / 2, -drawH / 2, drawW, drawH);
         g.restore();
+      };
+      return { clip, speed, length, sink, paint };
+    };
+    let offset = 0;
+    let last = -1; // when the last picture was added (a picture is never added twice)
+    let carry: ClipDraw | null = null; // the next clip, when the clip before already had to read it
+    for (const [clipIndex, clip] of clips.entries()) {
+      const draw = carry ?? (await openDraw(clip));
+      carry = null;
+      const { speed, length, sink } = draw;
+      const sourceLength = clip.end - clip.start;
+      const edges = edgesOf(clips, clipIndex, clipLength);
+      // A clip that a cross-dissolve starts over: its first pictures were already drawn, under the end of the
+      // clip before, so it carries on from where the dissolve is over.
+      const dissolved = edges.dissolveIn?.overlap ?? 0;
+      // A cross-dissolve at the end: the next clip is drawn over this one for the last `overlap` seconds.
+      const overlap = edges.dissolveOut?.overlap ?? 0;
+      const upcoming = overlap > 0 ? clips[clipIndex + 1] : undefined;
+      const upcomingEdges = upcoming
+        ? edgesOf(clips, clipIndex + 1, clipLength)
+        : undefined;
+      let upcomingDraw: ClipDraw | null = null;
+      // A photo's file has hardly any pictures, so its one picture is given out at the normal frame rate
+      // (texts, motion and transitions over it have to move smoothly).
+      const frames = clip.still
+        ? stillFrames(sink, clip)
+        : sink.canvases(clip.start, clip.end);
+      for await (const frame of frames) {
+        check();
+        const into = Math.max(0, frame.timestamp - clip.start);
+        if (into >= sourceLength) break;
+        const rel = into / speed;
+        const ts = offset + rel;
+        if (rel < dissolved - 1e-6 || ts <= last) continue;
+        const fx = fxAt(
+          { ...edges, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
+          rel,
+          length,
+        );
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, width, height);
+        draw.paint(frame.canvas as CanvasImageSource, fx);
+        if (upcoming && rel >= length - overlap - 1e-6) {
+          upcomingDraw ??= await openDraw(upcoming);
+          const relNext = rel - (length - overlap);
+          const shot = await upcomingDraw.sink.getCanvas(
+            upcoming.start + relNext * upcomingDraw.speed,
+          );
+          if (shot)
+            upcomingDraw.paint(
+              shot.canvas as CanvasImageSource,
+              fxAt(
+                {
+                  ...upcomingEdges,
+                  fadeIn: upcoming.fadeIn,
+                  fadeOut: upcoming.fadeOut,
+                },
+                relNext,
+                upcomingDraw.length,
+              ),
+            );
+        }
         // Videos, pictures, texts and stickers on top, from the back to the front (the same order as on screen).
         for (const layer of stack) {
           if (layer.kind === "overlay") {
@@ -586,7 +686,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             continue;
           }
           const pip = layer.item;
-          if (ts < pip.at || ts >= pip.at + (pip.end - pip.start)) continue;
+          if (ts < pip.at || ts >= pip.at + pipLength(pip)) continue;
           const reader = pipReaders.get(pip.id);
           if (!reader) continue;
           let src: CanvasImageSource;
@@ -602,13 +702,17 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
               k++;
             src = reader.anim.frames[k];
           } else {
-            const shot = await reader.sink?.getCanvas(
-              pip.start + (ts - pip.at),
-            );
+            const shot = await reader.sink?.getCanvas(pipFileTime(pip, ts));
             if (!shot) continue;
             src = shot.canvas as CanvasImageSource;
           }
-          if ((pip.chroma || reader.cut) && !reader.still && !reader.anim) {
+          const css = clipFilterCss(pip);
+          const tint = css && !nativeFilter;
+          if (
+            (pip.chroma || reader.cut || tint) &&
+            !reader.still &&
+            !reader.anim
+          ) {
             reader.scratch ??= new OffscreenCanvas(reader.w, reader.h);
             const sg = reader.scratch.getContext("2d", {
               willReadFrequently: true,
@@ -629,19 +733,29 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
                   reader.h,
                 );
               else sg.drawImage(src, 0, 0, reader.w, reader.h);
-              if (pip.chroma) {
+              if (pip.chroma || tint) {
                 const px = sg.getImageData(0, 0, reader.w, reader.h);
-                applyChromaKey(px.data, pip.chroma);
+                if (pip.chroma) applyChromaKey(px.data, pip.chroma);
+                if (tint) applyFxToPixels(px.data, clipFx(pip));
                 sg.putImageData(px, 0, 0);
               }
               src = reader.scratch;
             }
           }
+          // Its fade and its way in or out, the same as in the preview.
+          const { alpha, pose } = pipPose(pip, ts);
           g.save();
-          g.globalAlpha = pip.opacity;
+          g.globalAlpha = pip.opacity * alpha;
           g.globalCompositeOperation = canvasBlend(pip.blend);
-          const left = pip.x * width - reader.w / 2;
-          const top = pip.y * height - reader.h / 2;
+          g.translate(
+            (pip.x + pose.dx) * width,
+            (pip.y + pose.dy) * height,
+          );
+          g.scale(pose.scale * (pip.flip ? -1 : 1), pose.scale);
+          g.rotate(((pip.rotate ?? 0) * Math.PI) / 180);
+          if (css && nativeFilter) g.filter = css;
+          const left = -reader.w / 2;
+          const top = -reader.h / 2;
           if (pip.crop?.round) {
             g.beginPath();
             g.roundRect(
@@ -653,13 +767,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             );
             g.clip();
           }
-          g.drawImage(
-            src,
-            left,
-            top,
-            reader.w,
-            reader.h,
-          );
+          g.drawImage(src, left, top, reader.w, reader.h);
           g.restore();
         }
         await opts.onFrame?.(canvas);
@@ -672,7 +780,8 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         videoDone = offset + rel;
         report();
       }
-      offset += length;
+      carry = upcomingDraw;
+      offset += length - overlap;
       videoDone = offset;
       report();
     }
@@ -695,8 +804,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             end: p.end,
             at: p.at,
             volume: p.volume,
-            fadeIn: 0,
-            fadeOut: 0,
+            speed: p.speed,
+            fadeIn: p.fadeIn ?? 0,
+            fadeOut: p.fadeOut ?? 0,
             optional: true,
           })),
       ],
@@ -730,29 +840,49 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       await audioSource?.add(buffer);
     };
     let offset = 0;
-    for (const clip of clips) {
+    // The end of the clip before, when the next clip starts over it (a cross-dissolve): it is mixed into the
+    // start of this clip instead of being sent on its own.
+    let carry: { l: Float32Array; r: Float32Array } | null = null;
+    for (const [clipIndex, clip] of clips.entries()) {
       const speed = clipSpeed(clip);
       const length = clipLength(clip);
       const samples = Math.round(length * SAMPLE_RATE);
+      const edges = edgesOf(clips, clipIndex, clipLength);
+      const dissolveIn = edges.dissolveIn?.overlap ?? 0;
+      const dissolveOut = edges.dissolveOut?.overlap ?? 0;
+      // The part that the next clip starts over is held back; only the rest is sent from here.
+      const slotSamples = samples - Math.round(dissolveOut * SAMPLE_RATE);
       const fadeIn = Math.min(clip.fadeIn, length / 2);
       const fadeOut = Math.min(clip.fadeOut, length / 2);
       const gainAt = (t: number) => {
         let v = clipGain(clip) * declick(t, length);
         if (fadeIn > 0) v *= Math.min(1, t / fadeIn);
         if (fadeOut > 0) v *= Math.min(1, (length - t) / fadeOut);
+        // In a dissolve this clip comes in (or goes out) while the other one goes out (or comes in).
+        if (dissolveIn > 0 && t < dissolveIn) v *= dissolveGain(t / dissolveIn);
+        if (dissolveOut > 0 && length - t < dissolveOut)
+          v *= dissolveGain((length - t) / dissolveOut);
         return Math.max(0, v);
       };
       const chunk = CHUNK_SECONDS * SAMPLE_RATE;
       let L = new Float32Array(chunk);
       let R = new Float32Array(chunk);
+      if (carry) {
+        L.set(carry.l.subarray(0, chunk));
+        R.set(carry.r.subarray(0, chunk));
+        carry = null;
+      }
       let chunkStart = 0; // first output sample held in L/R
       const hp = clip.clean
         ? [new HighPass(SAMPLE_RATE), new HighPass(SAMPLE_RATE)]
         : null;
 
       const flushUpTo = async (index: number) => {
-        // Sends every full chunk that ends at or before `index`.
-        while (index >= chunkStart + chunk) {
+        // Sends every full chunk that ends at or before `index` (and is not part of what the next clip starts over).
+        while (
+          index >= chunkStart + chunk &&
+          chunkStart + chunk <= slotSamples
+        ) {
           await send(L, R, chunk);
           audioDone = offset + (chunkStart + chunk) / SAMPLE_RATE;
           report();
@@ -805,10 +935,20 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
               vb = b[i0] + (b[i1] - b[i0]) * f;
             }
             if (j >= chunkStart + chunk) await flushUpTo(j);
+            if (j - chunkStart >= L.length) {
+              // The held-back end of the clip is longer than what is left of the chunk: make room for all of it.
+              const room = samples - chunkStart;
+              const bigL = new Float32Array(room);
+              const bigR = new Float32Array(room);
+              bigL.set(L);
+              bigR.set(R);
+              L = bigL;
+              R = bigR;
+            }
             const gain = gainAt(t);
             const k = j - chunkStart;
-            L[k] = (hp ? hp[0].process(va) : va) * gain;
-            R[k] = (hp ? hp[1].process(vb) : vb) * gain;
+            L[k] += (hp ? hp[0].process(va) : va) * gain;
+            R[k] += (hp ? hp[1].process(vb) : vb) * gain;
           }
           if (src.length > 0) {
             prevA = a[lastPos];
@@ -818,10 +958,23 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         }
       }
       // Send what is left (zeros where there was no sound), so this clip is exactly as long as its picture.
-      await flushUpTo(samples - 1);
-      const rest = samples - chunkStart;
+      await flushUpTo(slotSamples - 1);
+      const rest = slotSamples - chunkStart;
+      if (dissolveOut > 0) {
+        // Keep the end that the next clip starts over (the sound may have stopped short of it: zeros).
+        const room = samples - chunkStart;
+        const grown = (a: Float32Array) => {
+          const b = new Float32Array(room);
+          b.set(a.subarray(0, Math.min(a.length, room)));
+          return b;
+        };
+        carry = {
+          l: grown(L).slice(rest, room),
+          r: grown(R).slice(rest, room),
+        };
+      }
       if (rest > 0) await send(L, R, rest);
-      offset += length;
+      offset += length - dissolveOut;
       audioDone = offset;
       report();
     }

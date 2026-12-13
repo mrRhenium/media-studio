@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { applyChromaKey } from "@/lib/video/fx";
-import { keptAspect, roundedCorners } from "@/lib/video/crop";
+import { applyChromaKey, clipFilterCss } from "@/lib/video/fx";
+import { roundedCorners } from "@/lib/video/crop";
+import { pipShape } from "@/lib/video/pip";
 import type { VideoPlayer } from "@/lib/video/player";
 import type { Pip } from "@/types";
 
@@ -81,7 +82,8 @@ export default function PipLayer({
         const vw = isVideo ? v.videoWidth : v.naturalWidth;
         const vh = isVideo ? v.videoHeight : v.naturalHeight;
         if (!vw || (isVideo ? v.readyState < 2 : !v.complete)) continue;
-        if (v.parentElement?.style.visibility === "hidden") continue;
+        const win = v.closest<HTMLElement>("[data-pip-window]");
+        if (win?.style.visibility === "hidden") continue;
         // A still picture is keyed once, and again only when the green screen settings change.
         const sig = JSON.stringify(p.chroma);
         if (!isVideo && c.dataset.sig === sig) continue;
@@ -110,6 +112,11 @@ export default function PipLayer({
     return () => cancelAnimationFrame(raf);
   }, [keyed]);
 
+  // The selected window is shown without its fade or animation while paused (see the player).
+  useEffect(() => {
+    player.refreshPips();
+  }, [player, selectedId, interactive]);
+
   return (
     // No z-index or transform on these two boxes: either would cut the windows off from the picture below, and
     // their blend modes would then have nothing to mix with. They are placed above the stage by coming after it.
@@ -119,6 +126,7 @@ export default function PipLayer({
     >
       <div
         ref={frame}
+        data-pip-frame
         className="absolute overflow-hidden"
         style={{
           width: `min(100cqw, calc(100cqh * ${aspect}))`,
@@ -288,7 +296,7 @@ function PipWindow({
       // The window grows around its centre, so the corner moves half as far as the width changes.
       const grow = Math.max(
         ((cx - b.cx) * 2) / box.width,
-        ((cy - b.cy) * 2 * p.aspect) / box.width,
+        ((cy - b.cy) * 2 * pipShape(p)) / box.width,
       );
       patch = { width: clamp(b.width + grow, 0.1, 1) };
     } else {
@@ -334,17 +342,23 @@ function PipWindow({
       }
     : { left: 0, top: 0, width: "100%", height: "100%" };
 
+  // A quarter turn lays the picture down: it is as wide as the window is tall, then turned to fit it.
+  const turn = p.rotate ?? 0;
+  const shape = pipShape(p);
+  const sideways = turn === 90 || turn === 270;
+
   return (
     <div
       aria-label={`Video on top: ${p.name}`}
       role={interactive ? "button" : undefined}
       onPointerDown={(e) => down(e)}
+      data-pip-window
       className="absolute"
       style={{
         left: `${p.x * 100}%`,
         top: `${p.y * 100}%`,
         width: `${p.width * 100}%`,
-        aspectRatio: String(keptAspect(p.aspect, p.crop)),
+        aspectRatio: String(shape),
         transform: "translate(-50%, -50%)",
         opacity: p.opacity,
         visibility: "hidden",
@@ -356,42 +370,64 @@ function PipWindow({
         cursor: interactive ? "move" : undefined,
       }}
     >
-      {/* The picture, cut to its crop (the whole picture is made bigger and moved, and the rest is hidden). */}
+      {/* The player fades and moves this box; the look and the crop are inside it. */}
       <div
-        className="absolute inset-0 overflow-hidden"
-        style={{
-          borderRadius: roundedCorners(
-            p.crop?.round,
-            keptAspect(p.aspect, p.crop),
-          ),
-        }}
+        data-pip-host
+        data-still={selected && interactive}
+        className="absolute inset-0"
       >
-        {p.kind === "image" ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
-          <img
-            ref={videoRef}
-            alt=""
-            draggable={false}
-            className="absolute"
-            style={{ ...media, objectFit: "fill", opacity: p.chroma ? 0 : 1 }}
-          />
-        ) : (
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className="absolute"
+        {/* The picture, cut to its crop (the whole picture is made bigger and moved, and the rest is hidden). */}
+        <div
+          className="absolute inset-0 overflow-hidden"
+          style={{
+            borderRadius: roundedCorners(p.crop?.round, shape),
+            filter: clipFilterCss(p) || undefined,
+          }}
+        >
+          <div
+            className="absolute left-1/2 top-1/2 overflow-hidden"
             style={{
-              ...media,
-              objectFit: "fill",
-              // A keyed window is shown through the canvas below; the video only keeps playing.
-              opacity: p.chroma ? 0 : 1,
+              width: sideways ? `${100 / shape}%` : "100%",
+              height: sideways ? `${shape * 100}%` : "100%",
+              transform: `translate(-50%, -50%) scaleX(${p.flip ? -1 : 1}) rotate(${turn}deg)`,
             }}
-          />
-        )}
-        {p.chroma && (
-          <canvas ref={canvasRef} className="absolute" style={media} />
-        )}
+          >
+            {p.kind === "image" ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+              <img
+                ref={videoRef}
+                alt=""
+                draggable={false}
+                className="absolute max-w-none"
+                style={{
+                  ...media,
+                  objectFit: "fill",
+                  opacity: p.chroma ? 0 : 1,
+                }}
+              />
+            ) : (
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="absolute max-w-none"
+                style={{
+                  ...media,
+                  objectFit: "fill",
+                  // A keyed window is shown through the canvas below; the video only keeps playing.
+                  opacity: p.chroma ? 0 : 1,
+                }}
+              />
+            )}
+            {p.chroma && (
+              <canvas
+                ref={canvasRef}
+                className="absolute max-w-none"
+                style={media}
+              />
+            )}
+          </div>
+        </div>
       </div>
       {selected && interactive && (
         <span

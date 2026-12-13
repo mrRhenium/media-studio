@@ -56,9 +56,14 @@ import {
 } from "@/lib/storage/editor-session";
 import LowSpaceModal from "@/components/projects/LowSpaceModal";
 import RenameModal from "@/components/projects/RenameModal";
-import { ACCEPT_ATTR, VIDEO_ACCEPT_ATTR } from "@/constants/limits";
+import {
+  ACCEPT_ATTR,
+  IMAGE_ACCEPT_ATTR,
+  PHOTO_SECONDS,
+  VIDEO_ACCEPT_ATTR,
+} from "@/constants/limits";
 import { ImportError, importFile, type ImportResult } from "@/lib/audio/import";
-import { clipLength } from "@/lib/clip";
+import { clipLength, videoLength } from "@/lib/clip";
 import { edgesOf } from "@/lib/video/fx";
 import { VideoPlayer } from "@/lib/video/player";
 import { canvasAspect } from "@/lib/video/ratio";
@@ -449,7 +454,7 @@ export default function EditorClient({
   const totalSeconds = useMemo(
     () =>
       isVideo
-        ? clips.reduce((s, c) => s + clipLength(c), 0)
+        ? videoLength(clips)
         : mixLength(
             clips.map((c) => clipLength(c)),
             crossfade,
@@ -544,12 +549,12 @@ export default function EditorClient({
         ? player.play(items, from, next?.kind === "all" ? crossfade : 0)
         : player.play(items, from)
       ).catch(() =>
-          message.error(
-            isVideo
-              ? "Couldn't play this video on this device."
-              : "Couldn't play this audio on this device.",
-          ),
-        );
+        message.error(
+          isVideo
+            ? "Couldn't play this video on this device."
+            : "Couldn't play this audio on this device.",
+        ),
+      );
     },
     [player, message, isVideo, crossfade],
   );
@@ -601,6 +606,38 @@ export default function EditorClient({
 
   /* -------------------------------- adding -------------------------------- */
 
+  /** Video editor: makes a picked photo into a clip that shows it for a few seconds. */
+  const addPhoto = useCallback(async (file: File, projectId: string) => {
+    const mods =
+      process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+        ? await Promise.all([
+            import("@/lib/video/generate"),
+            import("@/lib/video/import"),
+          ])
+        : null;
+    if (!mods) throw new Error("Photos need the video editor.");
+    const [gen, vid] = mods;
+    const name = file.name.replace(/\.[^.]+$/, "").trim() || "Photo";
+    let made: File;
+    try {
+      made = await gen.photoClipFile(file, name);
+    } catch {
+      throw new ImportError(
+        "unsupported",
+        file.name,
+        `"${file.name}" can't be read on this browser. Try a JPG or PNG photo.`,
+      );
+    }
+    const res = await vid.importVideoFile(made, projectId, {
+      limits: currentLimits(),
+      currentTotalSeconds: 0,
+    });
+    return {
+      ...res,
+      clip: { ...res.clip, name, end: PHOTO_SECONDS, still: true },
+    };
+  }, []);
+
   const addFiles = useCallback(
     async (files: File[]) => {
       if (!getLatest() || files.length === 0 || busy.current) return;
@@ -627,17 +664,20 @@ export default function EditorClient({
               process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" && isVideo
                 ? await import("@/lib/video/import")
                 : null;
-            if (video && !video.isVideoFile(files[i]))
+            const photo = !!video && video.isImageFile(files[i]);
+            if (video && !photo && !video.isVideoFile(files[i]))
               throw new ImportError(
                 "unsupported",
                 files[i].name,
-                `"${files[i].name}" isn't a video. Pick an MP4, MOV or WebM file.`,
+                `"${files[i].name}" isn't a video or a photo. Pick an MP4, MOV or WebM video, or a JPG or PNG photo.`,
               );
             const res = video
-              ? await video.importVideoFile(files[i], current.id, {
-                  limits: currentLimits(),
-                  currentTotalSeconds: total,
-                })
+              ? photo
+                ? await addPhoto(files[i], current.id)
+                : await video.importVideoFile(files[i], current.id, {
+                    limits: currentLimits(),
+                    currentTotalSeconds: total,
+                  })
               : await importFile(files[i], current.id, {
                   limits: currentLimits(),
                   currentTotalSeconds: total,
@@ -703,7 +743,7 @@ export default function EditorClient({
         setLowSpace(true);
       }
     },
-    [getLatest, player, setPeak, commit, message, modal, isVideo],
+    [getLatest, player, setPeak, commit, message, modal, isVideo, addPhoto],
   );
 
   // Files sent from the phone's Share menu: the home page started this project, and they are added once it is open.
@@ -1139,7 +1179,9 @@ export default function EditorClient({
   };
 
   // Video files have no waveform when they are added; the tools that need one (Cut silences) ask for it here.
-  const analyzeSound = async (fileId: string): Promise<Uint8Array | undefined> => {
+  const analyzeSound = async (
+    fileId: string,
+  ): Promise<Uint8Array | undefined> => {
     const have = peaks[fileId];
     if (have && have.length > 0) return have;
     try {
@@ -1221,9 +1263,7 @@ export default function EditorClient({
   const makeClip = async (
     clip: Clip,
     title: string,
-    make: (
-      gen: typeof import("@/lib/video/generate"),
-    ) => Promise<File>,
+    make: (gen: typeof import("@/lib/video/generate")) => Promise<File>,
     place: (p: Project, res: Clip) => Project,
     label: string,
   ) => {
@@ -1250,7 +1290,8 @@ export default function EditorClient({
       await commit((p) => place(p, res.clip), label, { immediate: true });
       void requestPersistence();
     } catch (err) {
-      if (err instanceof ImportError && err.code === "no_space") setLowSpace(true);
+      if (err instanceof ImportError && err.code === "no_space")
+        setLowSpace(true);
       else
         message.error(
           err instanceof Error && err.name !== "AbortError"
@@ -1592,7 +1633,7 @@ export default function EditorClient({
               icon={<PlusOutlined />}
               onClick={() => fileInput.current?.click()}
               disabled={!!importing || editLocked}
-              aria-label={isVideo ? "Add video" : "Add audio"}
+              aria-label={isVideo ? "Add video or photo" : "Add audio"}
               className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
               style={{
                 boxShadow:
@@ -1767,11 +1808,11 @@ export default function EditorClient({
               {isVideo ? <VideoCameraOutlined /> : <CustomerServiceOutlined />}
             </span>
             <span className="text-empty-title leading-xl font-bold">
-              {isVideo ? "Add your videos" : "Add your audio"}
+              {isVideo ? "Add videos or photos" : "Add your audio"}
             </span>
             <span className="max-w-xs text-message leading-sm text-muted">
               {isVideo
-                ? "Tap to choose videos from your phone. You can pick several at once, then cut, order and save them as one video."
+                ? "Tap to choose videos and photos from your phone. You can pick several at once, add music, then save them as one video."
                 : "Tap to choose songs, voice notes or ringtones. You can pick several at once, and videos too (we keep only the sound)."}
             </span>
           </button>
@@ -1878,7 +1919,11 @@ export default function EditorClient({
                     Blend the end of each clip into the next
                   </span>
                 </span>
-                <span role="radiogroup" aria-label="Smooth joins" className="flex gap-1">
+                <span
+                  role="radiogroup"
+                  aria-label="Smooth joins"
+                  className="flex gap-1"
+                >
                   {CROSSFADES.map((v) => (
                     <button
                       key={v}
@@ -2025,7 +2070,9 @@ export default function EditorClient({
       <input
         ref={fileInput}
         type="file"
-        accept={isVideo ? VIDEO_ACCEPT_ATTR : ACCEPT_ATTR}
+        accept={
+          isVideo ? `${VIDEO_ACCEPT_ATTR},${IMAGE_ACCEPT_ATTR}` : ACCEPT_ATTR
+        }
         multiple
         hidden
         onChange={onPick}

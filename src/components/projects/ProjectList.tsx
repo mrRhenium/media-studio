@@ -20,7 +20,7 @@ import { App, Button, Dropdown, Skeleton, Tag } from "antd";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { clipLength } from "@/lib/clip";
+import { videoLength } from "@/lib/clip";
 import { VIDEO_ENABLED } from "@/lib/features";
 import { runStartupCheck } from "@/lib/storage/maintenance";
 import CategoryPicker from "@/components/projects/CategoryPicker";
@@ -437,7 +437,7 @@ export default function ProjectList({
       )}
       {shown.map((s) => {
         const { project } = s;
-        const length = project.clips.reduce((sum, c) => sum + clipLength(c), 0);
+        const length = videoLength(project.clips);
         return (
           <div
             key={project.id}

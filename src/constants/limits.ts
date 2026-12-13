@@ -41,5 +41,9 @@ export const IMAGE_ACCEPT_ATTR =
   "image/png,image/jpeg,image/webp,image/gif,image/avif";
 export const VIDEO_ACCEPT_ATTR = "video/*,.mp4,.mov,.m4v,.webm,.3gp,.mkv";
 
+/** Video editor: how long a photo shows when it is added, and the longest it can be made to show (seconds). */
+export const PHOTO_SECONDS = 3;
+export const MAX_PHOTO_SECONDS = 60;
+
 /** Video editor: a clip played backwards is held in memory while it is made, so it can be this long at most. */
 export const MAX_REVERSE_SECONDS = 30;

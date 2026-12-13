@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioBufferSink, BlobSource, Input } from "mediabunny";
-import { clipLength, clipSpeed } from "@/lib/clip";
+import { clipLength, clipSpeed, clipStarts } from "@/lib/clip";
 import { getAudioBlob } from "@/lib/storage/file-store";
 import type { Cue } from "@/lib/video/srt";
 import type { Clip } from "@/types";
@@ -205,7 +205,7 @@ export async function transcribeClips(
     }
     stop();
     const cues: Cue[] = [];
-    let timeline = 0; // where the clip starts in the video
+    const starts = clipStarts(clips); // where each clip starts in the video
     let done = 0;
     for (const [i, clip] of clips.entries()) {
       stop();
@@ -215,6 +215,7 @@ export async function transcribeClips(
       );
       const audio = await clipAudio(clip);
       const loud = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      const timeline = starts[i];
       const speed = clipSpeed(clip);
       const length = clipLength(clip);
       if (audio.length > RATE && loud > 0.005) {
@@ -255,7 +256,6 @@ export async function transcribeClips(
           }
         }
       }
-      timeline += length;
       done += clip.end - clip.start;
     }
     status("Done", 1);

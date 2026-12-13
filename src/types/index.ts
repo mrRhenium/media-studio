@@ -10,6 +10,8 @@ export interface Clip {
   end: number;
   /** 0 to 2 (1 = unchanged). */
   volume: number;
+  /** Video clips only: this clip is a photo (stored as a silent video that holds the picture still). */
+  still?: boolean;
   /** "Even out volume": an extra gain worked out for the kept part (missing = off). Played on top of `volume`. */
   gain?: number;
   /** "Cut low rumble": a high-pass filter against wind and hum (missing = off). */
@@ -105,6 +107,18 @@ export interface Pip {
   layer?: number;
   /** The part of its picture that is kept (missing = all of it), with optional rounded corners. */
   crop?: ClipCrop;
+  /** The same tools as a clip has; each is left out while it is not used. */
+  speed?: number;
+  rotate?: 0 | 90 | 180 | 270;
+  flip?: boolean;
+  filter?: ClipFilter;
+  adjust?: ClipAdjust;
+  /** Seconds the picture and sound take to come in and to go out. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** How it comes in and goes out ("fade" is `fadeIn`/`fadeOut` above, and "type" is for text only). */
+  animIn?: OverlayAnim;
+  animOut?: OverlayAnim;
 }
 
 /** The ways a picture on top can mix with the one below (the same names as CSS mix-blend-mode). */
@@ -148,11 +162,19 @@ export interface ClipAdjust {
   contrast: number;
   saturation: number;
 }
-export type TransitionType = "fade" | "zoom" | "slide";
+/** "dissolve" is the odd one: the next clip starts early, under the end of this one, and fades in over it. */
+export type TransitionType = "fade" | "zoom" | "slide" | "dissolve";
+/** How a cross-dissolve changes over its length: steadily, slow then fast, fast then slow, or slow at both ends. */
+export type DissolveEase = "linear" | "in" | "out" | "smooth";
 export interface ClipTransition {
   type: TransitionType;
-  /** Seconds, split evenly between the end of this clip and the start of the next. */
+  /**
+   * Seconds. Split evenly between the end of this clip and the start of the next, except for a dissolve, where
+   * it is how long the two clips overlap (and so how much shorter the video gets).
+   */
   duration: number;
+  /** Only for a dissolve (missing = linear). */
+  ease?: DissolveEase;
 }
 
 /** Text or a sticker placed on top of the picture for a stretch of the video. */

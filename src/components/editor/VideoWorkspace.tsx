@@ -29,6 +29,7 @@ import {
   ExpandOutlined,
   FontSizeOutlined,
   PauseOutlined,
+  PlayCircleOutlined,
   PlusOutlined,
   RedoOutlined,
   PauseCircleOutlined,
@@ -55,6 +56,7 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
+import { pipAsClip, pipShape } from "@/lib/video/pip";
 import CropPage, { type CropSubject } from "@/components/editor/CropPage";
 import { SheetFooterSingle, sheetProps } from "@/components/ui/sheet";
 import LayersSheet, {
@@ -65,6 +67,7 @@ import { MAX_REVERSE_SECONDS } from "@/constants/limits";
 import { stackOf, zIndexes } from "@/lib/video/layers";
 import {
   AddAudioPanel,
+  DurationPanel,
   BlendPanel,
   AdjustPanel,
   ChromaPanel,
@@ -94,12 +97,20 @@ import {
   IMAGE_ACCEPT_ATTR,
   VIDEO_ACCEPT_ATTR,
 } from "@/constants/limits";
-import { clipLength, clipSpeed, shownSize } from "@/lib/clip";
+import {
+  clipLength,
+  clipSpeed,
+  clipStarts,
+  overlapAfter,
+  shownSize,
+  slotLength,
+} from "@/lib/clip";
 import {
   DEFAULT_STICKER_SIZE,
   DEFAULT_TEXT_SIZE,
   MIN_OVERLAY_SECONDS,
   clipFilterCss,
+  dissolveProgress,
   lookOf,
 } from "@/lib/video/fx";
 import { uid } from "@/lib/utils/format";
@@ -289,16 +300,13 @@ export default function VideoWorkspace({
   /* ------------------------------ geometry ------------------------------ */
 
   const lays = useMemo(() => {
-    const out: Lay[] = [];
-    for (const clip of clips) {
-      const prev = out[out.length - 1];
-      out.push({
-        clip,
-        t0: prev ? prev.t0 + prev.len : 0,
-        len: Math.max(0.01, clipLength(clip)),
-      });
-    }
-    return out;
+    // A clip's tile is its own stretch of the video: a clip that a cross-dissolve starts over ends where the next begins.
+    const starts = clipStarts(clips);
+    return clips.map((clip, i): Lay => ({
+      clip,
+      t0: starts[i],
+      len: Math.max(0.01, slotLength(clips, i)),
+    }));
   }, [clips]);
   const total = lays.length
     ? lays[lays.length - 1].t0 + lays[lays.length - 1].len
@@ -369,9 +377,23 @@ export default function VideoWorkspace({
   const find = useCallback((t: number) => locate(laysRef.current, t), []);
 
   const showAt = useCallback(
-    (clip: Clip, at: number) => {
+    (
+      clip: Clip,
+      at: number,
+      under?: { clip: Clip; at: number; alpha: number },
+    ) => {
       if (player.playing) return;
-      void player.preview(clip.fileId, at, lookOf(clip));
+      void player.preview(
+        clip.fileId,
+        at,
+        lookOf(clip),
+        under && {
+          fileId: under.clip.fileId,
+          at: under.at,
+          look: lookOf(under.clip),
+          alpha: under.alpha,
+        },
+      );
     },
     [player],
   );
@@ -381,14 +403,28 @@ export default function VideoWorkspace({
       if (!player.playing) player.syncPips(t, false);
       const hit = find(t);
       if (!hit) return;
+      // In the first moments of a clip that a cross-dissolve starts over, the clip before is still there.
+      const before = hit.index > 0 ? hit.index - 1 : -1;
+      const overlap = before >= 0 ? overlapAfter(clips, before) : 0;
+      const out = before >= 0 ? clips[before] : null;
       showAt(
         hit.clip,
         hit.clip.start +
           Math.min(hit.offset, Math.max(0, hit.len - 0.04)) *
             clipSpeed(hit.clip),
+        out && hit.offset < overlap
+          ? {
+              clip: out,
+              at: out.end - (overlap - hit.offset) * clipSpeed(out),
+              alpha: dissolveProgress(
+                hit.offset / overlap,
+                out.transition?.ease,
+              ),
+            }
+          : undefined,
       );
     },
-    [find, showAt, player],
+    [find, showAt, player, clips],
   );
 
   // Pictures while the finger scrubs: at most about 14 per second.
@@ -511,6 +547,11 @@ export default function VideoWorkspace({
   };
 
   const here = locate(lays, headT);
+  // Where the last music or voice-over stops, in seconds of the video.
+  const musicEnd = tracks.reduce(
+    (m, t) => Math.max(m, t.at + (t.end - t.start)),
+    0,
+  );
   const canSplit =
     !!here && here.offset > MIN_PART && here.offset < here.len - MIN_PART;
 
@@ -858,6 +899,8 @@ export default function VideoWorkspace({
         width: Math.round(1000 * cropPip.aspect),
         height: 1000,
         crop: cropPip.crop,
+        rotate: cropPip.rotate,
+        flip: cropPip.flip,
         image: cropPip.kind === "image",
       }
     : null;
@@ -876,7 +919,7 @@ export default function VideoWorkspace({
       .forEach((t) => {
         let r = ends.findIndex((e) => e <= t.at + 1e-6);
         if (r < 0) r = ends.length;
-        ends[r] = t.at + (t.end - t.start);
+        ends[r] = t.at + clipLength(t);
         rowOf.set(t.id, r);
       });
     return { rowOf, count: Math.max(1, ends.length) };
@@ -912,7 +955,7 @@ export default function VideoWorkspace({
     t: Pick<
       AudioTrack,
       "id" | "name" | "start" | "end" | "at" | "sourceDuration"
-    >,
+    > & { speed?: number },
     mode: "move" | "left" | "right",
   ) => {
     if (locked) return;
@@ -921,7 +964,9 @@ export default function VideoWorkspace({
     setBusy(true);
     const x0 = e.clientX;
     let patch: Partial<AudioTrack> = {};
-    const len = t.end - t.start;
+    // A faster video on top gets through more of its file for every second of the timeline.
+    const sp = clipSpeed(t);
+    const len = clipLength(t);
     const move = (ev: PointerEvent) => {
       const dt = (ev.clientX - x0) / ppsRef.current;
       if (mode === "move") {
@@ -930,16 +975,16 @@ export default function VideoWorkspace({
         };
       } else if (mode === "left") {
         // The start moves, and the bar keeps its right end where it was.
-        const d = clamp(dt, -Math.min(t.start, t.at), len - MIN_TRACK);
-        patch = { start: t.start + d, at: t.at + d };
+        const d = clamp(dt, -Math.min(t.start / sp, t.at), len - MIN_TRACK);
+        patch = { start: t.start + d * sp, at: t.at + d };
       } else {
         const room = Math.max(MIN_TRACK, totalRef.current - t.at);
         // The bar is drawn no longer than the video, so the end is measured from where the bar ends on screen.
         const shown = Math.min(len, Math.max(0.2, totalRef.current - t.at));
         const end = clamp(
-          t.start + shown + dt,
-          t.start + MIN_TRACK,
-          Math.min(t.sourceDuration, t.start + room),
+          t.start + (shown + dt) * sp,
+          t.start + MIN_TRACK * sp,
+          Math.min(t.sourceDuration, t.start + room * sp),
         );
         patch = { end };
       }
@@ -1012,6 +1057,72 @@ export default function VideoWorkspace({
     );
   };
 
+  /** Cuts the video or picture on top in two at the playhead. */
+  const splitPip = () => {
+    if (!selectedPip || locked) return;
+    const p = selectedPip;
+    const into = headRef.current - p.at;
+    if (into <= MIN_TRACK || into >= clipLength(p) - MIN_TRACK) {
+      message.info("Move the playhead inside it to cut it there.");
+      return;
+    }
+    pauseNow();
+    const cut = p.start + into * clipSpeed(p);
+    onPips(
+      (list) =>
+        list.flatMap((x) =>
+          x.id === p.id
+            ? [
+                { ...x, end: cut, fadeOut: undefined, animOut: undefined },
+                {
+                  ...x,
+                  id: uid(),
+                  start: cut,
+                  at: x.at + into,
+                  fadeIn: undefined,
+                  animIn: undefined,
+                },
+              ]
+            : [x],
+        ),
+      `Cut “${p.name}”`,
+    );
+  };
+  /** A copy right after it, or (with no room left) at the same time and a little to the side. */
+  const duplicatePip = () => {
+    if (!selectedPip || locked) return;
+    const p = selectedPip;
+    pauseNow();
+    const after = p.at + clipLength(p);
+    const fits = after < totalRef.current - 0.1;
+    const nudge = (v: number) => (v > 0.5 ? v - 0.08 : v + 0.08);
+    const copy: Pip = {
+      ...p,
+      id: uid(),
+      layer: undefined,
+      ...(fits ? { at: after } : { x: nudge(p.x), y: nudge(p.y) }),
+    };
+    onPips((list) => [...list, copy], `Duplicated “${p.name}”`);
+    selectTrack(copy.id);
+  };
+  /** A quarter turn. The window turns with the picture, so it stays the same size. */
+  const rotatePip = () => {
+    if (!selectedPip || locked) return;
+    const p = selectedPip;
+    savePip(
+      p.id,
+      {
+        rotate: ((((p.rotate ?? 0) + 90) % 360) || undefined) as Pip["rotate"],
+        width: clamp(p.width / pipShape(p), 0.1, 1),
+      },
+      `Rotated “${p.name}”`,
+    );
+  };
+  /** The clip's own tool panels, working on the video or picture on top. */
+  const livePip = (patch: Partial<Pip>) => {
+    if (selectedPip) setLiveTrack({ id: selectedPip.id, patch });
+  };
+
   const addOverlay = (kind: Overlay["kind"], text: string) => {
     if (locked) return;
     pauseNow();
@@ -1065,10 +1176,7 @@ export default function VideoWorkspace({
       kind: "text",
       text: c.text,
       start: c.start,
-      duration: Math.max(
-        MIN_OVERLAY_SECONDS,
-        Math.min(c.end, end) - c.start,
-      ),
+      duration: Math.max(MIN_OVERLAY_SECONDS, Math.min(c.end, end) - c.start),
       x: 0.5,
       y: 0.88,
       size: SUBTITLE_SIZE,
@@ -1128,7 +1236,9 @@ export default function VideoWorkspace({
       const added = addCues(cues);
       if (added === 0) message.info("No speech was found in this video.");
       else {
-        message.success(`Added ${added} captions. Edit any of them like a text.`);
+        message.success(
+          `Added ${added} captions. Edit any of them like a text.`,
+        );
         setPanel(null);
       }
     } catch (err) {
@@ -1232,6 +1342,7 @@ export default function VideoWorkspace({
   // nothing), so it disappears by itself when the selection changes.
   type PanelKind =
     | "speed"
+    | "duration"
     | "volume"
     | "fade"
     | "filter"
@@ -1276,26 +1387,29 @@ export default function VideoWorkspace({
 
   // Pictures for the Blend tiles: the main video where the window begins, and the window itself.
   const blendPip = openPanel === "blend" ? selectedPip : null;
+  // A plain number, so the pictures are worked out again only when the window moves in time.
+  const blendAt = blendPip ? Number(blendPip.at) : undefined;
   const blendBase = useMemo(() => {
-    if (!blendPip) return undefined;
-    let t = 0;
-    for (const c of clips) {
-      const len = clipLength(c);
-      if (blendPip.at < t + len || c === clips[clips.length - 1]) {
+    if (blendAt === undefined) return undefined;
+    const starts = clipStarts(clips);
+    for (const [k, c] of clips.entries()) {
+      const t = starts[k];
+      const len = slotLength(clips, k);
+      if (blendAt < t + len || c === clips[clips.length - 1]) {
         const shots = thumbs[c.fileId] ?? [];
-        const src = c.start + Math.max(0, blendPip.at - t) * clipSpeed(c);
+        const src = c.start + Math.max(0, blendAt - t) * clipSpeed(c);
         const i = Math.floor(
           (src / Math.max(0.01, c.sourceDuration)) * shots.length,
         );
         return shots[clamp(i, 0, shots.length - 1)];
       }
-      t += len;
     }
     return undefined;
-  }, [blendPip, clips, thumbs]);
+  }, [blendAt, clips, thumbs]);
   // Links to the stored pictures on top, for the Blend tiles and the Layers list (loaded while one is open).
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
-  const needImages = openPanel === "blend" || layersOpen;
+  const needImages =
+    openPanel === "blend" || openPanel === "filter" || layersOpen;
   const imageIds = shownPips
     .filter((p) => p.kind === "image")
     .map((p) => p.fileId)
@@ -1335,7 +1449,7 @@ export default function VideoWorkspace({
             kind: l.item.kind === "image" ? "image" : "video",
             name: l.item.name,
             from: l.item.at,
-            to: l.item.at + (l.item.end - l.item.start),
+            to: l.item.at + clipLength(l.item),
             thumb: pipThumb(l.item),
           }
         : {
@@ -1378,131 +1492,137 @@ export default function VideoWorkspace({
   /* The toolbar: the everyday tools stay in the row; the rest are in the More panel. */
   const toolSplit = (
     <Tool
-                label="Split"
-                icon={<SplitCellsOutlined />}
-                onClick={split}
-                off={locked || !canSplit}
-                alwaysTappable
-              />
+      label="Split"
+      icon={<SplitCellsOutlined />}
+      onClick={split}
+      off={locked || !canSplit}
+      alwaysTappable
+    />
   );
   const toolTrim = (
     <Tool
-                label="Trim"
-                icon={<ScissorOutlined />}
-                onClick={() => selected && onOpenSheet(selected)}
-                off={locked || !selected}
-              />
+      label="Trim"
+      icon={<ScissorOutlined />}
+      onClick={() => selected && onOpenSheet(selected)}
+      off={locked || !selected}
+    />
   );
-  const toolSpeed = (
+  // A photo has no speed: it has a length to choose instead.
+  const toolSpeed = selected?.still ? (
     <Tool
-                label="Speed"
-                icon={<DashboardOutlined />}
-                onClick={() => showPanel("speed")}
-                off={locked || !selected}
-                active={!!selected && clipSpeed(selected) !== 1}
-              />
+      label="Duration"
+      icon={<FieldTimeOutlined />}
+      onClick={() => showPanel("duration")}
+      off={locked}
+    />
+  ) : (
+    <Tool
+      label="Speed"
+      icon={<DashboardOutlined />}
+      onClick={() => showPanel("speed")}
+      off={locked || !selected}
+      active={!!selected && clipSpeed(selected) !== 1}
+    />
   );
   const toolRamp = (
     <Tool
-                label="Ramp"
-                icon={<LineChartOutlined />}
-                onClick={() => showPanel("ramp")}
-                off={locked || !selected}
-              />
+      label="Ramp"
+      icon={<LineChartOutlined />}
+      onClick={() => showPanel("ramp")}
+      off={locked || !selected || !!selected.still}
+    />
   );
   const toolVolume = (
     <Tool
-                label="Volume"
-                icon={
-                  selected && selected.volume === 0 ? (
-                    <AudioMutedOutlined />
-                  ) : (
-                    <SoundOutlined />
-                  )
-                }
-                onClick={() => showPanel("volume")}
-                off={locked || !selected}
-                active={!!selected && selected.volume !== 1}
-              />
+      label="Volume"
+      icon={
+        selected && selected.volume === 0 ? (
+          <AudioMutedOutlined />
+        ) : (
+          <SoundOutlined />
+        )
+      }
+      onClick={() => showPanel("volume")}
+      off={locked || !selected || !!selected.still}
+      active={!!selected && selected.volume !== 1}
+    />
   );
   const toolSilence = (
     <Tool
       label="Silences"
       icon={<FieldTimeOutlined />}
       onClick={() => showPanel("silence")}
-      off={locked || !selected}
+      off={locked || !selected || !!selected.still}
     />
   );
   const toolFade = (
     <Tool
-                label="Fade"
-                icon={<BulbOutlined />}
-                onClick={() => showPanel("fade")}
-                off={locked || !selected}
-                active={
-                  !!selected && (selected.fadeIn > 0 || selected.fadeOut > 0)
-                }
-              />
+      label="Fade"
+      icon={<BulbOutlined />}
+      onClick={() => showPanel("fade")}
+      off={locked || !selected}
+      active={!!selected && (selected.fadeIn > 0 || selected.fadeOut > 0)}
+    />
   );
   const toolFilter = (
     <Tool
-                label="Filter"
-                icon={<BgColorsOutlined />}
-                onClick={() => showPanel("filter")}
-                off={locked || !selected}
-                active={!!selected?.filter}
-              />
+      label="Filter"
+      icon={<BgColorsOutlined />}
+      onClick={() => showPanel("filter")}
+      off={locked || !selected}
+      active={!!selected?.filter}
+    />
   );
   const toolAdjust = (
     <Tool
-                label="Adjust"
-                icon={<SlidersOutlined />}
-                onClick={() => showPanel("adjust")}
-                off={locked || !selected}
-                active={!!selected?.adjust}
-              />
+      label="Adjust"
+      icon={<SlidersOutlined />}
+      onClick={() => showPanel("adjust")}
+      off={locked || !selected}
+      active={!!selected?.adjust}
+    />
   );
   const toolTransition = (
     <Tool
-                label="Transition"
-                icon={<BlockOutlined />}
-                onClick={() => {
-                  if (selected && selected.id === clips[clips.length - 1]?.id) {
-                    message.info(
-                      "A transition goes between two clips. Pick a clip that has another clip after it.",
-                    );
-                    return;
-                  }
-                  showPanel("transition");
-                }}
-                off={locked || !selected}
-                active={!!selected?.transition}
-                alwaysTappable
-              />
+      label="Transition"
+      icon={<BlockOutlined />}
+      onClick={() => {
+        if (selected && selected.id === clips[clips.length - 1]?.id) {
+          message.info(
+            "A transition goes between two clips. Pick a clip that has another clip after it.",
+          );
+          return;
+        }
+        showPanel("transition");
+      }}
+      off={locked || !selected}
+      active={!!selected?.transition}
+      alwaysTappable
+    />
   );
   const toolCover = (
     <Tool
-                label="Cover"
-                icon={<CameraOutlined />}
-                onClick={() => {
-                  setSelectedId(null);
-                  setPanel({ kind: "cover", owner: null });
-                }}
-                off={locked || clips.length === 0}
-                active={!!cover}
-              />
+      label="Cover"
+      icon={<CameraOutlined />}
+      onClick={() => {
+        setSelectedId(null);
+        setPanel({ kind: "cover", owner: null });
+      }}
+      off={locked || clips.length === 0}
+      active={!!cover}
+    />
   );
   const toolSubtitles = (
     <Tool
-                label="Subtitles"
-                icon={<CommentOutlined />}
-                onClick={() => {
-                  setSelectedId(null);
-                  selectOverlay(null);
-                  setPanel({ kind: "subtitles", owner: null });
-                }}
-                off={locked || clips.length === 0}
-              />
+      label="Subtitles"
+      icon={<CommentOutlined />}
+      onClick={() => {
+        setSelectedId(null);
+        selectOverlay(null);
+        setPanel({ kind: "subtitles", owner: null });
+      }}
+      off={locked || clips.length === 0}
+    />
   );
   const toolTemplates = (
     <Tool
@@ -1514,191 +1634,307 @@ export default function VideoWorkspace({
   );
   const toolShape = (
     <Tool
-                label="Shape"
-                icon={<BorderOutlined />}
-                onClick={() => showPanel("ratio")}
-                off={locked}
-                active={ratio !== "original"}
-              />
+      label="Shape"
+      icon={<BorderOutlined />}
+      onClick={() => showPanel("ratio")}
+      off={locked}
+      active={ratio !== "original"}
+    />
   );
   const toolOverlay = (
     <Tool
-                label="Overlay"
-                icon={<PictureOutlined />}
-                onClick={() => pipInput.current?.click()}
-                off={locked || clips.length === 0}
-                active={shownPips.length > 0}
-              />
+      label="Overlay"
+      icon={<PictureOutlined />}
+      onClick={() => pipInput.current?.click()}
+      off={locked || clips.length === 0}
+      active={shownPips.length > 0}
+    />
   );
   const toolLayers = (
     <Tool
-                label="Layers"
-                icon={<LayersIcon />}
-                onClick={() => setLayersOpen(true)}
-                off={locked || layerRows.length < 2}
-              />
+      label="Layers"
+      icon={<LayersIcon />}
+      onClick={() => setLayersOpen(true)}
+      off={locked || layerRows.length < 2}
+    />
   );
   const toolAudio = (
     <Tool
-                label="Audio"
-                icon={<CustomerServiceOutlined />}
-                onClick={() => {
-                  setSelectedId(null);
-                  setPanel({ kind: "addaudio", owner: null });
-                }}
-                off={locked || clips.length === 0}
-                active={shownTracks.length > 0}
-              />
+      label="Audio"
+      icon={<CustomerServiceOutlined />}
+      onClick={() => {
+        setSelectedId(null);
+        setPanel({ kind: "addaudio", owner: null });
+      }}
+      off={locked || clips.length === 0}
+      active={shownTracks.length > 0}
+    />
   );
   const toolText = (
     <Tool
-                label="Text"
-                icon={<FontSizeOutlined />}
-                onClick={() => addOverlay("text", "")}
-                off={locked}
-              />
+      label="Text"
+      icon={<FontSizeOutlined />}
+      onClick={() => addOverlay("text", "")}
+      off={locked}
+    />
   );
   const toolSticker = (
     <Tool
-                label="Sticker"
-                icon={<SmileOutlined />}
-                onClick={() => {
-                  setSelectedId(null);
-                  setPanel({ kind: "stickers", owner: null });
-                }}
-                off={locked}
-              />
+      label="Sticker"
+      icon={<SmileOutlined />}
+      onClick={() => {
+        setSelectedId(null);
+        setPanel({ kind: "stickers", owner: null });
+      }}
+      off={locked}
+    />
   );
   const toolCrop = (
     <Tool
-                label="Crop"
-                icon={<GatewayOutlined />}
-                onClick={() => {
-                  if (!selected) return;
-                  player.stop();
-                  setCropId(selected.id);
-                }}
-                off={locked || !selected}
-                active={!!selected?.crop}
-              />
+      label="Crop"
+      icon={<GatewayOutlined />}
+      onClick={() => {
+        if (!selected) return;
+        player.stop();
+        setCropId(selected.id);
+      }}
+      off={locked || !selected}
+      active={!!selected?.crop}
+    />
   );
   const toolFreeze = (
     <Tool
-                label="Freeze"
-                icon={<PauseCircleOutlined />}
-                onClick={() => {
-                  if (locked || !here) return;
-                  pauseNow();
-                  setSelectedId(null);
-                  onFreeze(
-                    here.clip,
-                    here.clip.start + here.offset * clipSpeed(here.clip),
-                  );
-                }}
-                off={locked || !here}
-                alwaysTappable
-              />
+      label="Freeze"
+      icon={<PauseCircleOutlined />}
+      onClick={() => {
+        if (locked || !here) return;
+        pauseNow();
+        setSelectedId(null);
+        onFreeze(
+          here.clip,
+          here.clip.start + here.offset * clipSpeed(here.clip),
+        );
+      }}
+      off={locked || !here || !!here.clip.still}
+      alwaysTappable
+    />
   );
   const toolReverse = (
     <Tool
-                label="Reverse"
-                icon={<BackwardOutlined />}
-                onClick={() => {
-                  if (!selected) return;
-                  if (selected.end - selected.start > MAX_REVERSE_SECONDS) {
-                    message.info(
-                      `Reverse works on clips up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this clip first.`,
-                    );
-                    return;
-                  }
-                  pauseNow();
-                  onReverse(selected);
-                }}
-                off={locked || !selected}
-                alwaysTappable
-              />
+      label="Reverse"
+      icon={<BackwardOutlined />}
+      onClick={() => {
+        if (!selected) return;
+        if (selected.end - selected.start > MAX_REVERSE_SECONDS) {
+          message.info(
+            `Reverse works on clips up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this clip first.`,
+          );
+          return;
+        }
+        pauseNow();
+        onReverse(selected);
+      }}
+      off={locked || !selected || !!selected.still}
+      alwaysTappable
+    />
   );
   const toolRotate = (
     <Tool
-                label="Rotate"
-                icon={<RotateRightOutlined />}
-                onClick={() =>
-                  selected &&
-                  onEdit(
-                    selected,
-                    {
-                      rotate: (((selected.rotate ?? 0) + 90) % 360 || 0) as
-                        0 | 90 | 180 | 270,
-                    },
-                    `Rotated “${selected.name}”`,
-                  )
-                }
-                off={locked || !selected}
-                active={!!selected && (selected.rotate ?? 0) !== 0}
-              />
+      label="Rotate"
+      icon={<RotateRightOutlined />}
+      onClick={() =>
+        selected &&
+        onEdit(
+          selected,
+          {
+            rotate: (((selected.rotate ?? 0) + 90) % 360 || 0) as
+              0 | 90 | 180 | 270,
+          },
+          `Rotated “${selected.name}”`,
+        )
+      }
+      off={locked || !selected}
+      active={!!selected && (selected.rotate ?? 0) !== 0}
+    />
   );
   const toolMirror = (
     <Tool
-                label="Mirror"
-                icon={<SwapOutlined />}
-                onClick={() =>
-                  selected &&
-                  onEdit(
-                    selected,
-                    { flip: selected.flip ? undefined : true },
-                    `Mirrored “${selected.name}”`,
-                  )
-                }
-                off={locked || !selected}
-                active={!!selected?.flip}
-              />
+      label="Mirror"
+      icon={<SwapOutlined />}
+      onClick={() =>
+        selected &&
+        onEdit(
+          selected,
+          { flip: selected.flip ? undefined : true },
+          `Mirrored “${selected.name}”`,
+        )
+      }
+      off={locked || !selected}
+      active={!!selected?.flip}
+    />
   );
   const toolFill = (
     <Tool
-                label={selected?.fill ? "Fit" : "Fill"}
-                icon={selected?.fill ? <CompressOutlined /> : <ExpandOutlined />}
-                onClick={() =>
-                  selected &&
-                  onEdit(
-                    selected,
-                    { fill: selected.fill ? undefined : true },
-                    `${selected.fill ? "Fit" : "Filled"} “${selected.name}”`,
-                  )
-                }
-                off={locked || !selected}
-                active={!!selected?.fill}
-              />
+      label={selected?.fill ? "Fit" : "Fill"}
+      icon={selected?.fill ? <CompressOutlined /> : <ExpandOutlined />}
+      onClick={() =>
+        selected &&
+        onEdit(
+          selected,
+          { fill: selected.fill ? undefined : true },
+          `${selected.fill ? "Fit" : "Filled"} “${selected.name}”`,
+        )
+      }
+      off={locked || !selected}
+      active={!!selected?.fill}
+    />
   );
   const toolDuplicate = (
     <Tool
-                label="Duplicate"
-                icon={<CopyOutlined />}
-                onClick={() => selected && onDuplicate(selected)}
-                off={locked || !selected}
-              />
+      label="Duplicate"
+      icon={<CopyOutlined />}
+      onClick={() => selected && onDuplicate(selected)}
+      off={locked || !selected}
+    />
   );
   const toolDelete = (
     <Tool
-                label="Delete"
-                icon={<DeleteOutlined />}
-                onClick={removeSelected}
-                off={locked || !selected}
-                danger
-              />
+      label="Delete"
+      icon={<DeleteOutlined />}
+      onClick={removeSelected}
+      off={locked || !selected}
+      danger
+    />
   );
   const toolAdd = (
-    <Tool
-                label="Add"
-                icon={<PlusOutlined />}
-                onClick={onAdd}
-                off={locked}
-              />
+    <Tool label="Add" icon={<PlusOutlined />} onClick={onAdd} off={locked} />
   );
   const moreGroups = [
-    { title: "Clip", tools: [toolRamp, toolSilence, toolFade, toolAdjust, toolTransition, toolCrop, toolFreeze, toolReverse, toolRotate, toolMirror, toolFill, toolDuplicate] },
+    {
+      title: "Clip",
+      tools: [
+        toolRamp,
+        toolSilence,
+        toolFade,
+        toolAdjust,
+        toolTransition,
+        toolCrop,
+        toolFreeze,
+        toolReverse,
+        toolRotate,
+        toolMirror,
+        toolFill,
+        toolDuplicate,
+      ],
+    },
     { title: "Add", tools: [toolOverlay, toolSticker, toolSubtitles] },
-    { title: "Video", tools: [toolTemplates, toolShape, toolCover, toolLayers] },
+    {
+      title: "Video",
+      tools: [toolTemplates, toolShape, toolCover, toolLayers],
+    },
   ];
+  // The tools of a video or picture on top that are not in its toolbar row.
+  const pipMoreGroups = selectedPip
+    ? [
+        {
+          title: selectedPip.kind === "image" ? "Picture" : "Video",
+          tools: [
+            <Tool
+              key="fade"
+              label="Fade"
+              icon={<BulbOutlined />}
+              onClick={() => showPanel("fade")}
+              off={locked}
+              active={!!selectedPip.fadeIn || !!selectedPip.fadeOut}
+            />,
+            <Tool
+              key="animate"
+              label="Animate"
+              icon={<PlayCircleOutlined />}
+              onClick={() => showPanel("animate")}
+              off={locked}
+              active={!!selectedPip.animIn || !!selectedPip.animOut}
+            />,
+            <Tool
+              key="adjust"
+              label="Adjust"
+              icon={<SlidersOutlined />}
+              onClick={() => showPanel("adjust")}
+              off={locked}
+              active={!!selectedPip.adjust}
+            />,
+            <Tool
+              key="crop"
+              label="Crop"
+              icon={<GatewayOutlined />}
+              onClick={() => {
+                player.stop();
+                setCropPipId(selectedPip.id);
+              }}
+              off={locked}
+              active={!!selectedPip.crop}
+            />,
+            <Tool
+              key="rotate"
+              label="Rotate"
+              icon={<RotateRightOutlined />}
+              onClick={rotatePip}
+              off={locked}
+              active={!!selectedPip.rotate}
+            />,
+            <Tool
+              key="mirror"
+              label="Mirror"
+              icon={<SwapOutlined />}
+              onClick={() =>
+                savePip(
+                  selectedPip.id,
+                  { flip: selectedPip.flip ? undefined : true },
+                  `Mirrored “${selectedPip.name}”`,
+                )
+              }
+              off={locked}
+              active={!!selectedPip.flip}
+            />,
+            <Tool
+              key="duplicate"
+              label="Duplicate"
+              icon={<CopyOutlined />}
+              onClick={duplicatePip}
+              off={locked}
+            />,
+          ],
+        },
+        {
+          title: "Overlay",
+          tools: [
+            <Tool
+              key="chroma"
+              label="Green screen"
+              icon={<BgColorsOutlined />}
+              onClick={() => showPanel("chroma")}
+              off={locked}
+              active={!!selectedPip.chroma}
+            />,
+            <Tool
+              key="blend"
+              label="Blend"
+              icon={<SwitcherOutlined />}
+              onClick={() => showPanel("blend")}
+              off={locked}
+              active={!!selectedPip.blend && selectedPip.blend !== "normal"}
+            />,
+            <Tool
+              key="layers"
+              label="Layers"
+              icon={<LayersIcon />}
+              onClick={() => setLayersOpen(true)}
+              off={locked || layerRows.length < 2}
+            />,
+          ],
+        },
+      ]
+    : [];
   const moreActive = moreGroups.some((g) =>
     g.tools.some((t) => t.props.active),
   );
@@ -1889,7 +2125,11 @@ export default function VideoWorkspace({
                 const sp = clipSpeed(clip);
                 const slotW = l.len * pps;
                 const left = ((vs - clip.start) / sp) * pps;
-                const visW = ((ve - vs) / sp) * pps;
+                // The end that the next clip starts over (a cross-dissolve) is not shown: the next tile covers it.
+                const visW = Math.max(
+                  2,
+                  ((ve - vs) / sp) * pps - overlapAfter(clips, k) * pps,
+                );
                 const lifted = moving?.id === clip.id;
                 const shots = thumbs[clip.fileId] ?? [];
                 const shown = shownSize(clip);
@@ -2129,7 +2369,7 @@ export default function VideoWorkspace({
                 selected={p.id === selectedTrackId}
                 left={pad + p.at * pps}
                 width={Math.max(
-                  Math.min(p.end - p.start, Math.max(0.2, total - p.at)) * pps,
+                  Math.min(clipLength(p), Math.max(0.2, total - p.at)) * pps,
                   28,
                 )}
                 top={
@@ -2156,7 +2396,7 @@ export default function VideoWorkspace({
                 onAdd();
               }}
               disabled={locked}
-              aria-label="Add video"
+              aria-label="Add video or photo"
               className="absolute grid w-11 cursor-pointer place-items-center rounded-lg border-0 text-tool-icon text-brand-contrast"
               style={{
                 left: pad + total * pps + 10,
@@ -2217,6 +2457,24 @@ export default function VideoWorkspace({
             }}
             onClose={() => setPanel(null)}
           />
+        ) : openPanel === "duration" && selected?.still ? (
+          <DurationPanel
+            key={selected.id}
+            clip={selected}
+            // How long this photo has to show for the video to end together with the music.
+            toMusic={
+              musicEnd > 0 ? clipLength(selected) + musicEnd - total : undefined
+            }
+            onChange={(seconds) =>
+              onEdit(
+                selected,
+                // Any part of a photo's file is the same picture, so it always starts from the beginning.
+                { start: 0, end: seconds },
+                `Length of “${selected.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
         ) : openPanel === "speed" && selected ? (
           <SpeedPanel
             key={selected.id}
@@ -2258,6 +2516,89 @@ export default function VideoWorkspace({
                 patch,
                 `Sound of “${selectedTrack.name}”`,
               )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "duration" && selectedPip ? (
+          <DurationPanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            toMusic={musicEnd > 0 ? musicEnd - selectedPip.at : undefined}
+            onChange={(seconds) =>
+              savePip(
+                selectedPip.id,
+                { start: 0, end: seconds },
+                `Length of “${selectedPip.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "speed" && selectedPip ? (
+          <SpeedPanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            onChange={(speed) =>
+              savePip(
+                selectedPip.id,
+                { speed: speed === 1 ? undefined : speed },
+                `Speed of “${selectedPip.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "volume" && selectedPip ? (
+          <VolumePanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            onChange={(volume) =>
+              savePip(
+                selectedPip.id,
+                { volume },
+                `Volume of “${selectedPip.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "fade" && selectedPip ? (
+          <FadePanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            onChange={(fade) =>
+              savePip(selectedPip.id, fade, `Fade on “${selectedPip.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "filter" && selectedPip ? (
+          <FilterPanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            thumb={pipThumb(selectedPip)}
+            onLive={(filter) => livePip({ filter })}
+            onChange={(filter) =>
+              savePip(
+                selectedPip.id,
+                { filter },
+                `Filter on “${selectedPip.name}”`,
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "adjust" && selectedPip ? (
+          <AdjustPanel
+            key={selectedPip.id}
+            clip={pipAsClip(selectedPip)}
+            onLive={(adjust) => livePip({ adjust })}
+            onChange={(adjust) =>
+              savePip(selectedPip.id, { adjust }, `Adjusted “${selectedPip.name}”`)
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "animate" && selectedPip ? (
+          <AnimPanel
+            key={selectedPip.id}
+            target={selectedPip}
+            onCommit={(patch) =>
+              savePip(selectedPip.id, patch, `Animated “${selectedPip.name}”`)
             }
             onClose={() => setPanel(null)}
           />
@@ -2457,9 +2798,13 @@ export default function VideoWorkspace({
         ) : openPanel === "animate" && selectedOverlay ? (
           <AnimPanel
             key={selectedOverlay.id}
-            overlay={selectedOverlay}
+            target={selectedOverlay}
             onCommit={(patch) =>
-              saveOverlay(selectedOverlay.id, patch, "Animated a text or sticker")
+              saveOverlay(
+                selectedOverlay.id,
+                patch,
+                "Animated a text or sticker",
+              )
             }
             onClose={() => setPanel(null)}
           />
@@ -2469,67 +2814,96 @@ export default function VideoWorkspace({
             onClose={() => setPanel(null)}
           />
         ) : selectedPip ? (
-          <ToolRow key="pip" which="overlay">
-            <Tool
-              label="Edit"
-              icon={<SlidersOutlined />}
-              onClick={() => showPanel("pip")}
-              off={locked}
-            />
-            <Tool
-              label="Green screen"
-              icon={<BgColorsOutlined />}
-              onClick={() => showPanel("chroma")}
-              off={locked}
-              active={!!selectedPip.chroma}
-            />
-            <Tool
-              label="Crop"
-              icon={<GatewayOutlined />}
-              onClick={() => {
-                player.stop();
-                setCropPipId(selectedPip.id);
-              }}
-              off={locked}
-              active={!!selectedPip.crop}
-            />
-            <Tool
-              label="Blend"
-              icon={<SwitcherOutlined />}
-              onClick={() => showPanel("blend")}
-              off={locked}
-              active={!!selectedPip.blend && selectedPip.blend !== "normal"}
-            />
-            <Tool
-              label="Layers"
-              icon={<LayersIcon />}
-              onClick={() => setLayersOpen(true)}
-              off={locked || layerRows.length < 2}
-            />
-            <Tool
-              label="Add more"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                selectTrack(null);
-                pipInput.current?.click();
-              }}
-              off={locked}
-            />
-            <Tool
-              label="Delete"
-              icon={<DeleteOutlined />}
-              onClick={() => {
-                const p = selectedPip;
-                selectTrack(null);
-                onPips(
-                  (l) => l.filter((x) => x.id !== p.id),
-                  `Removed “${p.name}”`,
-                );
-              }}
-              off={locked}
-              danger
-            />
-          </ToolRow>
+          <div className="flex items-stretch gap-1.5">
+            <div className="min-w-0 flex-1">
+              <ToolRow key="pip" which="overlay">
+                <Tool
+                  label="Split"
+                  icon={<SplitCellsOutlined />}
+                  onClick={splitPip}
+                  off={locked}
+                />
+                <Tool
+                  label="Edit"
+                  icon={<SlidersOutlined />}
+                  onClick={() => showPanel("pip")}
+                  off={locked}
+                />
+                {selectedPip.kind === "image" ? (
+                  <Tool
+                    label="Duration"
+                    icon={<FieldTimeOutlined />}
+                    onClick={() => showPanel("duration")}
+                    off={locked}
+                  />
+                ) : (
+                  <Tool
+                    label="Speed"
+                    icon={<DashboardOutlined />}
+                    onClick={() => showPanel("speed")}
+                    off={locked}
+                    active={clipSpeed(selectedPip) !== 1}
+                  />
+                )}
+                <Tool
+                  label="Volume"
+                  icon={
+                    selectedPip.kind !== "image" && selectedPip.volume === 0 ? (
+                      <AudioMutedOutlined />
+                    ) : (
+                      <SoundOutlined />
+                    )
+                  }
+                  onClick={() => showPanel("volume")}
+                  off={locked || selectedPip.kind === "image"}
+                  active={
+                    selectedPip.kind !== "image" && selectedPip.volume !== 1
+                  }
+                />
+                <Tool
+                  label="Filter"
+                  icon={<BgColorsOutlined />}
+                  onClick={() => showPanel("filter")}
+                  off={locked}
+                  active={!!selectedPip.filter}
+                />
+                <Tool
+                  label="Delete"
+                  icon={<DeleteOutlined />}
+                  onClick={() => {
+                    const p = selectedPip;
+                    selectTrack(null);
+                    onPips(
+                      (l) => l.filter((x) => x.id !== p.id),
+                      `Removed “${p.name}”`,
+                    );
+                  }}
+                  off={locked}
+                  danger
+                />
+                <Tool
+                  label="Add more"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    selectTrack(null);
+                    pipInput.current?.click();
+                  }}
+                  off={locked}
+                />
+              </ToolRow>
+            </div>
+            <div className="flex shrink-0 items-stretch">
+              <Tool
+                label="More"
+                icon={<AppstoreOutlined />}
+                onClick={() => setMoreOpen(true)}
+                off={false}
+                active={pipMoreGroups.some((g) =>
+                  g.tools.some((t) => t.props.active),
+                )}
+              />
+            </div>
+          </div>
         ) : selectedTrack ? (
           <ToolRow key="track" which="overlay">
             <Tool
@@ -2691,7 +3065,7 @@ export default function VideoWorkspace({
       />
       <MoreSheet
         open={moreOpen}
-        groups={moreGroups}
+        groups={selectedPip ? pipMoreGroups : moreGroups}
         onClose={() => setMoreOpen(false)}
       />
       <LayersSheet

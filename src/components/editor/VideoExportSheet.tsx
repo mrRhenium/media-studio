@@ -1,6 +1,6 @@
 "use client";
 
-import { clipLength } from "@/lib/clip";
+import { videoLength } from "@/lib/clip";
 import {
   DownloadOutlined,
   FileTextOutlined,
@@ -98,7 +98,7 @@ export default function VideoExportSheet({
     };
   }, [open]);
 
-  const total = project.clips.reduce((s, c) => s + clipLength(c), 0);
+  const total = videoLength(project.clips);
   const size = outputSize(project.clips, resolution, project.ratio);
   const estimate =
     saveAs === "video"
