@@ -132,7 +132,7 @@
   --fs-close-icon: var(--fs-tiny); /* the little x in a close button */
   --fs-play-icon: var(--fs-display-lg); /* play button on a clip card */
   --fs-empty-icon: var(--fs-display-md);
-  --fs-watermark: 7rem; /* the big faint camera / headphones behind a project card */
+  --fs-watermark: 3.5rem; /* the big faint camera / headphones behind a project card */
 
   /* Roles: video editor (preview controls, timeline, toolbar) */
   --fs-timecode: var(--fs-small); /* "0:03 / 0:09" under the picture */

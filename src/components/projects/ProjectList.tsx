@@ -65,24 +65,8 @@ function CoverImage({ blob }: { blob: Blob }) {
   return <img src={url} alt="" className="h-full w-full object-cover" />;
 }
 
-/** A number from 0 to 1 for each bar of the little waveform, the same every time for the same project. */
-function waveBars(seed: string, count: number): number[] {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++)
-    h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  const out: number[] = [];
-  for (let i = 0; i < count; i++) {
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    const r = ((h >>> 0) % 1000) / 1000;
-    // Louder in the middle, like a phrase of speech or a bar of music.
-    const shape = 0.55 + 0.45 * Math.sin((Math.PI * (i + 0.5)) / count);
-    out.push(Math.max(0.18, Math.min(1, shape * (0.35 + 0.65 * r))));
-  }
-  return out;
-}
-
 /**
- * The picture on a project card, 16:9: a video's cover with a play mark, or a waveform for audio, each in its own
+ * The picture on a project card, 16:9: a video's cover with a play mark, or headphones for audio, each in its own
  * color, with the length in the corner.
  */
 function ProjectThumb({
@@ -121,21 +105,11 @@ function ProjectThumb({
             style={{ color: "var(--kind-video-text)" }}
           />
         )
-      ) : empty ? (
+      ) : (
         <CustomerServiceFilled
-          className="text-heading-lg"
+          className="text-display-xs"
           style={{ color: "var(--kind-audio-text)" }}
         />
-      ) : (
-        <span className="mb-2 mr-5 flex h-7 items-center gap-0.5">
-          {waveBars(project.id, 12).map((v, i) => (
-            <span
-              key={i}
-              className="w-1 rounded-full bg-kind-audio"
-              style={{ height: `${Math.round(v * 100)}%` }}
-            />
-          ))}
-        </span>
       )}
       {!empty && (
         <span className="absolute bottom-1 right-1 rounded-md bg-thumb-badge px-1 py-px text-badge-sm font-semibold leading-tight tabular-nums text-thumb-badge-fg">
@@ -762,10 +736,10 @@ export default function ProjectList({
               aria-label={project.name}
               className="relative flex w-full flex-col gap-2 p-2.5 text-left text-fg"
             >
-              {/* A big faint camera or headphones at the right edge, level and centred up and down, behind everything: a quiet hint of the kind. */}
+              {/* A big faint camera or headphones in the top-right corner, level, behind everything: a quiet hint of the kind. */}
               <span
                 aria-hidden
-                className={`pointer-events-none absolute -right-5 top-1/2 flex -translate-y-1/2 text-watermark leading-none ${project.kind === "video" ? "-scale-x-100 text-kind-video/[0.08]" : "text-kind-audio/[0.08]"}`}
+                className={`pointer-events-none absolute right-10 top-2.5 flex text-watermark leading-none ${project.kind === "video" ? "-scale-x-100 text-kind-video/[0.05]" : "text-kind-audio/[0.05]"}`}
               >
                 {project.kind === "video" ? (
                   <VideoCameraFilled />

@@ -235,7 +235,7 @@ export class VideoPlayer {
       el.setAttribute("playsinline", "");
       Object.assign(el.style, {
         position: "absolute",
-        background: "#000",
+        background: this.backdrop ? "transparent" : "#000",
         opacity: i === 0 ? "1" : "0",
       });
       this.look(el);
@@ -328,6 +328,8 @@ export class VideoPlayer {
    */
   setBackdrop(on: boolean) {
     if ((this.backdrop !== null) === on) return;
+    // The pictures are black by themselves; with the blurred background they must let it show through the bars.
+    for (const e of this.els) e.style.background = on ? "transparent" : "#000";
     if (!on) {
       cancelAnimationFrame(this.backdropRaf);
       this.backdrop?.remove();
