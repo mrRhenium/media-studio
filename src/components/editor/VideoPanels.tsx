@@ -74,6 +74,7 @@ import {
   CAPTION_LANGUAGES,
   CAPTION_MODELS,
   NEEDS_BEST,
+  tightOnMemory,
   captionDevice,
   type CaptionDevice,
   type CaptionModel,
@@ -1887,6 +1888,8 @@ export function SubtitlesPanel({
   const info = CAPTION_MODELS.find((m) => m.id === model);
   // The graphics chip uses other (larger) model files than the processor.
   const size = device === "webgpu" ? info?.gpuSize : info?.size;
+  // Best on a small-memory phone, run on the processor, is where the browser can run out of memory and reload.
+  const heavy = model === "best" && device !== "webgpu" && tightOnMemory();
   return (
     <Panel
       title="Subtitles"
@@ -1975,6 +1978,14 @@ export function SubtitlesPanel({
             <AudioOutlined />
             Make captions from speech
           </button>
+          {heavy && (
+            <Note>
+              This phone may not have the memory for Best on its processor: the
+              page can reload part-way. Make captions for a short piece at a
+              time (split a long video first), close other apps and tabs, or do
+              it on a computer.
+            </Note>
+          )}
           <Note>
             {NEEDS_BEST.has(language) && model !== "best"
               ? `Fast and Better write ${language.charAt(0).toUpperCase() + language.slice(1)} in English. Choose Best for ${language.charAt(0).toUpperCase() + language.slice(1)} captions.`

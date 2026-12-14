@@ -47,8 +47,12 @@ const MODEL_FILES: Record<CaptionDevice, readonly string[]> = {
   wasm: ["encoder_model_quantized.onnx", "decoder_model_merged_quantized.onnx"],
 };
 
-/** Set when the graphics chip failed once on this phone, so it is not tried again. */
-const GPU_OFF_KEY = "kinistudio-captions-gpu-off";
+/**
+ * Set when the graphics chip itself failed once on this phone, so it is not tried again. The "-2" is on purpose:
+ * one version wrote the old key after any out-of-memory crash, which wrongly pushed the Best model onto the
+ * heavier processor path for good. Those old flags are ignored.
+ */
+const GPU_OFF_KEY = "kinistudio-captions-gpu-off-2";
 
 let deviceCheck: Promise<CaptionDevice> | null = null;
 
@@ -82,6 +86,21 @@ export function turnOffGpu() {
     /* private mode: it is still off for this visit */
   }
   deviceCheck = Promise.resolve("wasm");
+}
+
+/**
+ * True when this is a small-memory phone that the Best model may be too heavy for: its files alone are about
+ * 240 MB on the processor, and the browser needs room for a copy while it loads. Chrome on Android tells us how
+ * much memory the phone has (rounded, and never above 8); other browsers say nothing, and then we don't warn.
+ */
+export function tightOnMemory(): boolean {
+  try {
+    const gb = (navigator as Navigator & { deviceMemory?: number })
+      .deviceMemory;
+    return typeof gb === "number" && gb <= 4;
+  } catch {
+    return false;
+  }
 }
 
 /** Where the speech library keeps the downloaded model files (the browser's Cache Storage). */

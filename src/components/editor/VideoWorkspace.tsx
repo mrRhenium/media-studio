@@ -2311,10 +2311,12 @@ export default function VideoWorkspace({
             {clips.length > 0 && (
               <div
                 className="absolute"
+                // A fixed box, lined up with the clip row: adding texts or subtitles makes the timeline taller,
+                // and the cover must not grow with it.
                 style={{
                   left: 8,
-                  top: 8,
-                  bottom: 8,
+                  top: RULER_H + 6,
+                  height: TRACK_H,
                   width: Math.min(COVER_W, Math.max(40, pad - 16)),
                 }}
                 onPointerDown={(e) => e.stopPropagation()}

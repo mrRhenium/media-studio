@@ -425,10 +425,10 @@ export function transcribeClips(
     } catch {
       /* no session storage: no crash memory */
     }
-    if (gentle) {
-      turnOffGpu();
+    // The graphics chip is NOT turned off here: for the Best model it is the lighter path (its files are about
+    // 190 MB against 240 MB, and the weights sit on the graphics chip instead of in the page's memory).
+    if (gentle)
       status("The last try ran out of memory. Going the gentle way…", 0);
-    }
     const device = await captionDevice();
     try {
       const out = await transcribeOn(
