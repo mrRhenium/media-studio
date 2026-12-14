@@ -3,6 +3,7 @@
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
+  CaretRightFilled,
   CheckCircleFilled,
   CloseOutlined,
   LoadingOutlined,
@@ -62,6 +63,99 @@ function CoverImage({ blob }: { blob: Blob }) {
   if (!url) return null;
   // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
   return <img src={url} alt="" className="h-full w-full object-cover" />;
+}
+
+/** A number from 0 to 1 for each bar of the little waveform, the same every time for the same project. */
+function waveBars(seed: string, count: number): number[] {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++)
+    h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    const r = ((h >>> 0) % 1000) / 1000;
+    // Louder in the middle, like a phrase of speech or a bar of music.
+    const shape = 0.55 + 0.45 * Math.sin((Math.PI * (i + 0.5)) / count);
+    out.push(Math.max(0.18, Math.min(1, shape * (0.35 + 0.65 * r))));
+  }
+  return out;
+}
+
+/**
+ * The picture on a project card, 16:9: a video's cover with a play mark, or a waveform for audio, each in its own
+ * color, with the length in the corner.
+ */
+function ProjectThumb({
+  summary,
+  length,
+}: {
+  summary: ProjectSummary;
+  length: number;
+}) {
+  const { project, thumb } = summary;
+  const video = project.kind === "video";
+  const empty = project.clips.length === 0;
+  return (
+    <span
+      className="relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-lg"
+      style={{
+        background: video
+          ? "linear-gradient(135deg, color-mix(in srgb, var(--kind-video) 24%, transparent), color-mix(in srgb, var(--kind-video) 8%, transparent))"
+          : "linear-gradient(135deg, color-mix(in srgb, var(--kind-audio) 24%, transparent), color-mix(in srgb, var(--kind-audio) 8%, transparent))",
+      }}
+      aria-hidden
+    >
+      {!video && thumb ? (
+        <CoverImage blob={thumb} />
+      ) : video ? (
+        thumb ? (
+          <>
+            <CoverImage blob={thumb} />
+            <span className="absolute grid h-6 w-6 place-items-center rounded-full bg-thumb-badge text-caption text-thumb-badge-fg">
+              <CaretRightFilled />
+            </span>
+          </>
+        ) : (
+          <VideoCameraFilled
+            className="text-heading-lg"
+            style={{ color: "var(--kind-video-text)" }}
+          />
+        )
+      ) : empty ? (
+        <CustomerServiceFilled
+          className="text-heading-lg"
+          style={{ color: "var(--kind-audio-text)" }}
+        />
+      ) : (
+        <span className="mb-2 mr-5 flex h-7 items-center gap-0.5">
+          {waveBars(project.id, 12).map((v, i) => (
+            <span
+              key={i}
+              className="w-1 rounded-full bg-kind-audio"
+              style={{ height: `${Math.round(v * 100)}%` }}
+            />
+          ))}
+        </span>
+      )}
+      {!empty && (
+        <span className="absolute bottom-1 right-1 rounded-md bg-thumb-badge px-1 py-px text-badge-sm font-semibold leading-tight tabular-nums text-thumb-badge-fg">
+          {formatTime(length)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** "Video" or "Audio", each in its own color, at the foot of a project card. */
+function KindChip({ video }: { video: boolean }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-badge-sm font-semibold ${video ? "bg-kind-video/15 text-kind-video-text" : "bg-kind-audio/15 text-kind-audio-text"}`}
+    >
+      {video ? <VideoCameraFilled /> : <CustomerServiceFilled />}
+      {video ? "Video" : "Audio"}
+    </span>
+  );
 }
 
 /** A button of the selection bar: an icon over a short word. */
@@ -624,7 +718,7 @@ export default function ProjectList({
         return (
           <div
             key={project.id}
-            className={`relative select-none rounded-2xl border bg-surface ${selected && selected.has(project.id) ? "border-brand" : "border-line"} ${selected ? "cursor-pointer" : ""}`}
+            className={`relative select-none overflow-hidden rounded-2xl border bg-surface ${selected && selected.has(project.id) ? "border-brand" : "border-line"} ${selected ? "cursor-pointer" : ""}`}
             style={{
               boxShadow:
                 selected && selected.has(project.id)
@@ -666,65 +760,67 @@ export default function ProjectList({
             <div
               role="group"
               aria-label={project.name}
-              className="flex w-full flex-col gap-1.5 p-2.5 text-left text-fg"
+              className="relative flex w-full flex-col gap-2 p-2.5 text-left text-fg"
             >
+              {/* A big faint camera or headphones at the right edge, level and centred up and down, behind everything: a quiet hint of the kind. */}
               <span
-                className={`flex min-w-0 items-center gap-2.5 ${categoryName(project.categoryId) ? "" : "pr-8"}`}
+                aria-hidden
+                className={`pointer-events-none absolute -right-5 top-1/2 flex -translate-y-1/2 text-watermark leading-none ${project.kind === "video" ? "-scale-x-100 text-kind-video/[0.08]" : "text-kind-audio/[0.08]"}`}
               >
-                <span className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand/15 text-heading-lg leading-lg text-brand-text">
-                  {project.kind === "video" ? (
-                    s.thumb ? (
-                      <CoverImage blob={s.thumb} />
-                    ) : (
-                      <VideoCameraFilled />
-                    )
-                  ) : (
-                    <CustomerServiceFilled />
-                  )}
-                </span>
+                {project.kind === "video" ? (
+                  <VideoCameraFilled />
+                ) : (
+                  <CustomerServiceFilled />
+                )}
+              </span>
+              <span className="flex min-w-0 items-center gap-3 pr-8">
+                <ProjectThumb summary={s} length={length} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-card-title-lg leading-base font-semibold">
                       {project.name}
                     </span>
-                    {project.kind === "video" && (
-                      <span className="shrink-0 rounded-md bg-brand/15 px-1.5 py-px text-badge-sm font-semibold text-brand-text">
-                        Video
-                      </span>
-                    )}
                     {project.pendingFinish && (
-                      <Tag color="gold">Downloaded?</Tag>
+                      <Tag color="gold" className="!m-0">
+                        Downloaded?
+                      </Tag>
                     )}
                     {project.damaged && (
-                      <Tag color="error" icon={<WarningFilled />}>
+                      <Tag
+                        color="error"
+                        icon={<WarningFilled />}
+                        className="!m-0"
+                      >
                         Damaged
                       </Tag>
                     )}
                   </span>
-                  <span className="text-card-meta leading-xs text-muted">
-                    {project.clips.length} clip
-                    {project.clips.length === 1 ? "" : "s"} ·{" "}
-                    {formatTime(length)} · {formatBytes(s.sizeBytes)}
+                  <span className="truncate text-card-meta leading-xs text-muted">
+                    {project.clips.length === 0
+                      ? "No clips yet"
+                      : `${project.clips.length} clip${project.clips.length === 1 ? "" : "s"} · ${formatBytes(s.sizeBytes)}`}
+                  </span>
+                  <span className="truncate text-card-meta leading-xs text-muted">
+                    Edited {timeAgo(project.updatedAt)}
                   </span>
                 </span>
-                {/* Category badge: right side, under the ⋮ button. */}
+              </span>
+              <span
+                className="flex min-w-0 items-center gap-1.5 pt-2 text-card-meta leading-xs text-muted"
+                style={{ borderTop: "1px solid var(--line)" }}
+              >
+                <KindChip video={project.kind === "video"} />
                 {categoryName(project.categoryId) && (
-                  <span className="flex max-w-[40%] shrink-0 self-stretch items-end pl-1 pt-[34px]">
-                    <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 text-badge font-semibold text-brand-text">
-                      <FolderOpenOutlined className="shrink-0" />
-                      <span className="truncate">
-                        {categoryName(project.categoryId)}
-                      </span>
+                  <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-fg/5 px-1.5 py-0.5 text-badge-sm font-semibold text-fg">
+                    <FolderOpenOutlined className="shrink-0 text-muted" />
+                    <span className="truncate">
+                      {categoryName(project.categoryId)}
                     </span>
                   </span>
                 )}
-              </span>
-              <span
-                className="flex items-center justify-between gap-3 pt-1.5 text-card-meta leading-xs text-muted"
-                style={{ borderTop: "1px solid var(--line)" }}
-              >
-                <span>Created {formatDate(project.createdAt)}</span>
-                <span>Edited {timeAgo(project.updatedAt)}</span>
+                <span className="ml-auto shrink-0 whitespace-nowrap">
+                  Created {formatDate(project.createdAt)}
+                </span>
               </span>
             </div>
             {selected ? (

@@ -27,6 +27,7 @@ import { VideoPlayer } from "@/lib/video/player";
 import { canvasAspect } from "@/lib/video/ratio";
 import { dissolveProgress, edgesOf, lookOf } from "@/lib/video/fx";
 import { formatTime } from "@/lib/utils/format";
+import { useBlobUrl } from "@/hooks/useBlobUrl";
 import type { Project } from "@/types";
 
 interface Props {
@@ -179,6 +180,9 @@ function Body({ project, onExport }: Props & { project: Project }) {
   const next = () =>
     seekTo(current + 1 < starts.length ? starts[current + 1] : total);
 
+  // The cover stands in for the picture until the video is played or moved.
+  const coverUrl = useBlobUrl(project.cover);
+  const showCover = !!coverUrl && !playing && elapsed === 0 && drag === null;
   const status = playing
     ? "Now playing"
     : atEnd && elapsed > 0
@@ -226,6 +230,15 @@ function Body({ project, onExport }: Props & { project: Project }) {
           onSelect={noop}
           onMove={noop}
         />
+        {showCover && (
+          // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+          <img
+            src={coverUrl}
+            alt="Cover"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 z-[19] h-full w-full select-none bg-black object-contain"
+          />
+        )}
         <button
           type="button"
           onClick={toggle}

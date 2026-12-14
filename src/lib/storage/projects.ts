@@ -95,7 +95,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       thumb:
         project.kind === "video"
           ? (project.cover ?? firstThumb(project, byId))
-          : undefined,
+          : project.cover,
     }))
     .sort((a, b) => b.project.updatedAt - a.project.updatedAt);
 }

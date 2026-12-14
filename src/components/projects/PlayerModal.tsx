@@ -9,6 +9,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Modal, Slider } from "antd";
 import { useEffect, useState } from "react";
+import { useBlobUrl } from "@/hooks/useBlobUrl";
 import type { PreviewPlayer } from "@/lib/audio/player";
 import { formatTime } from "@/lib/utils/format";
 import type { Project } from "@/types";
@@ -66,6 +67,7 @@ function PlayerBody({
   );
   const [elapsed, setElapsed] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
+  const coverUrl = useBlobUrl(project.cover);
 
   // Read the position while playing. (In a timer callback, so the page isn't redrawn every frame.)
   useEffect(() => {
@@ -119,28 +121,60 @@ function PlayerBody({
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* Cover */}
-      <div
-        className="grid aspect-square w-full place-items-center rounded-2xl"
-        style={{
-          background: "var(--brand-grad)",
-          boxShadow:
-            "0 14px 30px color-mix(in srgb, var(--brand) 30%, transparent)",
-        }}
-        aria-hidden="true"
-      >
-        <span className={`eq eq-lg text-brand-contrast ${playing ? "on" : ""}`}>
-          <i />
-          <i />
-          <i />
-          <i />
-          <i />
-        </span>
-      </div>
+      {/* Cover: the project's own picture when it has one (the whole picture, never cut), else the orange tile */}
+      {coverUrl ? (
+        <div
+          className="relative grid w-full place-items-center overflow-hidden rounded-2xl bg-soft"
+          style={{
+            boxShadow:
+              "0 14px 30px color-mix(in srgb, var(--brand) 30%, transparent)",
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link */}
+          <img
+            src={coverUrl}
+            alt="Cover picture"
+            className="block max-h-[46vh] w-full object-contain"
+          />
+          {playing && (
+            <span className="absolute bottom-2 left-2 grid h-7 place-items-center rounded-lg bg-thumb-badge px-2 text-thumb-badge-fg">
+              <span className="eq on">
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          )}
+        </div>
+      ) : (
+        <div
+          className="grid aspect-square w-full place-items-center rounded-2xl"
+          style={{
+            background: "var(--brand-grad)",
+            boxShadow:
+              "0 14px 30px color-mix(in srgb, var(--brand) 30%, transparent)",
+          }}
+          aria-hidden="true"
+        >
+          <span
+            className={`eq eq-lg text-brand-contrast ${playing ? "on" : ""}`}
+          >
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        </div>
+      )}
 
       {/* Title */}
       <div className="min-w-0 leading-tight">
-        <div className="truncate text-player-title font-bold">{project.name}</div>
+        <div className="truncate text-player-title font-bold">
+          {project.name}
+        </div>
         <div className="mt-1 text-hint leading-xs text-muted">
           {status} · {clips.length} clip{clips.length === 1 ? "" : "s"}
         </div>

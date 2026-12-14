@@ -57,6 +57,7 @@ import {
 } from "@/lib/storage/editor-session";
 import LowSpaceModal from "@/components/projects/LowSpaceModal";
 import RenameModal from "@/components/projects/RenameModal";
+import AudioCoverRow from "@/components/editor/AudioCoverRow";
 import {
   ACCEPT_ATTR,
   IMAGE_ACCEPT_ATTR,
@@ -140,6 +141,8 @@ const CROSSFADES = [0, 0.5, 1, 2];
 const EMPTY_OVERLAYS: Overlay[] = [];
 const EMPTY_TRACKS: AudioTrack[] = [];
 const EMPTY_PIPS: Pip[] = [];
+/** The longest side of a cover picture picked from the gallery, in pixels (a bigger picture is made smaller). */
+const COVER_MAX_SIDE = 2048;
 
 /** The editor screen. `kind` picks audio (/editor) or video (/video); everything else is the same screen. */
 export default function EditorClient({
@@ -920,7 +923,10 @@ export default function EditorClient({
       });
       message.success("This frame is now the cover.");
     });
-  /** A picture from the gallery as the cover: cut to the video's shape (the middle of it), then kept small. */
+  /**
+   * A picture from the gallery as the cover: kept whole, with its own proportions (nothing is cut off; each place
+   * that shows it fits it into its own box). Only a very large picture is made smaller, so the project stays light.
+   */
   const coverFromPicture = async (file: File) => {
     if (coverBusy) return;
     setCoverBusy(true);
@@ -934,22 +940,17 @@ export default function EditorClient({
         );
         return;
       }
-      const short = 480;
-      const w = aspect >= 1 ? Math.round(short * aspect) : short;
-      const h = aspect >= 1 ? short : Math.round(short / aspect);
+      const k = Math.min(1, COVER_MAX_SIDE / Math.max(bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * k));
+      const h = Math.max(1, Math.round(bmp.height * k));
       const canvas = new OffscreenCanvas(w, h);
       const g = canvas.getContext("2d");
       if (!g) throw new Error("Couldn't prepare the picture.");
-      // Fill the shape, cutting what sticks out of the middle.
-      const k = Math.max(w / bmp.width, h / bmp.height);
+      // A picture with see-through parts gets a white background (JPEG has no transparency).
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, w, h);
       g.imageSmoothingQuality = "high";
-      g.drawImage(
-        bmp,
-        (w - bmp.width * k) / 2,
-        (h - bmp.height * k) / 2,
-        bmp.width * k,
-        bmp.height * k,
-      );
+      g.drawImage(bmp, 0, 0, w, h);
       bmp.close();
       const jpeg = await canvas.convertToBlob({
         type: "image/jpeg",
@@ -2063,6 +2064,15 @@ export default function EditorClient({
                   <CloseOutlined />
                 </button>
               </div>
+            )}
+            {clips.length > 0 && (
+              <AudioCoverRow
+                cover={project?.cover}
+                busy={coverBusy}
+                disabled={editLocked}
+                onPick={coverFromPicture}
+                onClear={clearCover}
+              />
             )}
             {clips.length > 1 && (
               <div className="flex items-center gap-2 rounded-xl border border-line bg-surface py-1.5 pl-3 pr-1.5">

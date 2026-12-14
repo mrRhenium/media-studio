@@ -16,6 +16,10 @@
   --crop-frame: #ffffff; /* the crop box and its corner handles, drawn over a video picture */
   --sample-stage: #3a3a40; /* the grey behind a sample of text, standing in for a video picture */
   --crop-shade: rgb(0 0 0 / 0.55); /* the part of the picture that a crop cuts away */
+  --kind-audio: var(--brand); /* project type on a project card: audio (the brand color) */
+  --kind-video: #7c5cff; /* project type on a project card: video (violet, so the two never look alike) */
+  --thumb-badge: rgb(0 0 0 / 0.62); /* the length shown on a project's picture */
+  --thumb-badge-fg: #ffffff;
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
   --brand-grad: linear-gradient(135deg, color-mix(in srgb, var(--brand) 78%, white) 0%, var(--brand) 100%); /* fill of every main button */
@@ -128,6 +132,7 @@
   --fs-close-icon: var(--fs-tiny); /* the little x in a close button */
   --fs-play-icon: var(--fs-display-lg); /* play button on a clip card */
   --fs-empty-icon: var(--fs-display-md);
+  --fs-watermark: 7rem; /* the big faint camera / headphones behind a project card */
 
   /* Roles: video editor (preview controls, timeline, toolbar) */
   --fs-timecode: var(--fs-small); /* "0:03 / 0:09" under the picture */
@@ -142,6 +147,8 @@
   color-scheme: dark;
   --brand-text: var(--brand-light); /* brand-colored text: lighter on dark, darker on light, so it stays readable */
   --brand-alt: var(--fg); /* the "other" color next to the brand (second half of a split) */
+  --kind-audio-text: var(--brand-light); /* project type words: lighter on dark, darker on light */
+  --kind-video-text: color-mix(in srgb, var(--kind-video) 60%, white);
   --brand-grad-text: linear-gradient(90deg, var(--brand), var(--brand-light));
   --bg: #0c0b16;
   --fg: #ffffff;
@@ -163,6 +170,8 @@
   color-scheme: light;
   --brand-text: var(--brand-dark);
   --brand-grad-text: linear-gradient(90deg, var(--brand-dark), var(--brand));
+  --kind-audio-text: var(--brand-dark);
+  --kind-video-text: color-mix(in srgb, var(--kind-video) 82%, black);
   --bg: #f5f4fb;
   --fg: #16142a;
   --muted: rgba(22, 20, 42, 0.62);
@@ -290,6 +299,7 @@
   --text-close-icon: var(--fs-close-icon);
   --text-play-icon: var(--fs-play-icon);
   --text-empty-icon: var(--fs-empty-icon);
+  --text-watermark: var(--fs-watermark);
   --text-timecode: var(--fs-timecode);
   --text-ruler: var(--fs-ruler);
   --text-tool-label: var(--fs-tool-label);
@@ -308,6 +318,12 @@
   --color-info: var(--info);
   --color-info: var(--info);
   --color-danger: var(--danger);
+  --color-kind-audio: var(--kind-audio);
+  --color-kind-video: var(--kind-video);
+  --color-kind-audio-text: var(--kind-audio-text);
+  --color-kind-video-text: var(--kind-video-text);
+  --color-thumb-badge: var(--thumb-badge);
+  --color-thumb-badge-fg: var(--thumb-badge-fg);
   --color-crop-frame: var(--crop-frame);
   --color-crop-shade: var(--crop-shade);
   --color-sample-stage: var(--sample-stage);

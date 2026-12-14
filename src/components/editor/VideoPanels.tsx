@@ -67,6 +67,7 @@ import {
 import { BLEND_GROUPS } from "@/lib/video/blend";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatTime } from "@/lib/utils/format";
+import CoverThumb from "@/components/editor/CoverThumb";
 import { RATIOS } from "@/lib/video/ratio";
 import { RAMPS, canRamp, type Ramp } from "@/lib/video/ramp";
 import {
@@ -1664,17 +1665,8 @@ export function CoverPanel({
       onClose={onClose}
     >
       <div className="grid grid-cols-[5.5rem_1fr_1fr] grid-rows-2 gap-2">
-        <div
-          className="row-span-2 grid place-items-center overflow-hidden rounded-xl border border-line bg-soft text-hint font-semibold text-muted"
-          aria-label={cover ? "Current cover" : "No cover chosen"}
-        >
-          {url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
-            <img src={url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            "Auto"
-          )}
-        </div>
+        {/* A fixed box: the picture is cut to fill it, so a tall picture never stretches the panel. Tap = whole picture. */}
+        <CoverThumb url={url} empty="Auto" className="row-span-2 min-h-0" />
         <div className="col-span-2 grid">
           <CoverButton
             icon={<CameraOutlined />}

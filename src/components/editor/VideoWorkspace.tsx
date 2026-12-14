@@ -16,6 +16,8 @@ import {
   BackwardOutlined,
   BorderOutlined,
   CameraOutlined,
+  EditOutlined,
+  EyeOutlined,
   CaretRightFilled,
   CompressOutlined,
   CopyOutlined,
@@ -98,6 +100,8 @@ import {
   FadePanel,
 } from "@/components/editor/VideoPanels";
 import VideoStage from "@/components/editor/VideoStage";
+import { CoverPopup } from "@/components/editor/CoverThumb";
+import { useBlobUrl } from "@/hooks/useBlobUrl";
 import {
   ACCEPT_ATTR,
   MIN_CLIP_SECONDS,
@@ -142,6 +146,7 @@ const SUBTITLE_SIZE = 0.05;
 
 /** Height of the picture strip of one clip, and of the ruler above it. */
 const TRACK_H = 56;
+const COVER_W = 96;
 const RULER_H = 22;
 /** Height of one row of text and sticker bars under the clips. */
 const OVERLAY_ROW = 26;
@@ -331,6 +336,8 @@ export default function VideoWorkspace({
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const pad = width / 2;
+  const coverUrl = useBlobUrl(cover);
+  const [coverOpen, setCoverOpen] = useState(false);
   const [pps, setPpsState] = useState(48);
   const ppsRef = useRef(48);
   const setPps = useCallback((v: number) => {
@@ -2220,6 +2227,76 @@ export default function VideoWorkspace({
                 </span>
               </div>
             ))}
+
+            {/* cover: the picture of the video, at the far left of the timeline (tap to change it, the eye shows it whole) */}
+            {clips.length > 0 && (
+              <div
+                className="absolute"
+                style={{
+                  left: 8,
+                  top: 8,
+                  bottom: 8,
+                  width: Math.min(COVER_W, Math.max(40, pad - 16)),
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setSelectedId(null);
+                    setPanel({ kind: "cover", owner: null });
+                  }}
+                  aria-label={cover ? "Edit the cover" : "Add a cover"}
+                  className="group relative block h-full w-full cursor-pointer overflow-hidden rounded-lg border border-line bg-soft p-0 shadow-sm disabled:cursor-default"
+                >
+                  {coverUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
+                    <img
+                      src={coverUrl}
+                      alt=""
+                      draggable={false}
+                      className="absolute inset-0 h-full w-full select-none object-cover"
+                    />
+                  ) : (
+                    <span className="grid h-full w-full place-items-center pb-4 text-metric text-muted">
+                      <PlusOutlined />
+                    </span>
+                  )}
+                  {coverUrl ? (
+                    <span
+                      className="absolute bottom-1.5 right-1.5 grid h-6 w-6 place-items-center rounded-full bg-thumb-badge text-caption text-thumb-badge-fg"
+                      aria-hidden
+                    >
+                      <EditOutlined />
+                    </span>
+                  ) : (
+                    <span className="absolute inset-x-0 bottom-2 text-center text-hint font-semibold leading-none text-muted">
+                      Cover
+                    </span>
+                  )}
+                </button>
+                {coverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setCoverOpen(true)}
+                    aria-label="Preview the cover picture"
+                    title="Preview"
+                    className="absolute bottom-1.5 left-1.5 grid h-6 w-6 cursor-pointer place-items-center rounded-full border-0 bg-thumb-badge p-0 text-caption text-thumb-badge-fg"
+                  >
+                    <EyeOutlined />
+                  </button>
+                )}
+                {coverUrl && (
+                  <CoverPopup
+                    url={coverUrl}
+                    open={coverOpen}
+                    onClose={() => setCoverOpen(false)}
+                  />
+                )}
+              </div>
+            )}
 
             {/* clips */}
             <div
