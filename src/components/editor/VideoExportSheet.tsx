@@ -58,8 +58,9 @@ const PRESETS: Array<[VideoResolution, VideoQuality, string]> = [
   [480, "low", "WhatsApp"],
 ];
 
-const DEFAULT_RES: VideoResolution = 720;
-const DEFAULT_QUALITY: VideoQuality = "medium";
+// Full size and best quality to start with: a video people keep should not look soft unless they choose smaller.
+const DEFAULT_RES: VideoResolution = 1080;
+const DEFAULT_QUALITY: VideoQuality = "high";
 /** From this size on, the sheet suggests smaller settings. */
 const BIG_FILE = 400 * 1024 * 1024;
 

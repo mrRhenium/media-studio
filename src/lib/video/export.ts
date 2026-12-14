@@ -110,16 +110,51 @@ export function outputSize(
     : { width: long, height: short };
 }
 
+/** The pictures a second the finished video is encoded at. */
+const EXPORT_FPS = 30;
+
+/**
+ * Bits for every pixel of every picture. The speech library's own quality levels work out far too low here
+ * (720p "Balanced" came to about 1.5 Mbit/s, where YouTube asks for 5 and a phone camera records 8 to 12), which
+ * is what made finished videos look soft. These numbers put "Balanced" at roughly what YouTube asks for and
+ * "Best" well above it.
+ */
+const BITS_PER_PIXEL: Record<VideoQuality, number> = {
+  low: 0.07,
+  medium: 0.13,
+  high: 0.22,
+};
+
+/** Newer codecs reach the same look with fewer bits, so they are asked for fewer. */
+const CODEC_BITS: Record<string, number> = {
+  avc: 1,
+  hevc: 0.6,
+  vp9: 0.6,
+  av1: 0.4,
+  vp8: 1.2,
+};
+
+/** Bits a second for the picture, from its size, the chosen quality and the codec actually used. */
+export function videoBitrate(
+  size: { width: number; height: number },
+  quality: VideoQuality,
+  codec = "avc",
+) {
+  const perPixel = BITS_PER_PIXEL[quality];
+  const codecShare = CODEC_BITS[codec] ?? 1;
+  return Math.round(
+    size.width * size.height * EXPORT_FPS * perPixel * codecShare,
+  );
+}
+
 /** Rough size of the finished file, for the summary in the Download sheet. */
 export function estimateVideoBytes(
   seconds: number,
   size: { width: number; height: number },
   quality: VideoQuality,
 ) {
-  const pixels = size.width * size.height;
-  const bitsPerPixel =
-    quality === "low" ? 0.05 : quality === "high" ? 0.14 : 0.09;
-  return ((pixels * 30 * bitsPerPixel + 128_000) * seconds) / 8;
+  // Worked out for H.264, the codec nearly every browser picks and the one that needs the most bits.
+  return ((videoBitrate(size, quality) + 128_000) * seconds) / 8;
 }
 
 export interface VideoExportOptions {
@@ -347,8 +382,16 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   }
   // Browsers without canvas filters (Safari) get the same look worked out pixel by pixel.
   const nativeFilter = "filter" in g;
+  // The picture gets an explicit bitrate worked out from its size and the codec that was picked, instead of the
+  // library's qualitative level, which is far too thrifty for video people keep (see BITS_PER_PIXEL).
   const videoSource = videoCodec
-    ? new CanvasSource(canvas, { codec: videoCodec, quality })
+    ? new CanvasSource(canvas, {
+        codec: videoCodec,
+        quality: new Quality({
+          bitrate: videoBitrate({ width, height }, opts.quality, videoCodec),
+          bitrateMode: "variable",
+        }),
+      })
     : null;
   if (videoSource) output.addVideoTrack(videoSource);
   // A sound-only MP3 does not go through the video file at all: it is encoded by the MP3 worker.
