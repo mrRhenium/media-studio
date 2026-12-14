@@ -18,6 +18,7 @@ import {
   CameraOutlined,
   EditOutlined,
   EyeOutlined,
+  FormatPainterOutlined,
   CaretRightFilled,
   CompressOutlined,
   CopyOutlined,
@@ -101,6 +102,8 @@ import {
 } from "@/components/editor/VideoPanels";
 import VideoStage from "@/components/editor/VideoStage";
 import { CoverPopup } from "@/components/editor/CoverThumb";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import StyleAllSheet, { type StyleParts } from "@/components/editor/StyleAllSheet";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import {
   ACCEPT_ATTR,
@@ -1208,6 +1211,59 @@ export default function VideoWorkspace({
     previewAt(0);
   };
 
+  /** The other texts (not the year counter) that "Style all" would change. */
+  const otherTexts = (src: Overlay | null) =>
+    src && src.kind === "text" && !src.counter
+      ? shownOverlays.filter(
+          (o) => o.kind === "text" && !o.counter && o.id !== src.id,
+        )
+      : [];
+
+  /** Copies the look, animation and/or place of the selected text onto every other text, as one undo step. */
+  const styleAll = (parts: StyleParts, only: string[]) => {
+    const src = selectedOverlay;
+    if (!src || locked) return;
+    const patch: Partial<Overlay> = {};
+    if (parts.look) {
+      patch.size = src.size;
+      patch.color = src.color;
+      patch.box = src.box;
+      patch.font = src.font;
+      patch.bold = src.bold;
+      patch.italic = src.italic;
+      patch.align = src.align;
+      patch.opacity = src.opacity;
+      patch.strokeColor = src.strokeColor;
+      patch.strokeWidth = src.strokeWidth;
+      patch.boxColor = src.boxColor;
+      patch.boxOpacity = src.boxOpacity;
+    }
+    if (parts.anim) {
+      patch.animIn = src.animIn;
+      patch.animOut = src.animOut;
+    }
+    if (parts.place) {
+      patch.x = src.x;
+      patch.y = src.y;
+      patch.to = src.to;
+      patch.keys = src.keys;
+    }
+    const ids = new Set(
+      otherTexts(src)
+        .map((o) => o.id)
+        .filter((id) => only.includes(id)),
+    );
+    setStyleAllOpen(false);
+    if (ids.size === 0) return;
+    onOverlays(
+      (list) => list.map((o) => (ids.has(o.id) ? { ...o, ...patch } : o)),
+      `Styled ${ids.size} text${ids.size === 1 ? "" : "s"} like this one`,
+    );
+    void message.success(
+      `Styled ${ids.size} other text${ids.size === 1 ? "" : "s"}.`,
+    );
+  };
+
   const addOverlay = (kind: Overlay["kind"], text: string) => {
     if (locked) return;
     pauseNow();
@@ -1467,6 +1523,15 @@ export default function VideoWorkspace({
     | "silence";
   const [cropId, setCropId] = useState<string | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [styleAllOpen, setStyleAllOpen] = useState(false);
+  // "Delete" always asks first; `run` does the removal once the user confirms.
+  const [asking, setAsking] = useState<{
+    title: string;
+    subject: string;
+    run: () => void;
+  } | null>(null);
+  const askDelete = (title: string, subject: string, run: () => void) =>
+    setAsking({ title, subject, run });
   const [moreOpen, setMoreOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [pipPanelKey, setPipPanelKey] = useState(0);
@@ -1576,8 +1641,11 @@ export default function VideoWorkspace({
   const removeSelected = () => {
     if (!selected) return;
     pauseNow();
-    setSelectedId(null);
-    onDelete(selected);
+    const clip = selected;
+    askDelete("Delete this clip?", clip.name, () => {
+      setSelectedId(null);
+      onDelete(clip);
+    });
   };
 
   const slide = (k: number): number => {
@@ -3076,10 +3144,18 @@ export default function VideoWorkspace({
                   icon={<DeleteOutlined />}
                   onClick={() => {
                     const p = selectedPip;
-                    selectTrack(null);
-                    onPips(
-                      (l) => l.filter((x) => x.id !== p.id),
-                      `Removed “${p.name}”`,
+                    askDelete(
+                      p.kind === "image"
+                        ? "Delete this picture?"
+                        : "Delete this video?",
+                      p.name,
+                      () => {
+                        selectTrack(null);
+                        onPips(
+                          (l) => l.filter((x) => x.id !== p.id),
+                          `Removed “${p.name}”`,
+                        );
+                      },
                     );
                   }}
                   off={locked}
@@ -3148,11 +3224,13 @@ export default function VideoWorkspace({
               icon={<DeleteOutlined />}
               onClick={() => {
                 const t = selectedTrack;
-                selectTrack(null);
-                onTracks(
-                  (l) => l.filter((x) => x.id !== t.id),
-                  `Removed “${t.name}”`,
-                );
+                askDelete("Delete this sound?", t.name, () => {
+                  selectTrack(null);
+                  onTracks(
+                    (l) => l.filter((x) => x.id !== t.id),
+                    `Removed “${t.name}”`,
+                  );
+                });
               }}
               off={locked}
               danger
@@ -3177,11 +3255,13 @@ export default function VideoWorkspace({
               icon={<DeleteOutlined />}
               onClick={() => {
                 const id = selectedOverlay.id;
-                selectOverlay(null);
-                onOverlays(
-                  (l) => l.filter((o) => o.id !== id),
-                  "Removed the year counter",
-                );
+                askDelete("Delete the year counter?", "Year counter", () => {
+                  selectOverlay(null);
+                  onOverlays(
+                    (l) => l.filter((o) => o.id !== id),
+                    "Removed the year counter",
+                  );
+                });
               }}
               off={locked}
               danger
@@ -3209,6 +3289,15 @@ export default function VideoWorkspace({
               off={locked}
               active={!!selectedOverlay.animIn || !!selectedOverlay.animOut}
             />
+            {selectedOverlay.kind === "text" &&
+              otherTexts(selectedOverlay).length > 0 && (
+                <Tool
+                  label="Style all"
+                  icon={<FormatPainterOutlined />}
+                  onClick={() => setStyleAllOpen(true)}
+                  off={locked}
+                />
+              )}
             <Tool
               label="Layers"
               icon={<LayersIcon />}
@@ -3250,10 +3339,17 @@ export default function VideoWorkspace({
               icon={<DeleteOutlined />}
               onClick={() => {
                 const id = selectedOverlay.id;
-                selectOverlay(null);
-                onOverlays(
-                  (l) => l.filter((o) => o.id !== id),
-                  "Removed a text or sticker",
+                const isText = selectedOverlay.kind === "text";
+                askDelete(
+                  isText ? "Delete this text?" : "Delete this sticker?",
+                  selectedOverlay.text.trim() || (isText ? "(empty text)" : ""),
+                  () => {
+                    selectOverlay(null);
+                    onOverlays(
+                      (l) => l.filter((o) => o.id !== id),
+                      "Removed a text or sticker",
+                    );
+                  },
                 );
               }}
               off={locked}
@@ -3304,6 +3400,30 @@ export default function VideoWorkspace({
         open={moreOpen}
         groups={selectedPip ? pipMoreGroups : moreGroups}
         onClose={() => setMoreOpen(false)}
+      />
+      <ConfirmModal
+        open={!!asking}
+        danger
+        icon={<DeleteOutlined />}
+        title={asking?.title ?? "Delete?"}
+        subject={asking?.subject}
+        description="Undo brings it back."
+        confirmLabel="Delete"
+        confirmIcon={<DeleteOutlined />}
+        onConfirm={() => {
+          const run = asking?.run;
+          setAsking(null);
+          run?.();
+        }}
+        onCancel={() => setAsking(null)}
+      />
+      <StyleAllSheet
+        open={styleAllOpen}
+        texts={[...otherTexts(selectedOverlay)]
+          .sort((a, b) => a.start - b.start)
+          .map((o) => ({ id: o.id, text: o.text, start: o.start }))}
+        onApply={styleAll}
+        onClose={() => setStyleAllOpen(false)}
       />
       <LayersSheet
         open={layersOpen}

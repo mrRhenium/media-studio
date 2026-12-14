@@ -5,6 +5,7 @@ import {
   ArrowLeftOutlined,
   CloseOutlined,
   CustomerServiceOutlined,
+  DeleteOutlined,
   HolderOutlined,
   VideoCameraOutlined,
   EditOutlined,
@@ -45,6 +46,7 @@ import {
 } from "react";
 import ClipCard from "@/components/editor/ClipCard";
 import ExportSheet from "@/components/editor/ExportSheet";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 import FinishModal from "@/components/editor/FinishModal";
 import SplitSheet from "@/components/editor/SplitSheet";
 import TrimSheet, { type ClipEdit } from "@/components/editor/TrimSheet";
@@ -968,7 +970,9 @@ export default function EditorClient({
       setCoverBusy(false);
     }
   };
-  const clearCover = () =>
+  const [askCover, setAskCover] = useState(false);
+  const clearCover = () => setAskCover(true);
+  const doClearCover = () =>
     void commit((p) => ({ ...p, cover: undefined }), "Removed the cover", {
       immediate: true,
     });
@@ -1755,14 +1759,17 @@ export default function EditorClient({
             {saveLabel}
           </span>
           <Button
-            shape="circle"
+            type="primary"
             icon={savingNow ? <LoadingOutlined /> : <SaveOutlined />}
             onClick={() => void saveNow()}
             disabled={savingNow}
             aria-label="Save"
             title="Save"
-            className="!h-10 !w-10 !shrink-0 !border-0 !bg-surface !text-heading"
-            style={{ boxShadow: "var(--shadow-card)" }}
+            className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
+            style={{
+              boxShadow:
+                "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
+            }}
           />
           {videoWs ? (
             <Button
@@ -1773,14 +1780,14 @@ export default function EditorClient({
                 setExportOpen(true);
               }}
               disabled={damaged || !!importing}
-              className="!h-10 !shrink-0 !px-4 !font-bold"
+              aria-label="Export"
+              title="Export"
+              className="!h-10 !w-10 !shrink-0 !p-0 !text-heading"
               style={{
                 boxShadow:
                   "0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent)",
               }}
-            >
-              Export
-            </Button>
+            />
           ) : (
             <Button
               type="primary"
@@ -2346,6 +2353,20 @@ export default function EditorClient({
         }}
       />
 
+      <ConfirmModal
+        open={askCover}
+        danger
+        icon={<DeleteOutlined />}
+        title="Remove the cover picture?"
+        description="The project goes back to its automatic picture. This is not an undo step."
+        confirmLabel="Remove"
+        confirmIcon={<DeleteOutlined />}
+        onConfirm={() => {
+          setAskCover(false);
+          doClearCover();
+        }}
+        onCancel={() => setAskCover(false)}
+      />
       {isVideo ? (
         <VideoExportSheet
           open={exportOpen}
