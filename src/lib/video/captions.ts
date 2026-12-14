@@ -6,6 +6,8 @@ import type { Clip } from "@/types";
 import {
   CAPTION_MODELS,
   MAX_CAPTION_SECONDS,
+  LANGUAGE_CODES,
+  languageName,
   type CaptionOptions,
 } from "@/lib/video/caption-options";
 import type { CaptionIn, CaptionOut } from "@/workers/captions.worker";
@@ -118,14 +120,22 @@ export async function transcribeClips(
   options: CaptionOptions,
   status: (message: string, fraction: number) => void,
   signal: AbortSignal,
-): Promise<Cue[]> {
+): Promise<{
+  cues: Cue[];
+  /** The language the captions are in (found by listening when Auto-detect was chosen), as its name. */
+  language: string;
+}> {
   const total = clips.reduce((s, c) => s + (c.end - c.start), 0);
   if (total > MAX_CAPTION_SECONDS)
     throw new Error(
       `Captions work on up to ${MAX_CAPTION_SECONDS / 60} minutes of video at a time. Trim the video or make it in parts.`,
     );
   const model = CAPTION_MODELS.find((m) => m.id === options.model)!.model;
-  const language = options.language === "auto" ? null : options.language;
+  // Auto-detect: the language is found from the first stretch of speech, then used for the whole video.
+  let language: string | null =
+    options.language === "auto"
+      ? null
+      : (LANGUAGE_CODES[options.language] ?? options.language);
   const worker = new Worker(
     new URL("../../workers/captions.worker.ts", import.meta.url),
     {
@@ -134,6 +144,27 @@ export async function transcribeClips(
   );
   const abort = () => worker.terminate();
   signal.addEventListener("abort", abort);
+  // Nothing is sent until the worker says the speech code is running (see the end of captions.worker.ts).
+  const up = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            "The speech tool didn't start. Reload the page and try again.",
+          ),
+        ),
+      STALL_MS,
+    );
+    worker.onmessage = (e: MessageEvent<CaptionOut>) => {
+      if (e.data.type !== "up") return;
+      clearTimeout(timer);
+      resolve();
+    };
+    worker.onerror = (e) => {
+      clearTimeout(timer);
+      reject(new Error(e.message || "The speech tool couldn't start."));
+    };
+  });
   /**
    * Sends one message and waits for the answer. `onSign` is called for every sign of life from the worker; with
    * `stallMs` set, no sign for that long fails it with a StallError (a download that hangs must not wait forever).
@@ -183,6 +214,9 @@ export async function transcribeClips(
   const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
   try {
+    status("Starting the speech tool…", 0);
+    await up;
+    stop();
     status("Downloading the speech model…", 0);
     try {
       await ask(
@@ -237,6 +271,19 @@ export async function transcribeClips(
             part.reduce((m, v) => Math.max(m, Math.abs(v)), 0) < 0.005
           )
             continue;
+          if (!language) {
+            status(
+              "Finding the language…",
+              0.15 + (0.85 * (done + offset)) / total,
+            );
+            const found = await ask({
+              type: "detect",
+              model,
+              audio: part.subarray(0, 30 * RATE),
+            });
+            stop();
+            language = found.type === "language" ? found.code : "en";
+          }
           const out = await ask({ type: "run", model, audio: part, language });
           stop();
           if (out.type !== "done") continue;
@@ -259,7 +306,7 @@ export async function transcribeClips(
       done += clip.end - clip.start;
     }
     status("Done", 1);
-    return cues;
+    return { cues, language: languageName(language ?? "en") };
   } finally {
     signal.removeEventListener("abort", abort);
     worker.terminate();

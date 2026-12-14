@@ -56,6 +56,7 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
+import { NEEDS_BEST } from "@/lib/video/caption-options";
 import {
   DEFAULT_COUNTER_FRAMES,
   DEFAULT_COUNTER_SIZE,
@@ -1301,17 +1302,24 @@ export default function VideoWorkspace({
           ? await import("@/lib/video/captions")
           : null;
       if (!mod) return;
-      const cues = await mod.transcribeClips(
+      const { cues, language } = await mod.transcribeClips(
         clips,
         options,
         (m, f) => setCaptionBusy({ message: m, fraction: f }),
         ctrl.signal,
       );
       const added = addCues(cues);
+      const name = language.charAt(0).toUpperCase() + language.slice(1);
       if (added === 0) message.info("No speech was found in this video.");
-      else {
+      else if (options.model !== "best" && NEEDS_BEST.has(language)) {
+        // The smaller models write these languages in English: say so, and how to get the real words.
+        message.warning({
+          content: `The speech sounds like ${name}. Fast and Better write it in English; choose Best to get ${name} captions.`,
+          duration: 8,
+        });
+      } else {
         message.success(
-          `Added ${added} captions. Edit any of them like a text.`,
+          `Added ${added} ${name} captions. Edit any of them like a text.`,
         );
         setPanel(null);
       }

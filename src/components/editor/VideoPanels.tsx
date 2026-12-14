@@ -72,6 +72,7 @@ import { RAMPS, canRamp, type Ramp } from "@/lib/video/ramp";
 import {
   CAPTION_LANGUAGES,
   CAPTION_MODELS,
+  NEEDS_BEST,
   type CaptionModel,
   type CaptionOptions,
 } from "@/lib/video/caption-options";
@@ -1905,7 +1906,11 @@ export function SubtitlesPanel({
               <span className="relative block">
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
+                  onChange={(e) => {
+                    setLanguage(e.target.value);
+                    // Only the Best model writes these in their own script.
+                    if (NEEDS_BEST.has(e.target.value)) setModel("best");
+                  }}
                   aria-label="Language of the speech"
                   className="h-10 w-full min-w-0 cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-3 pr-8 text-small text-fg"
                 >
@@ -1919,7 +1924,7 @@ export function SubtitlesPanel({
               </span>
             </Field>
             <Field icon={<StarOutlined />} label="Quality">
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1">
                 {CAPTION_MODELS.map((m) => (
                   <Choice
                     key={m.id}
@@ -1941,8 +1946,11 @@ export function SubtitlesPanel({
             Make captions from speech
           </button>
           <Note>
-            Done on your phone. The first time it downloads a speech model (
-            {size}), then it works offline. Takes a while on long videos.
+            {NEEDS_BEST.has(language) && model !== "best"
+              ? `Fast and Better write ${language.charAt(0).toUpperCase() + language.slice(1)} in English. Choose Best for ${language.charAt(0).toUpperCase() + language.slice(1)} captions.`
+              : model === "best"
+                ? `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slow: on a phone, a few minutes for each minute of video.`
+                : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. For Hindi and other Indian languages choose Best.`}
           </Note>
           <div className="grid grid-cols-2 gap-2">
             <CoverButton

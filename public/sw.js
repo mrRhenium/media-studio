@@ -3,8 +3,11 @@
  * - Pages: network first, and every page that loads is kept so it opens offline later.
  * - Build files (/_next/static): cache first (the file names are hashed, so they never go stale).
  * - Icons (/icons): network first, with the saved copy as the offline fallback. Their names are NOT hashed,
- *   so a new logo has to win over an old saved copy. */
-const VERSION = "v12";
+ *   so a new logo has to win over an old saved copy.
+ * - Background workers (speech, MP3): every worker starts from the same file, and the part after "#" in its
+ *   address says which code it loads. A saved copy keeps the "#..." of the worker it was first saved for, so it
+ *   is handed over as a new response, which makes each worker use its own address (see `asWorker`). */
+const VERSION = "v13";
 const CACHE = `kinistudio-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/", "/icons/icon-192.png", "/icons/icon-512.png"];
@@ -26,6 +29,11 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim()),
   );
 });
+
+// A response with no address of its own: the worker then keeps the address it was started with, "#..." included.
+// (A saved response would bring the address of the worker it was first saved for, and that worker's code.)
+const asWorker = (res) =>
+  new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
 
 // The editor page is the same HTML for every project, so pages are stored without their query string.
 const pageKey = (url) => new Request(url.origin + url.pathname);
@@ -93,18 +101,22 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.startsWith("/_next/static/")) {
+    const worker = req.destination === "worker" || req.destination === "sharedworker";
     event.respondWith(
-      caches.match(req).then(
-        (hit) =>
-          hit ||
-          fetch(req).then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE).then((c) => c.put(req, copy));
-            }
-            return res;
-          }),
-      ),
+      caches
+        .match(req)
+        .then(
+          (hit) =>
+            hit ||
+            fetch(req).then((res) => {
+              if (res.ok) {
+                const copy = res.clone();
+                caches.open(CACHE).then((c) => c.put(req, copy));
+              }
+              return res;
+            }),
+        )
+        .then((res) => (worker ? asWorker(res) : res)),
     );
   }
 });
