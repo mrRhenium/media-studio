@@ -290,6 +290,9 @@ export interface Project {
   damaged?: boolean;
   /** Set after an export until the user answers "Did it download?". */
   pendingFinish?: PendingFinish | null;
+  /** Set on a project brought back from a backup: the project it was backed up from, so the same backup is not
+   * restored twice. */
+  restoredFrom?: { id: string; updatedAt: number };
   /** The category this project was moved into. Missing or null means "no category". */
   categoryId?: string | null;
   /** When the user deleted it. It sits in the Recycle Bin until restored or 7 days pass. */

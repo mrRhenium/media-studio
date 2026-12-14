@@ -17,11 +17,11 @@ import {
 import type { Category, Project } from "@/types";
 
 interface Props {
-  /** The project being moved. The popup is open while this is set. */
-  project: Project | null;
+  /** The projects being moved (one or more). The popup is open while this is set. */
+  projects: Project[] | null;
   categories: Category[];
   busy: boolean;
-  /** Called by Save. null = take the project out of its category. */
+  /** Called by Save. null = take the projects out of their category. */
   onPick: (categoryId: string | null) => void;
   /** Makes a new category (does not move the project). Throws if the name can't be used. */
   onCreate: (name: string) => Promise<Category>;
@@ -29,7 +29,7 @@ interface Props {
 }
 
 export default function CategoryPicker({
-  project,
+  projects,
   categories,
   busy,
   onPick,
@@ -39,7 +39,7 @@ export default function CategoryPicker({
   return (
     <Modal
       rootClassName="dialog-modal dialog-flush"
-      open={!!project}
+      open={!!projects && projects.length > 0}
       onCancel={onCancel}
       footer={null}
       centered
@@ -49,9 +49,9 @@ export default function CategoryPicker({
       closable={false}
       title={null}
     >
-      {project && (
+      {projects && projects.length > 0 && (
         <PickerBody
-          project={project}
+          projects={projects}
           categories={categories}
           busy={busy}
           onPick={onPick}
@@ -63,14 +63,18 @@ export default function CategoryPicker({
 }
 
 function PickerBody({
-  project,
+  projects,
   categories,
   busy,
   onPick,
   onCreate,
-}: Omit<Props, "onCancel" | "project"> & { project: Project }) {
-  const current = project.categoryId ?? null;
-  const [selected, setSelected] = useState<string | null>(current);
+}: Omit<Props, "onCancel" | "projects"> & { projects: Project[] }) {
+  // The category they are all in; undefined when they are in different ones (then nothing is picked yet).
+  const first = projects[0].categoryId ?? null;
+  const current = projects.every((p) => (p.categoryId ?? null) === first)
+    ? first
+    : undefined;
+  const [selected, setSelected] = useState<string | null | undefined>(current);
   const [adding, setAdding] = useState(false);
   // Categories made in this popup, in case the page's list hasn't refreshed yet.
   const [made, setMade] = useState<Category[]>([]);
@@ -112,7 +116,13 @@ function PickerBody({
 
       <div className="flex flex-col gap-3 p-3.5">
         <div className="truncate text-card-meta-lg text-muted">
-          Move <b className="font-semibold text-fg">{project.name}</b> to:
+          Move{" "}
+          <b className="font-semibold text-fg">
+            {projects.length === 1
+              ? projects[0].name
+              : `${projects.length} projects`}
+          </b>{" "}
+          to:
         </div>
 
         <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-line">
@@ -176,8 +186,8 @@ function PickerBody({
           size="large"
           type="primary"
           loading={busy}
-          disabled={selected === current}
-          onClick={() => onPick(selected)}
+          disabled={selected === undefined || selected === current}
+          onClick={() => selected !== undefined && onPick(selected)}
         >
           Save
         </Button>

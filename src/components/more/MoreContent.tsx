@@ -23,7 +23,7 @@ import HelpModal from "@/components/more/HelpModal";
 import { FontFamilyModal, FontSizeModal } from "@/components/more/FontModals";
 import ThemeModal from "@/components/more/ThemeModal";
 import { listBin } from "@/lib/storage/bin";
-import { restoreBackup } from "@/lib/storage/backup";
+import { restoreBackups } from "@/lib/storage/backup";
 import { noteInAppNav } from "@/lib/back-stack";
 import SpeechModelsModal from "@/components/more/SpeechModelsModal";
 import { formatBytes } from "@/lib/utils/format";
@@ -61,7 +61,7 @@ const ITEMS: Item[] = [
   {
     key: "restore",
     title: "Restore from backup",
-    description: "Bring back a project you saved to a file",
+    description: "Bring back projects from backup files",
     icon: <UploadOutlined />,
   },
   {
@@ -100,19 +100,54 @@ export default function MoreContent() {
   const router = useRouter();
   const { message } = App.useApp();
   const backupInput = useRef<HTMLInputElement>(null);
-  const restore = async (file: File) => {
-    const hide = message.loading("Restoring…", 0);
+  // Restore: one or more backup files, each with one or more projects.
+  const restore = async (files: File[]) => {
+    const key = "restore";
+    message.loading({ key, content: "Restoring…", duration: 0 });
     try {
-      const project = await restoreBackup(file);
-      message.success(`Restored “${project.name}” as a new project.`);
-      noteInAppNav();
-      router.push("/");
+      const r = await restoreBackups(files, (done, total) =>
+        message.loading({
+          key,
+          content:
+            total > 1
+              ? `Restoring ${Math.min(done + 1, total)} of ${total}…`
+              : "Restoring…",
+          duration: 0,
+        }),
+      );
+      message.destroy(key);
+      const n = r.restored.length;
+      if (n > 0)
+        message.success(
+          n === 1
+            ? `Restored “${r.restored[0].name}” as a new project.`
+            : `Restored ${n} projects.`,
+        );
+      if (r.already.length > 0)
+        message.info({
+          content:
+            r.already.length === 1
+              ? `“${r.already[0]}” is already in your projects, so it was left out.`
+              : `${r.already.length} projects are already in your projects, so they were left out.`,
+          duration: 6,
+        });
+      if (r.failed.length > 0)
+        message.error({
+          content:
+            r.failed.length === 1
+              ? `${r.failed[0].file}: ${r.failed[0].message}`
+              : `${r.failed.length} couldn't be restored: ${r.failed.map((f) => `${f.file} (${f.message})`).join(", ")}`,
+          duration: 8,
+        });
+      if (n > 0) {
+        noteInAppNav();
+        router.push("/");
+      }
     } catch (err) {
+      message.destroy(key);
       message.error(
         err instanceof Error ? err.message : "Couldn't restore that file.",
       );
-    } finally {
-      hide();
     }
   };
   const [open, setOpen] = useState<Item["key"] | null>(null);
@@ -257,12 +292,13 @@ export default function MoreContent() {
       <input
         ref={backupInput}
         type="file"
+        multiple
         className="hidden"
-        aria-label="Choose a backup file"
+        aria-label="Choose backup files"
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const files = [...(e.target.files ?? [])];
           e.target.value = "";
-          if (f) void restore(f);
+          if (files.length > 0) void restore(files);
         }}
       />
       <CategoriesModal

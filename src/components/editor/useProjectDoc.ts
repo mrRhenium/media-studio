@@ -71,7 +71,8 @@ export function useProjectDoc(id: string | null) {
     };
   }, [id]);
 
-  const writeNow = useCallback((): Promise<void> => {
+  /** Saves now. Resolves to true when everything is saved (false if saving failed, e.g. the phone is full). */
+  const writeNow = useCallback((): Promise<boolean> => {
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -89,12 +90,15 @@ export function useProjectDoc(id: string | null) {
         setSaveState(isQuotaError(err) ? "full" : "error");
       }
     });
-    return chain.current;
+    return chain.current.then(() => !dirty.current);
   }, []);
 
   /** Applies a change. It is saved after a short pause, or at once with `immediate`. */
   const update = useCallback(
-    (fn: (p: Project) => Project, opts: { immediate?: boolean } = {}): Promise<void> => {
+    (
+      fn: (p: Project) => Project,
+      opts: { immediate?: boolean } = {},
+    ): Promise<void> => {
       const current = latest.current;
       if (!current || stopped.current) return Promise.resolve();
       const next = fn(current);
@@ -102,7 +106,7 @@ export function useProjectDoc(id: string | null) {
       dirty.current = true;
       setProject(next);
       setSaveState("saving");
-      if (opts.immediate) return writeNow();
+      if (opts.immediate) return writeNow().then(() => undefined);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void writeNow(), SAVE_DELAY_MS);
       return Promise.resolve();
@@ -139,5 +143,15 @@ export function useProjectDoc(id: string | null) {
     };
   }, [writeNow]);
 
-  return { load, project, peaks, saveState, update, flush: writeNow, getLatest, stop, setPeak };
+  return {
+    load,
+    project,
+    peaks,
+    saveState,
+    update,
+    flush: writeNow,
+    getLatest,
+    stop,
+    setPeak,
+  };
 }

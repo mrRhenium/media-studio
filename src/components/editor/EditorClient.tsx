@@ -15,6 +15,7 @@ import {
   PlusOutlined,
   RedoOutlined,
   UndoOutlined,
+  SaveOutlined,
 } from "@ant-design/icons";
 import {
   DndContext,
@@ -191,6 +192,8 @@ export default function EditorClient({
   );
   const [exportOpen, setExportOpen] = useState(autoExport);
   const [renameOpen, setRenameOpen] = useState(false);
+  // Set while the Save button is saving.
+  const [savingNow, setSavingNow] = useState(false);
   const [finish, setFinish] = useState<FinishState | null>(null);
   const [finishBusy, setFinishBusy] = useState(false);
 
@@ -1675,6 +1678,21 @@ export default function EditorClient({
   }
 
   const videoWs = isVideo && clips.length > 0;
+  // Save: everything is saved by itself a moment after each change; this saves at once and says so.
+  const saveNow = async () => {
+    setSavingNow(true);
+    try {
+      if (await flush()) message.success({ content: "Saved", duration: 1.5 });
+      else
+        message.error(
+          saveState === "full"
+            ? "Couldn't save: this phone is out of space."
+            : "Couldn't save. Please try again.",
+        );
+    } finally {
+      setSavingNow(false);
+    }
+  };
   const neededBytes = pending.reduce((s, f) => s + f.size, 0) || 1024 * 1024;
   const saveLabel =
     saveState === "saving" ? (
@@ -1735,6 +1753,16 @@ export default function EditorClient({
           >
             {saveLabel}
           </span>
+          <Button
+            shape="circle"
+            icon={savingNow ? <LoadingOutlined /> : <SaveOutlined />}
+            onClick={() => void saveNow()}
+            disabled={savingNow}
+            aria-label="Save"
+            title="Save"
+            className="!h-10 !w-10 !shrink-0 !border-0 !bg-surface !text-heading"
+            style={{ boxShadow: "var(--shadow-card)" }}
+          />
           {videoWs ? (
             <Button
               type="primary"

@@ -3,6 +3,10 @@
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import { useDisposeOnUnmount } from "@/hooks/useDisposeOnUnmount";
 import {
+  CheckCircleFilled,
+  CloseOutlined,
+  LoadingOutlined,
+  CheckCircleOutlined,
   CustomerServiceFilled,
   DeleteOutlined,
   EditOutlined,
@@ -19,7 +23,7 @@ import {
 import { App, Button, Dropdown, Skeleton, Tag } from "antd";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { videoLength } from "@/lib/clip";
 import { VIDEO_ENABLED } from "@/lib/features";
 import { runStartupCheck } from "@/lib/storage/maintenance";
@@ -32,7 +36,7 @@ import RenameModal from "@/components/projects/RenameModal";
 import { PreviewPlayer, clipToPlayItem } from "@/lib/audio/player";
 import { renderMix } from "@/lib/audio/render";
 import { BIN_DAYS, moveProjectToBin } from "@/lib/storage/bin";
-import { BACKUP_EXT, backupProject } from "@/lib/storage/backup";
+import { backupFileName, backupProjects } from "@/lib/storage/backup";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { matchesFilters, type ProjectFilters } from "@/lib/projects/filters";
 import { createCategory, setProjectCategory } from "@/lib/storage/categories";
@@ -50,13 +54,44 @@ import {
   timeAgo,
 } from "@/lib/utils/format";
 import type { Category, Project, ProjectSummary } from "@/types";
-import { noteInAppNav } from "@/lib/back-stack";
+import { noteInAppNav, useBackLayer } from "@/lib/back-stack";
 
 /** A stored picture (a video's cover), shown on the project's card. */
 function CoverImage({ blob }: { blob: Blob }) {
   const url = useBlobUrl(blob);
+  if (!url) return null;
   // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
-  return url ? <img src={url} alt="" className="h-full w-full object-cover" /> : null;
+  return <img src={url} alt="" className="h-full w-full object-cover" />;
+}
+
+/** A button of the selection bar: an icon over a short word. */
+function BarAction({
+  icon,
+  label,
+  aria,
+  danger,
+  disabled,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  aria: string;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={aria}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-12 w-13 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border-0 bg-transparent p-0 text-badge-sm font-semibold leading-none disabled:cursor-not-allowed disabled:opacity-40 ${danger ? "text-danger" : "text-fg"}`}
+    >
+      <span className="text-tile-icon leading-none">{icon}</span>
+      {label}
+    </button>
+  );
 }
 
 /** The note kept on a project after it was exported, until the user answers "did it download?". */
@@ -126,21 +161,149 @@ export default function ProjectList({
       )
       .catch(() => message.error("Couldn't play this audio on this device."));
   };
-  // Backup: the project and all its media in one file the user keeps (see src/lib/storage/backup.ts).
-  const backUp = async (s: ProjectSummary) => {
-    const hide = message.loading("Making the backup…", 0);
+  // Backup: projects and all their media in one file the user keeps (see src/lib/storage/backup.ts).
+  const [backingUp, setBackingUp] = useState(false);
+  const backUp = async (list: ProjectSummary[]) => {
+    if (backingUp || list.length === 0) return;
+    setBackingUp(true);
+    const hide = message.loading(
+      list.length === 1
+        ? "Making the backup…"
+        : `Making the backup of ${list.length} projects…`,
+      0,
+    );
     try {
-      const blob = await backupProject(s.project.id);
-      downloadBlob(blob, `${safeFileName(s.project.name)}.${BACKUP_EXT}`);
-      message.success("Backup saved. Restore it any time from More.");
+      const { blob, count, skipped } = await backupProjects(
+        list.map((s) => s.project.id),
+      );
+      const names = list
+        .map((s) => s.project.name)
+        .filter((n) => !skipped.includes(n));
+      downloadBlob(blob, backupFileName(names));
+      message.success(
+        count === 1
+          ? "Backup saved. Restore it any time from More."
+          : `Backup of ${count} projects saved in one file. Restore it any time from More.`,
+      );
+      if (skipped.length > 0)
+        message.warning({
+          content: `Left out (a file is missing): ${skipped.join(", ")}`,
+          duration: 8,
+        });
+      setSelected(null);
     } catch (err) {
       message.error(
         err instanceof Error ? err.message : "Couldn't make the backup.",
       );
     } finally {
       hide();
+      setBackingUp(false);
     }
   };
+  // Select mode: tick projects, then act on all of them at once (Back up). null = not selecting.
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  useBackLayer(selected !== null, () => setSelected(null));
+  // The bottom tabs make way for the selection bar.
+  useEffect(() => {
+    if (selected === null) return;
+    document.body.dataset.selecting = "1";
+    return () => {
+      delete document.body.dataset.selecting;
+    };
+  }, [selected]);
+  // A tap anywhere but a card, the selection bar or a popup ends select mode (and does nothing else, like a tap
+  // outside a popup). A scroll is not a tap, so scrolling the list keeps it.
+  const selecting = selected !== null;
+  useEffect(() => {
+    if (!selecting) return;
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (
+        !t?.isConnected ||
+        t.closest(
+          "[data-project-card], [data-selection-bar], .ant-modal-root, .ant-modal-wrap, .ant-message, .ant-dropdown",
+        )
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSelected(null);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [selecting]);
+  // Press and hold a card (about half a second, without moving) to start select mode with it ticked.
+  const press = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    x: number;
+    y: number;
+  } | null>(null);
+  // The tap that ends a hold must not untick the card it just ticked.
+  const swallowClick = useRef(false);
+  const endPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const startPress = (e: React.PointerEvent, s: ProjectSummary) => {
+    swallowClick.current = false;
+    endPress();
+    if (selected || e.button !== 0) return;
+    // Not on the ⋮ button (it has its own menu).
+    if ((e.target as HTMLElement).closest("button")) return;
+    press.current = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(() => {
+        press.current = null;
+        swallowClick.current = true;
+        navigator.vibrate?.(15);
+        player.stop();
+        setSelected(new Set([s.project.id]));
+      }, 500),
+    };
+  };
+  // Moving the finger (scrolling) is not a hold.
+  const movePress = (e: React.PointerEvent) => {
+    const p = press.current;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) endPress();
+  };
+  // Delete from select mode: the ticked projects go to the Recycle Bin together, after one question.
+  const [deletingMany, setDeletingMany] = useState<ProjectSummary[] | null>(
+    null,
+  );
+  const [deleteManyBusy, setDeleteManyBusy] = useState(false);
+  const doDeleteMany = async () => {
+    if (!deletingMany) return;
+    setDeleteManyBusy(true);
+    let moved = 0;
+    try {
+      for (const s of deletingMany)
+        if (await moveProjectToBin(s.project.id)) moved++;
+      message.success(
+        moved === 1
+          ? "Moved to Recycle Bin."
+          : `${moved} projects moved to Recycle Bin.`,
+      );
+    } catch {
+      message.error(
+        moved > 0
+          ? `${moved} moved to Recycle Bin; the rest couldn't be. Please try again.`
+          : "Couldn't move the projects. Please try again.",
+      );
+    } finally {
+      setDeleteManyBusy(false);
+      setDeletingMany(null);
+      setSelected(null);
+      setVersion((v) => v + 1);
+    }
+  };
+  const toggle = (id: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const openPlayer = (s: ProjectSummary) => {
     // Opens paused: the user starts it with the play button.
     player.stop();
@@ -261,7 +424,8 @@ export default function ProjectList({
     setPlayerFor(null);
   };
 
-  const [moving, setMoving] = useState<ProjectSummary | null>(null);
+  // The projects being moved to a category: one from its ⋮ menu, or the ticked ones in select mode.
+  const [moving, setMoving] = useState<ProjectSummary[] | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
 
   useEffect(() => {
@@ -311,17 +475,31 @@ export default function ProjectList({
   const moveTo = async (categoryId: string | null) => {
     if (!moving) return;
     setMoveBusy(true);
+    let done = 0;
     try {
-      const done = await setProjectCategory(moving.project.id, categoryId);
-      if (done)
+      for (const m of moving)
+        if (await setProjectCategory(m.project.id, categoryId)) done++;
+      const name = categories.find((c) => c.id === categoryId)?.name;
+      if (done === 0) message.error("Couldn't move the project.");
+      else if (moving.length === 1)
         message.success(
           categoryId ? "Moved to category." : "Removed from its category.",
         );
-      else message.error("Couldn't move the project.");
+      else
+        message.success(
+          categoryId
+            ? `${done} projects moved to ${name ? `“${name}”` : "the category"}.`
+            : `${done} projects taken out of their category.`,
+        );
       setMoving(null);
+      if (moving.length > 1 || selected) setSelected(null);
       setVersion((v) => v + 1);
     } catch {
-      message.error("Couldn't move the project. Please try again.");
+      message.error(
+        done > 0
+          ? `${done} moved; the rest couldn't be. Please try again.`
+          : "Couldn't move the project. Please try again.",
+      );
     } finally {
       setMoveBusy(false);
     }
@@ -411,6 +589,11 @@ export default function ProjectList({
   );
   const categoryName = (id?: string | null) =>
     categories.find((c) => c.id === id)?.name;
+  // Every shown project can be ticked; a damaged one (audio missing) is left out of a backup, and named.
+  const selectable = shown;
+  const picked = selectable.filter((s) => selected?.has(s.project.id));
+  const allPicked =
+    selectable.length > 0 && picked.length === selectable.length;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -441,8 +624,43 @@ export default function ProjectList({
         return (
           <div
             key={project.id}
-            className="relative rounded-2xl border border-line bg-surface"
-            style={{ boxShadow: "var(--shadow-card)" }}
+            className={`relative select-none rounded-2xl border bg-surface ${selected && selected.has(project.id) ? "border-brand" : "border-line"} ${selected ? "cursor-pointer" : ""}`}
+            style={{
+              boxShadow:
+                selected && selected.has(project.id)
+                  ? "0 0 0 1px var(--brand), var(--shadow-card)"
+                  : "var(--shadow-card)",
+              WebkitTouchCallout: "none",
+            }}
+            data-project-card
+            onPointerDown={(e) => startPress(e, s)}
+            onPointerMove={movePress}
+            onPointerUp={endPress}
+            onPointerCancel={endPress}
+            onPointerLeave={endPress}
+            onClickCapture={(e) => {
+              if (!swallowClick.current) return;
+              swallowClick.current = false;
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            // A hold opens select mode, not the phone's text or picture menu.
+            onContextMenu={(e) => e.preventDefault()}
+            {...(selected
+              ? {
+                  role: "checkbox",
+                  "aria-checked": selected.has(project.id),
+                  "aria-label": `Select ${project.name}`,
+                  tabIndex: 0,
+                  onClick: () => toggle(project.id),
+                  onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      toggle(project.id);
+                    }
+                  },
+                }
+              : {})}
           >
             {/* Not clickable: the ⋮ menu (Edit, Play, ...) is the way in. */}
             <div
@@ -509,90 +727,177 @@ export default function ProjectList({
                 <span>Edited {timeAgo(project.updatedAt)}</span>
               </span>
             </div>
-            <div className="absolute right-1 top-1">
-              <Dropdown
-                trigger={["click"]}
-                placement="bottomRight"
-                menu={{
-                  items: [
-                    {
-                      key: "play",
-                      icon: <PlayCircleOutlined />,
-                      label: "Play",
-                      disabled: project.clips.length === 0 || !!project.damaged,
-                    },
-                    { key: "edit", icon: <ScissorOutlined />, label: "Edit" },
-                    {
-                      key: "export",
-                      icon: <DownloadOutlined />,
-                      label: "Download",
-                      disabled: project.clips.length === 0 || !!project.damaged,
-                    },
-                    ...(project.kind === "video"
-                      ? []
-                      : [
-                          {
-                            key: "share",
-                            icon: <ShareAltOutlined />,
-                            label: "Share",
-                            disabled:
-                              project.clips.length === 0 ||
-                              !!project.damaged ||
-                              sharing !== null,
-                          },
-                        ]),
-                    { key: "rename", icon: <EditOutlined />, label: "Rename" },
-                    {
-                      key: "move",
-                      icon: <FolderOpenOutlined />,
-                      label: "Move to category",
-                    },
-                    {
-                      key: "backup",
-                      icon: <SaveOutlined />,
-                      label: "Back up to a file",
-                      disabled: !!project.damaged,
-                    },
-                    {
-                      key: "del",
-                      icon: <DeleteOutlined />,
-                      label: "Delete",
-                      danger: true,
-                    },
-                  ],
-                  onClick: ({ key }) => {
-                    if (key === "play") {
-                      if (project.kind === "video") {
-                        player.stop();
-                        setVideoFor(s);
-                      } else openPlayer(s);
-                    } else if (key === "edit") {
-                      player.stop();
-                      noteInAppNav();
-                      router.push(
-                        `${project.kind === "video" ? "/video" : "/editor"}?id=${project.id}`,
-                      );
-                    } else if (key === "export") {
-                      openExport(s);
-                    } else if (key === "share") void shareProject(s);
-                    else if (key === "rename") setRenaming(s);
-                    else if (key === "move") setMoving(s);
-                    else if (key === "backup") void backUp(s);
-                    else confirmDelete(s);
-                  },
-                }}
+            {selected ? (
+              <span
+                className="absolute right-2.5 top-2.5 text-heading-lg leading-none"
+                aria-hidden
               >
-                <Button
-                  type="text"
-                  shape="circle"
-                  icon={<MoreOutlined />}
-                  aria-label={`More options for ${project.name}`}
-                />
-              </Dropdown>
-            </div>
+                {selected.has(project.id) ? (
+                  <CheckCircleFilled style={{ color: "var(--brand)" }} />
+                ) : (
+                  <span className="block h-5 w-5 rounded-full border-2 border-line" />
+                )}
+              </span>
+            ) : (
+              <div className="absolute right-1 top-1">
+                <Dropdown
+                  trigger={["click"]}
+                  placement="bottomRight"
+                  menu={{
+                    items: [
+                      {
+                        key: "play",
+                        icon: <PlayCircleOutlined />,
+                        label: "Play",
+                        disabled:
+                          project.clips.length === 0 || !!project.damaged,
+                      },
+                      { key: "edit", icon: <ScissorOutlined />, label: "Edit" },
+                      {
+                        key: "export",
+                        icon: <DownloadOutlined />,
+                        label: "Download",
+                        disabled:
+                          project.clips.length === 0 || !!project.damaged,
+                      },
+                      ...(project.kind === "video"
+                        ? []
+                        : [
+                            {
+                              key: "share",
+                              icon: <ShareAltOutlined />,
+                              label: "Share",
+                              disabled:
+                                project.clips.length === 0 ||
+                                !!project.damaged ||
+                                sharing !== null,
+                            },
+                          ]),
+                      {
+                        key: "rename",
+                        icon: <EditOutlined />,
+                        label: "Rename",
+                      },
+                      {
+                        key: "move",
+                        icon: <FolderOpenOutlined />,
+                        label: "Move to category",
+                      },
+                      {
+                        key: "backup",
+                        icon: <SaveOutlined />,
+                        label: "Back up to a file",
+                        disabled: !!project.damaged,
+                      },
+                      {
+                        key: "select",
+                        icon: <CheckCircleOutlined />,
+                        label: "Select projects",
+                      },
+                      {
+                        key: "del",
+                        icon: <DeleteOutlined />,
+                        label: "Delete",
+                        danger: true,
+                      },
+                    ],
+                    onClick: ({ key }) => {
+                      if (key === "play") {
+                        if (project.kind === "video") {
+                          player.stop();
+                          setVideoFor(s);
+                        } else openPlayer(s);
+                      } else if (key === "edit") {
+                        player.stop();
+                        noteInAppNav();
+                        router.push(
+                          `${project.kind === "video" ? "/video" : "/editor"}?id=${project.id}`,
+                        );
+                      } else if (key === "export") {
+                        openExport(s);
+                      } else if (key === "share") void shareProject(s);
+                      else if (key === "rename") setRenaming(s);
+                      else if (key === "move") setMoving([s]);
+                      else if (key === "backup") void backUp([s]);
+                      else if (key === "select")
+                        setSelected(new Set([project.id]));
+                      else confirmDelete(s);
+                    },
+                  }}
+                >
+                  <Button
+                    type="text"
+                    shape="circle"
+                    icon={<MoreOutlined />}
+                    aria-label={`More options for ${project.name}`}
+                  />
+                </Dropdown>
+              </div>
+            )}
           </div>
         );
       })}
+      {/* Select mode: takes the place of the bottom tabs. */}
+      {selected && (
+        <div
+          role="toolbar"
+          aria-label="Selected projects"
+          data-selection-bar
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-nav"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          <div className="mx-auto flex h-16 w-full max-w-3xl items-center gap-1 px-3">
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="truncate text-card-title-sm font-bold text-fg">
+                {picked.length} selected
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelected(
+                    new Set(
+                      allPicked ? [] : selectable.map((s) => s.project.id),
+                    ),
+                  )
+                }
+                className="w-fit cursor-pointer border-0 bg-transparent p-0 text-card-meta-sm font-semibold text-brand-text"
+              >
+                {allPicked ? "Clear" : "Select all"}
+              </button>
+            </span>
+            <BarAction
+              icon={<FolderOpenOutlined />}
+              label="Move"
+              aria="Move the selected projects to a category"
+              disabled={picked.length === 0}
+              onClick={() => setMoving(picked)}
+            />
+            <BarAction
+              icon={backingUp ? <LoadingOutlined /> : <SaveOutlined />}
+              label="Back up"
+              aria="Back up the selected projects"
+              disabled={picked.length === 0 || backingUp}
+              onClick={() => void backUp(picked)}
+            />
+            <BarAction
+              icon={<DeleteOutlined />}
+              label="Delete"
+              aria="Delete the selected projects"
+              danger
+              disabled={picked.length === 0}
+              onClick={() => setDeletingMany(picked)}
+            />
+            <span className="h-8 self-center border-l border-line" />
+            {/* Leaves select mode (so does the phone's Back). */}
+            <BarAction
+              icon={<CloseOutlined />}
+              label="Cancel"
+              aria="Stop selecting"
+              onClick={() => setSelected(null)}
+            />
+          </div>
+        </div>
+      )}
       {exportProject?.kind === "video" && VideoExportSheet && (
         <VideoExportSheet
           open={exportOpen}
@@ -679,8 +984,28 @@ export default function ProjectList({
         onConfirm={() => void doDelete()}
         onCancel={() => setDeleting(null)}
       />
+      <ConfirmModal
+        open={!!deletingMany}
+        danger
+        icon={<DeleteOutlined />}
+        title={
+          deletingMany?.length === 1
+            ? "Move to Recycle Bin?"
+            : `Move ${deletingMany?.length ?? 0} projects to Recycle Bin?`
+        }
+        subject={
+          deletingMany?.length === 1
+            ? `“${deletingMany[0].project.name}”`
+            : undefined
+        }
+        description={`You can restore ${deletingMany?.length === 1 ? "it" : "them"} from More › Recycle Bin for ${BIN_DAYS} days. After that ${deletingMany?.length === 1 ? "it is" : "they are"} deleted for good and ${deletingMany?.length === 1 ? "its" : "their"} audio (${formatBytes((deletingMany ?? []).reduce((n, s) => n + s.sizeBytes, 0))}) is removed from this phone.`}
+        confirmLabel="Move to bin"
+        busy={deleteManyBusy}
+        onConfirm={() => void doDeleteMany()}
+        onCancel={() => !deleteManyBusy && setDeletingMany(null)}
+      />
       <CategoryPicker
-        project={moving ? moving.project : null}
+        projects={moving ? moving.map((m) => m.project) : null}
         categories={categories}
         busy={moveBusy}
         onPick={(id) => void moveTo(id)}
