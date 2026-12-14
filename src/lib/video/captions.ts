@@ -215,6 +215,20 @@ const STALL_MS = 25000;
 /** A loaded model is let go after this long unused, to give the phone its memory back. */
 const IDLE_MS = 5 * 60 * 1000;
 
+/** Set while captions are being made; still there when the page loads again = the page died (out of memory). */
+const RUNNING_KEY = "kinistudio-captions-running";
+
+/** A phone or tablet (touch screen): its page gets much less memory than a computer's. */
+function isPhone() {
+  try {
+    return (
+      navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The speech worker, kept between caption runs with its model loaded (loading takes seconds, even from the cache).
  * Requests go one at a time; `fail` rejects the one waiting when the worker is stopped.
@@ -402,9 +416,29 @@ export function transcribeClips(
     );
   status("Starting the speech tool…", 0);
   return serial(async () => {
+    // The last try never finished and the page was reloaded: it ran out of memory. Go the gentle way this time:
+    // the processor instead of the graphics chip, and a fresh model every window.
+    let gentle = false;
+    try {
+      gentle = sessionStorage.getItem(RUNNING_KEY) !== null;
+      sessionStorage.setItem(RUNNING_KEY, String(Date.now()));
+    } catch {
+      /* no session storage: no crash memory */
+    }
+    if (gentle) {
+      turnOffGpu();
+      status("The last try ran out of memory. Going the gentle way…", 0);
+    }
     const device = await captionDevice();
     try {
-      const out = await transcribeOn(device, clips, options, status, signal);
+      const out = await transcribeOn(
+        device,
+        clips,
+        options,
+        status,
+        signal,
+        gentle,
+      );
       return out;
     } catch (err) {
       if (device !== "webgpu" || signal.aborted || err instanceof StallError)
@@ -412,9 +446,23 @@ export function transcribeClips(
       // The graphics chip failed (some phones' drivers can't run the model): do it on the processor instead, and
       // keep to the processor on this phone from then on, once that has worked.
       stopEngine();
-      const out = await transcribeOn("wasm", clips, options, status, signal);
+      const out = await transcribeOn(
+        "wasm",
+        clips,
+        options,
+        status,
+        signal,
+        gentle,
+      );
       turnOffGpu();
       return out;
+    } finally {
+      // Finished, failed or cancelled: the page is alive, so the next run is not a "after a crash" run.
+      try {
+        sessionStorage.removeItem(RUNNING_KEY);
+      } catch {
+        /* nothing to clear */
+      }
     }
   });
 }
@@ -425,6 +473,7 @@ async function transcribeOn(
   options: CaptionOptions,
   status: (message: string, fraction: number) => void,
   signal: AbortSignal,
+  gentle = false,
 ) {
   const total = clips.reduce((s, c) => s + (c.end - c.start), 0);
   const model = CAPTION_MODELS.find((m) => m.id === options.model)!.model;
@@ -437,16 +486,18 @@ async function transcribeOn(
     if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
   };
   stop();
-  const e = start();
+  let e = start();
   const abort = () => stopEngine(e);
   signal.addEventListener("abort", abort);
+  // A phone has little memory, and the speech model grows a little with every window it listens to: a fresh model
+  // every few windows keeps it from piling up (a computer needs no such thing).
+  const fresh = gentle ? 1 : isPhone() ? 4 : 0;
+  let heard = 0;
   const mb = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 
-  try {
-    status("Starting the speech tool…", 0);
+  const load = async () => {
     await e.up;
     stop();
-    status("Loading the speech model…", 0);
     try {
       await ask(
         e,
@@ -470,6 +521,12 @@ async function transcribeOn(
       throw err;
     }
     stop();
+  };
+
+  try {
+    status("Starting the speech tool…", 0);
+    status("Loading the speech model…", 0);
+    await load();
     const cues: Cue[] = [];
     const starts = clipStarts(clips); // where each clip starts in the video
     let done = 0;
@@ -480,7 +537,7 @@ async function transcribeOn(
         `Reading the sound… clip ${i + 1} of ${clips.length}`,
         0.15 + (0.85 * done) / total,
       );
-      const audio = await clipAudio(clip);
+      let audio: Float32Array | null = await clipAudio(clip);
       const loud = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       const timeline = starts[i];
       const speed = clipSpeed(clip);
@@ -490,6 +547,8 @@ async function transcribeOn(
         audio.length > RATE && loud > 0.005
           ? packSpeech(audio)
           : { packed: new Float32Array(0), pieces: [] };
+      // Only the packed speech is needed from here on: let the whole clip's sound go (it can be tens of MB).
+      audio = null;
       const progress = (at: number) =>
         0.15 +
         (0.85 * (done + (seconds * at) / Math.max(1, packed.length))) / total;
@@ -533,6 +592,12 @@ async function transcribeOn(
             language,
           });
           stop();
+          if (fresh && ++heard % fresh === 0 && to < packed.length) {
+            status("Freeing memory…", progress(to));
+            stopEngine(e);
+            e = start();
+            await load();
+          }
           const chunks = out.type === "done" ? out.chunks : [];
           for (const [k, c] of chunks.entries()) {
             const text = c.text.trim();

@@ -1980,8 +1980,8 @@ export function SubtitlesPanel({
               ? `Fast and Better write ${language.charAt(0).toUpperCase() + language.slice(1)} in English. Choose Best for ${language.charAt(0).toUpperCase() + language.slice(1)} captions.`
               : model === "best"
                 ? device === "webgpu"
-                  ? `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slower than Fast and Better.`
-                  : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slow: on a phone, a few minutes for each minute of video.`
+                  ? `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slower than Fast and Better, and it is the heaviest: on a phone, a few minutes of video at a time is safest.`
+                  : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slow and heavy: on a phone, a few minutes for each minute of video, and a few minutes of video at a time is safest.`
                 : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. For Hindi and other Indian languages choose Best.`}
           </Note>
           <div className="grid grid-cols-2 gap-2">
