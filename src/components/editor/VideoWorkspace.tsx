@@ -128,11 +128,14 @@ import type { Ramp } from "@/lib/video/ramp";
 import type { SilencePlan } from "@/lib/video/silence";
 import TemplatesSheet from "@/components/editor/TemplatesSheet";
 import type { Template } from "@/lib/video/templates";
-import type { CaptionOptions } from "@/lib/video/caption-options";
+import type { CaptionModel, CaptionOptions } from "@/lib/video/caption-options";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
 import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
 import { useBackLayer } from "@/lib/back-stack";
+
+/** The speech code, once loaded (it is only loaded when captions are used). */
+let captionsModule: typeof import("@/lib/video/captions") | null = null;
 
 /** Height of imported subtitles, as a share of the picture width (a little smaller than a normal text). */
 const SUBTITLE_SIZE = 0.05;
@@ -1154,7 +1157,7 @@ export default function VideoWorkspace({
     savePip(
       p.id,
       {
-        rotate: ((((p.rotate ?? 0) + 90) % 360) || undefined) as Pip["rotate"],
+        rotate: (((p.rotate ?? 0) + 90) % 360 || undefined) as Pip["rotate"],
         width: clamp(p.width / pipShape(p), 0.1, 1),
       },
       `Rotated “${p.name}”`,
@@ -1291,16 +1294,25 @@ export default function VideoWorkspace({
     fraction: number;
   } | null>(null);
   const captionAbort = useRef<AbortController | null>(null);
+  const loadCaptions = async () => {
+    captionsModule ??=
+      process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+        ? await import("@/lib/video/captions")
+        : null;
+    return captionsModule;
+  };
+  const prepareCaptions = useCallback((model: CaptionModel) => {
+    void loadCaptions().then((m) => m?.prepareCaptions(model));
+  }, []);
+  // The speech model is kept loaded between runs; closing the editor lets it go.
+  useEffect(() => () => captionsModule?.releaseCaptions(), []);
   const makeCaptions = async (options: CaptionOptions) => {
     if (locked || captionAbort.current) return;
     const ctrl = new AbortController();
     captionAbort.current = ctrl;
     setCaptionBusy({ message: "Starting…", fraction: 0 });
     try {
-      const mod =
-        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
-          ? await import("@/lib/video/captions")
-          : null;
+      const mod = await loadCaptions();
       if (!mod) return;
       const { cues, language } = await mod.transcribeClips(
         clips,
@@ -2687,7 +2699,11 @@ export default function VideoWorkspace({
             clip={pipAsClip(selectedPip)}
             onLive={(adjust) => livePip({ adjust })}
             onChange={(adjust) =>
-              savePip(selectedPip.id, { adjust }, `Adjusted “${selectedPip.name}”`)
+              savePip(
+                selectedPip.id,
+                { adjust },
+                `Adjusted “${selectedPip.name}”`,
+              )
             }
             onClose={() => setPanel(null)}
           />
@@ -2785,6 +2801,7 @@ export default function VideoWorkspace({
             auto={captionBusy}
             onAuto={(o) => void makeCaptions(o)}
             onCancelAuto={() => captionAbort.current?.abort()}
+            onPrepare={prepareCaptions}
             onImport={(f) => void importSubtitles(f)}
             onExport={exportSubtitles}
             onClose={() => setPanel(null)}

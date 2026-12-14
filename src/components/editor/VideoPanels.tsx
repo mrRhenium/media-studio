@@ -73,6 +73,8 @@ import {
   CAPTION_LANGUAGES,
   CAPTION_MODELS,
   NEEDS_BEST,
+  captionDevice,
+  type CaptionDevice,
   type CaptionModel,
   type CaptionOptions,
 } from "@/lib/video/caption-options";
@@ -1841,11 +1843,15 @@ export function RampPanel({
 }
 
 /** Subtitles: automatic captions from the speech, an .srt file brought in, or the video's texts saved as an .srt file. */
+/** Where the Subtitles panel remembers the quality chosen last. */
+const LAST_MODEL_KEY = "kinistudio-captions-model";
+
 export function SubtitlesPanel({
   count,
   auto,
   onAuto,
   onCancelAuto,
+  onPrepare,
   onImport,
   onExport,
   onClose,
@@ -1856,14 +1862,39 @@ export function SubtitlesPanel({
   auto: { message: string; fraction: number } | null;
   onAuto: (options: CaptionOptions) => void;
   onCancelAuto: () => void;
+  /** Loads the chosen model ahead of time (only when it is already downloaded), so making captions starts at once. */
+  onPrepare: (model: CaptionModel) => void;
   onImport: (file: File) => void;
   onExport: () => void;
   onClose: () => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
-  const [model, setModel] = useState<CaptionModel>("fast");
+  // The quality used last time comes back (it is the model that is on the phone).
+  const [model, setModel] = useState<CaptionModel>(() => {
+    try {
+      const saved = localStorage.getItem(LAST_MODEL_KEY);
+      return CAPTION_MODELS.find((m) => m.id === saved)?.id ?? "fast";
+    } catch {
+      return "fast";
+    }
+  });
   const [language, setLanguage] = useState("auto");
-  const size = CAPTION_MODELS.find((m) => m.id === model)?.size;
+  const [device, setDevice] = useState<CaptionDevice>("wasm");
+  useEffect(() => {
+    let live = true;
+    void captionDevice().then((d) => live && setDevice(d));
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    // A moment after the choice settles, so tapping through the qualities doesn't load each one.
+    const t = setTimeout(() => onPrepare(model), 600);
+    return () => clearTimeout(t);
+  }, [model, onPrepare]);
+  const info = CAPTION_MODELS.find((m) => m.id === model);
+  // The graphics chip uses other (larger) model files than the processor.
+  const size = device === "webgpu" ? info?.gpuSize : info?.size;
   return (
     <Panel
       title="Subtitles"
@@ -1939,7 +1970,14 @@ export function SubtitlesPanel({
           </div>
           <button
             type="button"
-            onClick={() => onAuto({ model, language })}
+            onClick={() => {
+              try {
+                localStorage.setItem(LAST_MODEL_KEY, model);
+              } catch {
+                /* private mode: nothing is remembered */
+              }
+              onAuto({ model, language });
+            }}
             className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand bg-brand/15 text-button font-bold text-brand-text"
           >
             <AudioOutlined />
@@ -1949,7 +1987,9 @@ export function SubtitlesPanel({
             {NEEDS_BEST.has(language) && model !== "best"
               ? `Fast and Better write ${language.charAt(0).toUpperCase() + language.slice(1)} in English. Choose Best for ${language.charAt(0).toUpperCase() + language.slice(1)} captions.`
               : model === "best"
-                ? `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slow: on a phone, a few minutes for each minute of video.`
+                ? device === "webgpu"
+                  ? `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slower than Fast and Better.`
+                  : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. Best is slow: on a phone, a few minutes for each minute of video.`
                 : `Done on your phone. The first time it downloads a speech model (${size}), then it works offline. For Hindi and other Indian languages choose Best.`}
           </Note>
           <div className="grid grid-cols-2 gap-2">
@@ -2395,7 +2435,8 @@ export function AnimPanel({
       {row("Appears", target.animIn, "animIn")}
       {row("Disappears", target.animOut, "animOut")}
       <div className="-mt-1 text-hint text-muted">
-        Play the video to see it. What you are editing stays fully visible while paused.
+        Play the video to see it. What you are editing stays fully visible while
+        paused.
       </div>
     </Panel>
   );

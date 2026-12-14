@@ -325,7 +325,9 @@ function BinRow({
         )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <span className="truncate text-card-title-sm font-bold">{item.name}</span>
+        <span className="truncate text-card-title-sm font-bold">
+          {item.name}
+        </span>
         <span className="truncate text-card-meta-sm text-muted">{meta}</span>
         <span className="flex flex-wrap items-center gap-x-1 text-card-caption text-muted">
           <ClockCircleOutlined />

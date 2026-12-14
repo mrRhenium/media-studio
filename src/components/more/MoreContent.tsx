@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AudioOutlined,
   BgColorsOutlined,
   BulbOutlined,
   DeleteOutlined,
@@ -24,6 +25,9 @@ import ThemeModal from "@/components/more/ThemeModal";
 import { listBin } from "@/lib/storage/bin";
 import { restoreBackup } from "@/lib/storage/backup";
 import { noteInAppNav } from "@/lib/back-stack";
+import SpeechModelsModal from "@/components/more/SpeechModelsModal";
+import { formatBytes } from "@/lib/utils/format";
+import { speechModelBytes } from "@/lib/video/caption-options";
 
 interface Item {
   key:
@@ -33,6 +37,7 @@ interface Item {
     | "categories"
     | "bin"
     | "restore"
+    | "speech"
     | "help";
   title: string;
   description: string;
@@ -77,6 +82,17 @@ const ITEMS: Item[] = [
     description: "Choose the typeface of the app",
     icon: <FontColorsOutlined />,
   },
+  // Auto captions are part of the video editor, so this shows only where it is turned on.
+  ...(process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true"
+    ? [
+        {
+          key: "speech" as const,
+          title: "Speech models",
+          description: "Downloaded for auto captions",
+          icon: <AudioOutlined />,
+        },
+      ]
+    : []),
 ];
 
 export default function MoreContent() {
@@ -113,6 +129,19 @@ export default function MoreContent() {
     };
   }, [binVersion]);
 
+  // Space taken by the speech models that auto captions downloaded (null while it is being measured).
+  const [speechBytes, setSpeechBytes] = useState<number | null>(null);
+  const [speechVersion, setSpeechVersion] = useState(0);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_ENABLE_VIDEO !== "true") return;
+    let cancelled = false;
+    speechModelBytes()
+      .then((n) => !cancelled && setSpeechBytes(n))
+      .catch(() => !cancelled && setSpeechBytes(0));
+    return () => {
+      cancelled = true;
+    };
+  }, [speechVersion]);
   const q = query.trim().toLowerCase();
   const shown = ITEMS.filter(
     (i) => !q || `${i.title} ${i.description}`.toLowerCase().includes(q),
@@ -150,11 +179,10 @@ export default function MoreContent() {
             <button
               key={item.key}
               type="button"
-              onClick={() =>
-                item.key === "restore"
-                  ? backupInput.current?.click()
-                  : setOpen(item.key)
-              }
+              onClick={() => {
+                if (item.key === "restore") backupInput.current?.click();
+                else setOpen(item.key);
+              }}
               className="flex w-full cursor-pointer items-center gap-3.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-left text-fg"
               style={{ boxShadow: "var(--shadow-card)" }}
             >
@@ -182,7 +210,13 @@ export default function MoreContent() {
                 <span className="mt-0.5 block text-card-meta-sm text-muted">
                   {item.key === "bin"
                     ? `${binCount > 0 ? `${binCount} item${binCount === 1 ? "" : "s"}` : "Empty"} · kept for 7 days`
-                    : item.description}
+                    : item.key === "speech"
+                      ? speechBytes
+                        ? `${item.description} · ${formatBytes(speechBytes)}`
+                        : speechBytes === 0
+                          ? "None downloaded"
+                          : item.description
+                      : item.description}
                 </span>
               </span>
               <RightOutlined className="text-caption text-muted" />
@@ -241,6 +275,11 @@ export default function MoreContent() {
       <FontFamilyModal
         open={open === "fontFamily"}
         onClose={() => setOpen(null)}
+      />
+      <SpeechModelsModal
+        open={open === "speech"}
+        onClose={() => setOpen(null)}
+        onChanged={() => setSpeechVersion((v) => v + 1)}
       />
       <BinModal
         open={open === "bin"}
