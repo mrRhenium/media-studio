@@ -2022,6 +2022,7 @@ export default function EditorClient({
               setTrimId(clip.id);
             }}
             onDuplicate={duplicate}
+            onRename={(clip) => setRenameClipId(clip.id)}
             onDelete={(clip) => void removeClips([clip.id], true)}
             onMove={moveClip}
             onEdit={editClip}

@@ -225,6 +225,7 @@ interface Props {
   onTrim: (clip: Clip, start: number, end: number) => void;
   onOpenSheet: (clip: Clip) => void;
   onDuplicate: (clip: Clip) => void;
+  onRename: (clip: Clip) => void;
   onDelete: (clip: Clip) => void;
   onMove: (from: number, to: number) => void;
   onEdit: (clip: Clip, patch: Partial<Clip>, label: string) => void;
@@ -294,6 +295,7 @@ export default function VideoWorkspace({
   onTrim,
   onOpenSheet,
   onDuplicate,
+  onRename,
   onDelete,
   onMove,
   onEdit,
@@ -1967,6 +1969,14 @@ export default function VideoWorkspace({
       off={locked || !selected}
     />
   );
+  const toolRename = (
+    <Tool
+      label="Rename"
+      icon={<EditOutlined />}
+      onClick={() => selected && onRename(selected)}
+      off={locked || !selected}
+    />
+  );
   const toolDelete = (
     <Tool
       label="Delete"
@@ -1983,6 +1993,7 @@ export default function VideoWorkspace({
     {
       title: "Clip",
       tools: [
+        toolRename,
         toolRamp,
         toolSilence,
         toolFade,
@@ -2478,10 +2489,11 @@ export default function VideoWorkspace({
                         })}
                       </div>
                       {visW > 46 && (
-                        <span className="pointer-events-none absolute bottom-1 left-1.5 rounded-md bg-black/55 px-1.5 py-px text-badge-sm font-semibold leading-snug tabular-nums text-white">
+                        <span className="pointer-events-none absolute bottom-1 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-md bg-black/55 px-1.5 py-px text-badge-sm font-semibold leading-snug tabular-nums text-white">
                           {clip.volume === 0 && <AudioMutedOutlined />}{" "}
                           {formatTime((ve - vs) / sp, true)}
                           {sp !== 1 && ` · ${+sp.toFixed(2)}×`}
+                          {visW > 150 && clip.name && ` · ${clip.name}`}
                         </span>
                       )}
                     </div>
@@ -3367,6 +3379,7 @@ export default function VideoWorkspace({
                 {toolFilter}
                 {toolText}
                 {toolAudio}
+                {toolRename}
                 {toolDelete}
                 {toolAdd}
               </ToolRow>
