@@ -185,6 +185,11 @@ export interface Overlay {
   layer?: number;
   /** The words, or the emoji of a sticker. */
   text: string;
+  /**
+   * Text only: the year counter intro (see src/lib/video/counter.ts). The digits are windows into the video,
+   * `color` is the sheet round them and `size` is the width of the number as a share of the picture's width.
+   */
+  counter?: { from: number; to: number };
   /** Where it shows, in seconds of the finished video. */
   start: number;
   duration: number;

@@ -94,6 +94,32 @@ export async function freezeFrameFile(opts: {
   return asFile(out.target, "Freeze frame.mp4");
 }
 
+/**
+ * One picture of a video as a PNG, for a freeze frame on a video on top: it becomes a picture on top, whose length
+ * can be changed. Taken at the video's own size (up to the largest a video is saved at).
+ */
+export async function freezeFrameImage(opts: {
+  fileId: string;
+  time: number;
+}): Promise<File> {
+  const { track } = await openVideo(opts.fileId);
+  const scale = Math.min(
+    1,
+    PHOTO_MAX_SIDE / Math.max(track.displayWidth, track.displayHeight),
+  );
+  const width = even(track.displayWidth * scale);
+  const height = even(track.displayHeight * scale);
+  const sink = new CanvasSink(track, { width, height, fit: "fill" });
+  const shot = await sink.getCanvas(Math.max(0, opts.time));
+  if (!shot) throw new Error("Couldn't take a picture from the video here.");
+  const canvas = new OffscreenCanvas(width, height);
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("Couldn't prepare the picture.");
+  g.drawImage(shot.canvas, 0, 0, width, height);
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  return new File([png], "Freeze frame.png", { type: "image/png" });
+}
+
 /** Longest side of a photo clip: the largest size a video is saved at. */
 const PHOTO_MAX_SIDE = 1920;
 /** A photo does not move, so its file needs very few pictures (the export adds the rest). */

@@ -9,13 +9,7 @@ import {
   StepForwardOutlined,
 } from "@ant-design/icons";
 import { Button, Modal, Slider } from "antd";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
 import { zIndexes } from "@/lib/video/layers";
@@ -143,6 +137,12 @@ function Body({ project, onExport }: Props & { project: Project }) {
     return () => clearInterval(t);
   }, [playing, player, total]);
 
+  // For what has to move every frame (the year counter).
+  const clock = useCallback(
+    () => player.getPosition()?.elapsed ?? null,
+    [player],
+  );
+
   const items = () =>
     clips.map((c, i) => ({
       ...clipToPlayItem(c),
@@ -222,6 +222,7 @@ function Body({ project, onExport }: Props & { project: Project }) {
           selectedId={null}
           interactive={false}
           z={z}
+          clock={playing ? clock : undefined}
           onSelect={noop}
           onMove={noop}
         />

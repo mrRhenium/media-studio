@@ -579,7 +579,10 @@ export const EMOJI_FONT =
 export const TEXT_FONT =
   'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
 
-/** The fonts offered for text. They are loaded with the app (see `app/layout.tsx`), so they work offline too. */
+/**
+ * The fonts offered for text. They are loaded with the app (see `app/layout.tsx`), so they work offline too. The
+ * first name of each is the one the bundled file is registered under; the second is for a copy on the device.
+ */
 export const TEXT_FONTS: Array<{
   id: TextFontId;
   label: string;
@@ -594,9 +597,9 @@ export const TEXT_FONTS: Array<{
   {
     id: "playfair",
     label: "Playfair",
-    family: '"Playfair Display", Georgia, serif',
+    family: 'playfair, "Playfair Display", Georgia, serif',
   },
-  { id: "bebas", label: "Bebas", family: '"Bebas Neue", Impact, sans-serif' },
+  { id: "bebas", label: "Bebas", family: 'bebas, "Bebas Neue", Impact, sans-serif' },
   {
     id: "pacifico",
     label: "Pacifico",
@@ -606,7 +609,7 @@ export const TEXT_FONTS: Array<{
   {
     id: "mono",
     label: "Mono",
-    family: '"Space Mono", Menlo, Consolas, monospace',
+    family: 'spaceMono, "Space Mono", Menlo, Consolas, monospace',
   },
 ];
 

@@ -47,7 +47,17 @@ import {
   SoundOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
-import { Slider } from "antd";
+import {
+  COUNTER_FONTS,
+  COUNTER_SPEEDS,
+  DEFAULT_COUNTER_FRAMES,
+  MAX_YEAR,
+  MIN_YEAR,
+  counterFrames,
+  counterLabel,
+  counterSeconds,
+} from "@/lib/video/counter";
+import { Input, Slider } from "antd";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import {
   IMAGE_ACCEPT_ATTR,
@@ -2188,6 +2198,143 @@ const PRESETS: MotionPreset[] = [
 ];
 
 /** How a text or sticker appears and disappears: a short animation at its start and at its end. */
+/** A year typed into the counter: saved when the box is left (or Enter), so typing is not cut off half-way. */
+function YearBox({
+  label,
+  value,
+  onSet,
+}: {
+  label: string;
+  value: number;
+  onSet: (year: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [seen, setSeen] = useState(value);
+  // Reset (and Undo) change the year from outside.
+  if (seen !== value) {
+    setSeen(value);
+    setText(String(value));
+  }
+  const commit = () => {
+    const year = Math.round(Number(text));
+    if (!text || !Number.isFinite(year) || year < MIN_YEAR || year > MAX_YEAR)
+      setText(String(value));
+    else if (year !== value) onSet(year);
+  };
+  return (
+    <Input
+      prefix={<span className="text-hint text-muted">{label}</span>}
+      value={text}
+      inputMode="numeric"
+      maxLength={4}
+      aria-label={label}
+      onChange={(e) => setText(e.target.value.replace(/\D/g, ""))}
+      onBlur={commit}
+      onPressEnter={(e) => e.currentTarget.blur()}
+    />
+  );
+}
+
+const SHEET_COLORS = ["#000000", "#ffffff", "#ffd60a", "#ff453a", "#0a84ff"];
+
+/** The year counter intro: which years, how fast they go by, and how it looks. */
+export function CounterPanel({
+  overlay,
+  total,
+  onCommit,
+  onClose,
+}: {
+  overlay: Overlay;
+  /** The length of the video: the counter is never longer. */
+  total: number;
+  onCommit: (patch: Partial<Overlay>) => void;
+  onClose: () => void;
+}) {
+  const c = overlay.counter ?? { from: MIN_YEAR, to: MIN_YEAR };
+  const frames = counterFrames(overlay);
+  const font = overlay.font ?? "classic";
+  /** New years or a new speed set the length again. */
+  const retime = (counter: { from: number; to: number }, per: number) =>
+    onCommit({
+      counter,
+      text: counterLabel(counter),
+      duration: Math.min(counterSeconds(counter, per), total),
+    });
+  const year = new Date().getFullYear();
+  const home = { from: year - 20, to: year };
+  const speed = frames || DEFAULT_COUNTER_FRAMES;
+  return (
+    <Panel
+      title="Year counter"
+      icon={<FieldTimeOutlined />}
+      subtitle="Play the video to see it"
+      value={`${overlay.duration.toFixed(1)}s`}
+      canReset={
+        c.from !== home.from ||
+        c.to !== home.to ||
+        frames !== DEFAULT_COUNTER_FRAMES ||
+        font !== "classic" ||
+        overlay.color !== "#000000"
+      }
+      onReset={() =>
+        onCommit({
+          counter: home,
+          text: counterLabel(home),
+          duration: Math.min(
+            counterSeconds(home, DEFAULT_COUNTER_FRAMES),
+            total,
+          ),
+          font: undefined,
+          color: "#000000",
+        })
+      }
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <YearBox
+            label="From"
+            value={c.from}
+            onSet={(from) => retime({ ...c, from }, speed)}
+          />
+          <YearBox
+            label="To"
+            value={c.to}
+            onSet={(to) => retime({ ...c, to }, speed)}
+          />
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {COUNTER_SPEEDS.map((s) => (
+            <Choice
+              key={s.frames}
+              on={frames === s.frames}
+              onClick={() => retime(c, s.frames)}
+            >
+              {s.label}
+            </Choice>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {COUNTER_FONTS.map((f) => (
+            <Choice
+              key={f.id}
+              on={font === f.id}
+              onClick={() => onCommit({ font: f.id })}
+            >
+              {f.label}
+            </Choice>
+          ))}
+        </div>
+        <Swatches
+          colors={SHEET_COLORS}
+          value={overlay.color}
+          onPick={(color) => onCommit({ color })}
+        />
+      </div>
+    </Panel>
+  );
+}
+
 export function AnimPanel({
   target,
   onCommit,

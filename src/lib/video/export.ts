@@ -1,3 +1,4 @@
+import { counterFont, drawCounter } from "@/lib/video/counter";
 import { pipFileTime, pipLength, pipPose, pipShape } from "@/lib/video/pip";
 import { canvasBlend } from "@/lib/video/blend";
 import { stackOf } from "@/lib/video/layers";
@@ -336,7 +337,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   if (overlays.some((o) => o.kind === "text")) {
     // Make sure the text font is ready before the first frame is drawn.
     const used = new Set(
-      overlays.filter((o) => o.kind === "text").map((o) => textFontCss(o, 32)),
+      overlays
+        .filter((o) => o.kind === "text")
+        .map((o) => (o.counter ? counterFont(o, 32) : textFontCss(o, 32))),
     );
     await Promise.all(
       [...used].map((f) => document.fonts?.load(f).catch(() => [])),
@@ -429,6 +432,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
   };
 
   const stack = stackOf(pips, overlays);
+  let sheet: OffscreenCanvas | null = null;
 
   const videoPipeline = async () => {
     for (const pip of pips) {
@@ -681,8 +685,18 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         // Videos, pictures, texts and stickers on top, from the back to the front (the same order as on screen).
         for (const layer of stack) {
           if (layer.kind === "overlay") {
-            if (overlayActive(layer.item, ts))
-              drawOverlay(g, overlayAt(layer.item, ts), width, height);
+            const o = layer.item;
+            if (!overlayActive(o, ts)) continue;
+            if (!o.counter) {
+              drawOverlay(g, overlayAt(o, ts), width, height);
+              continue;
+            }
+            // The year counter is a sheet with holes: drawn on its own, then laid over the picture.
+            sheet ??= new OffscreenCanvas(width, height);
+            const sg = sheet.getContext("2d");
+            if (!sg) continue;
+            drawCounter(sg, o, ts - o.start, width, height);
+            g.drawImage(sheet, 0, 0);
             continue;
           }
           const pip = layer.item;

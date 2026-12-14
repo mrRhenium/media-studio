@@ -62,6 +62,12 @@ export function sliceTimeline(t: Timeline, from: number, to: number): Timeline {
 
   const overlays: Overlay[] = [];
   for (const o of t.overlays ?? []) {
+    // The year counter keeps its whole length (a cut must not change how fast it counts).
+    if (o.counter) {
+      if (o.start < to && o.start + o.duration > from)
+        overlays.push({ ...o, start: o.start - from });
+      continue;
+    }
     const s0 = Math.max(o.start, from);
     const s1 = Math.min(o.start + o.duration, to);
     if (s1 - s0 > MIN)

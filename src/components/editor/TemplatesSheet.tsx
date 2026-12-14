@@ -15,10 +15,13 @@ import {
 export default function TemplatesSheet({
   open,
   onPick,
+  onCounter,
   onClose,
 }: {
   open: boolean;
   onPick: (t: Template) => void;
+  /** The year counter is not a look for the clips: it adds its own intro, whose years are chosen afterwards. */
+  onCounter: () => void;
   onClose: () => void;
 }) {
   const [group, setGroup] = useState<TemplateGroup | "All">("All");
@@ -68,6 +71,26 @@ export default function TemplatesSheet({
         ))}
       </div>
       <div className="grid max-h-[52dvh] grid-cols-2 gap-2.5 overflow-y-auto pb-1">
+        {(group === "All" || group === "Social") && (
+          <button
+            type="button"
+            onClick={onCounter}
+            className="col-span-2 flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-brand bg-brand/10 p-3 text-left text-fg active:bg-brand/20"
+          >
+            <span className="text-heading-lg leading-none">📅</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-section-title-sm font-bold">
+                Year counter
+              </span>
+              <span className="text-hint text-muted">
+                The years race by, then you zoom through them into your video
+              </span>
+            </span>
+            <span className="rounded-md bg-brand/15 px-1.5 py-0.5 text-card-meta font-semibold text-brand-text">
+              Intro
+            </span>
+          </button>
+        )}
         {shown.map((t) => (
           <button
             key={t.id}

@@ -56,6 +56,12 @@ import {
 } from "react";
 import OverlayLayer from "@/components/editor/OverlayLayer";
 import PipLayer from "@/components/editor/PipLayer";
+import {
+  DEFAULT_COUNTER_FRAMES,
+  DEFAULT_COUNTER_SIZE,
+  counterLabel,
+  counterSeconds,
+} from "@/lib/video/counter";
 import { pipAsClip, pipShape } from "@/lib/video/pip";
 import CropPage, { type CropSubject } from "@/components/editor/CropPage";
 import { SheetFooterSingle, sheetProps } from "@/components/ui/sheet";
@@ -72,6 +78,7 @@ import {
   AdjustPanel,
   ChromaPanel,
   FilterPanel,
+  CounterPanel,
   AnimPanel,
   RampPanel,
   SilencePanel,
@@ -190,6 +197,8 @@ interface Props {
   onSplit: (clip: Clip, at: number) => void;
   /** Holds the picture still for a few seconds at this moment (seconds into the file). */
   onFreeze: (clip: Clip, at: number) => void;
+  /** Holds the picture at `at` (seconds into the file) of a video on top. */
+  onFreezePip: (pip: Pip, at: number) => void;
   /** Cut a clip into parts at different speeds (see src/lib/video/ramp.ts). */
   onRamp: (clip: Clip, ramp: Ramp) => void;
   /** Cut the quiet parts out of a clip (see src/lib/video/silence.ts). */
@@ -200,6 +209,7 @@ interface Props {
   onTemplate: (t: Template) => void;
   /** Replaces the clip with a copy that plays backwards. */
   onReverse: (clip: Clip) => void;
+  onReversePip: (pip: Pip) => void;
   onTrim: (clip: Clip, start: number, end: number) => void;
   onOpenSheet: (clip: Clip) => void;
   onDuplicate: (clip: Clip) => void;
@@ -262,11 +272,13 @@ export default function VideoWorkspace({
   onPause,
   onSplit,
   onFreeze,
+  onFreezePip,
   onRamp,
   onSilences,
   onAnalyze,
   onTemplate,
   onReverse,
+  onReversePip,
   onTrim,
   onOpenSheet,
   onDuplicate,
@@ -323,6 +335,11 @@ export default function VideoWorkspace({
     setPpsState(next);
   }, []);
 
+  // The exact moment while playing, for what has to move every frame (`headT` is updated less often).
+  const clock = useCallback(
+    () => player.getPosition()?.elapsed ?? null,
+    [player],
+  );
   const [headT, setHeadT] = useState(0);
   const headRef = useRef(0);
   const lastSet = useRef(-1e6); // where we last put the scroll ourselves (far away once the user moves it)
@@ -1105,6 +1122,30 @@ export default function VideoWorkspace({
     onPips((list) => [...list, copy], `Duplicated “${p.name}”`);
     selectTrack(copy.id);
   };
+  /** Holds the picture under the playhead for a few seconds, between the two halves of the video on top. */
+  const freezePip = () => {
+    if (!selectedPip || locked) return;
+    const p = selectedPip;
+    const into = headRef.current - p.at;
+    if (into < -0.05 || into > clipLength(p) + 0.05) {
+      message.info("Move the playhead inside it to freeze that picture.");
+      return;
+    }
+    pauseNow();
+    selectTrack(null);
+    onFreezePip(p, clamp(p.start + into * clipSpeed(p), p.start, p.end));
+  };
+  const reversePip = () => {
+    if (!selectedPip || locked) return;
+    if (selectedPip.end - selectedPip.start > MAX_REVERSE_SECONDS) {
+      message.info(
+        `Reverse works on videos up to ${MAX_REVERSE_SECONDS} seconds. Trim or split this one first.`,
+      );
+      return;
+    }
+    pauseNow();
+    onReversePip(selectedPip);
+  };
   /** A quarter turn. The window turns with the picture, so it stays the same size. */
   const rotatePip = () => {
     if (!selectedPip || locked) return;
@@ -1121,6 +1162,39 @@ export default function VideoWorkspace({
   /** The clip's own tool panels, working on the video or picture on top. */
   const livePip = (patch: Partial<Pip>) => {
     if (selectedPip) setLiveTrack({ id: selectedPip.id, patch });
+  };
+
+  /** Puts the year counter at the start of the video (in place of one that is already there). */
+  const addCounter = () => {
+    if (locked || clips.length === 0) return;
+    pauseNow();
+    const year = new Date().getFullYear();
+    const counter = { from: year - 20, to: year };
+    const o: Overlay = {
+      id: uid(),
+      kind: "text",
+      text: counterLabel(counter),
+      counter,
+      start: 0,
+      duration: Math.min(
+        counterSeconds(counter, DEFAULT_COUNTER_FRAMES),
+        totalRef.current,
+      ),
+      x: 0.5,
+      y: 0.5,
+      size: DEFAULT_COUNTER_SIZE,
+      color: "#000000",
+      box: false,
+    };
+    onOverlays(
+      (list) => [...list.filter((x) => !x.counter), o],
+      "Added a year counter",
+    );
+    selectOverlay(o.id);
+    setPanel({ kind: "counter", owner: o.id });
+    moveHead(0);
+    setScroll(0);
+    previewAt(0);
   };
 
   const addOverlay = (kind: Overlay["kind"], text: string) => {
@@ -1361,6 +1435,7 @@ export default function VideoWorkspace({
     | "cover"
     | "subtitles"
     | "animate"
+    | "counter"
     | "ramp"
     | "silence";
   const [cropId, setCropId] = useState<string | null>(null);
@@ -1875,6 +1950,20 @@ export default function VideoWorkspace({
               active={!!selectedPip.crop}
             />,
             <Tool
+              key="freeze"
+              label="Freeze"
+              icon={<PauseCircleOutlined />}
+              onClick={freezePip}
+              off={locked || selectedPip.kind === "image"}
+            />,
+            <Tool
+              key="reverse"
+              label="Reverse"
+              icon={<BackwardOutlined />}
+              onClick={reversePip}
+              off={locked || selectedPip.kind === "image"}
+            />,
+            <Tool
               key="rotate"
               label="Rotate"
               icon={<RotateRightOutlined />}
@@ -1981,6 +2070,7 @@ export default function VideoWorkspace({
           selectedId={selectedOverlayId}
           z={zOrder}
           interactive={!following && !locked}
+          clock={following ? clock : undefined}
           onSelect={selectOverlay}
           onMove={(id, x, y, done) =>
             done
@@ -2681,7 +2771,9 @@ export default function VideoWorkspace({
           />
         ) : openPanel === "subtitles" ? (
           <SubtitlesPanel
-            count={overlays.filter((o) => o.kind === "text").length}
+            count={
+              overlays.filter((o) => o.kind === "text" && !o.counter).length
+            }
             auto={captionBusy}
             onAuto={(o) => void makeCaptions(o)}
             onCancelAuto={() => captionAbort.current?.abort()}
@@ -2747,6 +2839,16 @@ export default function VideoWorkspace({
                 { transition },
                 `Transition after “${selected.name}”`,
               )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "counter" && selectedOverlay?.counter ? (
+          <CounterPanel
+            key={selectedOverlay.id}
+            overlay={selectedOverlay}
+            total={total}
+            onCommit={(patch) =>
+              saveOverlay(selectedOverlay.id, patch, "Changed the year counter")
             }
             onClose={() => setPanel(null)}
           />
@@ -2954,6 +3056,35 @@ export default function VideoWorkspace({
               danger
             />
           </ToolRow>
+        ) : selectedOverlay?.counter ? (
+          <ToolRow key="counter" which="overlay">
+            <Tool
+              label="Edit"
+              icon={<FieldTimeOutlined />}
+              onClick={() => showPanel("counter")}
+              off={locked}
+            />
+            <Tool
+              label="Layers"
+              icon={<LayersIcon />}
+              onClick={() => setLayersOpen(true)}
+              off={locked || layerRows.length < 2}
+            />
+            <Tool
+              label="Delete"
+              icon={<DeleteOutlined />}
+              onClick={() => {
+                const id = selectedOverlay.id;
+                selectOverlay(null);
+                onOverlays(
+                  (l) => l.filter((o) => o.id !== id),
+                  "Removed the year counter",
+                );
+              }}
+              off={locked}
+              danger
+            />
+          </ToolRow>
         ) : selectedOverlay ? (
           <ToolRow key="overlay" which="overlay">
             <Tool
@@ -3060,6 +3191,10 @@ export default function VideoWorkspace({
           pauseNow();
           setTemplatesOpen(false);
           onTemplate(t);
+        }}
+        onCounter={() => {
+          setTemplatesOpen(false);
+          addCounter();
         }}
         onClose={() => setTemplatesOpen(false)}
       />
@@ -3298,7 +3433,7 @@ function OverlayBar({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${o.kind === "text" ? "Text" : "Sticker"} ${o.text.split("\n")[0]}${sel ? ", selected" : ""}`}
+      aria-label={`${o.counter ? "Year counter" : o.kind === "text" ? "Text" : "Sticker"} ${o.text.split("\n")[0]}${sel ? ", selected" : ""}`}
       onPointerDown={(e) => {
         if (sel) onDrag(e, o, "move");
       }}

@@ -50,7 +50,7 @@ function stamp(t: number) {
 /** The video's texts, in time order, as the text of an .srt file. Stickers are left out. */
 export function toSrt(overlays: Overlay[]): string {
   return overlays
-    .filter((o) => o.kind === "text" && o.text.trim())
+    .filter((o) => o.kind === "text" && !o.counter && o.text.trim())
     .sort((a, b) => a.start - b.start)
     .map(
       (o, n) =>

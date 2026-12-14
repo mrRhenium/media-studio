@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import CounterCanvas from "@/components/editor/CounterCanvas";
 import { EMOJI_FONT, overlayActive, overlayAt, textLook } from "@/lib/video/fx";
 import type { Overlay } from "@/types";
 
@@ -32,8 +33,11 @@ export default function OverlayLayer({
   onSelect,
   z,
   onMove,
+  clock,
 }: {
   overlays: Overlay[];
+  /** The exact moment while playing (null when stopped), for what has to move every frame. */
+  clock?: () => number | null;
   /** The playhead, in seconds of the video. */
   time: number;
   aspect: number;
@@ -103,6 +107,16 @@ export default function OverlayLayer({
         }}
       >
         {shown.map((base) => {
+          if (base.counter)
+            return (
+              <CounterCanvas
+                key={base.id}
+                overlay={base}
+                time={time}
+                clock={clock}
+                z={z?.get(base.id)}
+              />
+            );
           // The one being edited stays fully visible, so its appear animation never hides it.
           const o = overlayAt(base, time, interactive && base.id === selectedId);
           const pose = o.pose;

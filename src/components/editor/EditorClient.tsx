@@ -63,7 +63,7 @@ import {
   VIDEO_ACCEPT_ATTR,
 } from "@/constants/limits";
 import { ImportError, importFile, type ImportResult } from "@/lib/audio/import";
-import { clipLength, videoLength } from "@/lib/clip";
+import { clipLength, videoLength, clipSpeed } from "@/lib/clip";
 import { edgesOf } from "@/lib/video/fx";
 import { VideoPlayer } from "@/lib/video/player";
 import { canvasAspect } from "@/lib/video/ratio";
@@ -1257,21 +1257,24 @@ export default function EditorClient({
   };
 
   /**
-   * Makes a new clip from `clip` with `make` (a freeze frame, a backwards copy), saves it like an added video, and
-   * puts it in the timeline with `place`. Nothing changes if any step fails.
+   * Makes a new file for something on the timeline (a freeze frame, a backwards copy) and puts it in the project.
+   * `run` makes and saves the file and gives back the change to make. Nothing changes if any step fails.
    */
-  const makeClip = async (
-    clip: Clip,
+  const makeFile = async (
+    name: string,
     title: string,
-    make: (gen: typeof import("@/lib/video/generate")) => Promise<File>,
-    place: (p: Project, res: Clip) => Project,
+    run: (
+      gen: typeof import("@/lib/video/generate"),
+      vid: typeof import("@/lib/video/import"),
+      projectId: string,
+    ) => Promise<(p: Project) => Project>,
     label: string,
   ) => {
     const current = getLatest();
     if (!current || busy.current) return;
     busy.current = true;
     player.stop();
-    setImporting({ index: 1, total: 1, name: clip.name, title });
+    setImporting({ index: 1, total: 1, name, title });
     try {
       const mods =
         process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
@@ -1282,12 +1285,8 @@ export default function EditorClient({
           : null;
       if (!mods) return;
       const [gen, vid] = mods;
-      const file = await make(gen);
-      const res = await vid.importVideoFile(file, current.id, {
-        limits: currentLimits(),
-        currentTotalSeconds: 0,
-      });
-      await commit((p) => place(p, res.clip), label, { immediate: true });
+      const place = await run(gen, vid, current.id);
+      await commit(place, label, { immediate: true });
       void requestPersistence();
     } catch (err) {
       if (err instanceof ImportError && err.code === "no_space")
@@ -1304,10 +1303,31 @@ export default function EditorClient({
     }
   };
 
+  /** A new video from `make`, saved like an added one, then put in the project with `place`. */
+  const makeClip = (
+    name: string,
+    title: string,
+    make: (gen: typeof import("@/lib/video/generate")) => Promise<File>,
+    place: (p: Project, res: Clip) => Project,
+    label: string,
+  ) =>
+    makeFile(
+      name,
+      title,
+      async (gen, vid, projectId) => {
+        const res = await vid.importVideoFile(await make(gen), projectId, {
+          limits: currentLimits(),
+          currentTotalSeconds: 0,
+        });
+        return (p) => place(p, res.clip);
+      },
+      label,
+    );
+
   /** Holds the picture at `at` (seconds into the file) still for a few seconds, between the two halves of the clip. */
   const freezeClipAt = (clip: Clip, at: number) =>
     void makeClip(
-      clip,
+      clip.name,
       "Making the freeze frame…",
       (gen) =>
         gen.freezeFrameFile({
@@ -1348,7 +1368,7 @@ export default function EditorClient({
   /** Replaces the clip with a copy that plays backwards. */
   const reverseClip = (clip: Clip) =>
     void makeClip(
-      clip,
+      clip.name,
       "Reversing the clip…",
       (gen) =>
         gen.reverseVideoFile({
@@ -1377,6 +1397,111 @@ export default function EditorClient({
         ),
       }),
       `Reversed “${clip.name}”`,
+    );
+
+  /**
+   * Holds the picture at `at` (seconds into the file) of a video on top: the video is cut there, and the picture
+   * goes between the two halves as a picture on top, so its length can be changed.
+   */
+  const freezePipAt = (pip: Pip, at: number) =>
+    void makeFile(
+      pip.name,
+      "Making the freeze frame…",
+      async (gen, vid, projectId) => {
+        const img = await vid.importImageFile(
+          await gen.freezeFrameImage({ fileId: pip.fileId, time: at }),
+          projectId,
+        );
+        return (p) => {
+          const cur = p.pips?.find((x) => x.id === pip.id);
+          if (!p.pips || !cur) return p;
+          const first = at <= cur.start + 0.05;
+          const last = !first && at >= cur.end - 0.05;
+          // Where in the video the cut falls.
+          const cut = first
+            ? cur.at
+            : last
+              ? cur.at + clipLength(cur)
+              : cur.at + (at - cur.start) / clipSpeed(cur);
+          // It looks the same as the video it was taken from, and has no sound, speed or movement of its own.
+          const hold: Pip = {
+            ...cur,
+            id: uid(),
+            fileId: img.meta.id,
+            name: `${cur.name} (freeze)`,
+            kind: "image",
+            sourceDuration: IMAGE_PIP_MAX_SECONDS,
+            start: 0,
+            end: FREEZE_SECONDS,
+            at: cut,
+            volume: 0,
+            speed: undefined,
+            // The way in or out goes to the picture when it is the first or last thing seen.
+            fadeIn: first ? cur.fadeIn : undefined,
+            animIn: first ? cur.animIn : undefined,
+            fadeOut: last ? cur.fadeOut : undefined,
+            animOut: last ? cur.animOut : undefined,
+          };
+          const noIn = { fadeIn: undefined, animIn: undefined };
+          const noOut = { fadeOut: undefined, animOut: undefined };
+          const pieces = first
+            ? [hold, { ...cur, ...noIn, at: cut + FREEZE_SECONDS }]
+            : last
+              ? [{ ...cur, ...noOut }, hold]
+              : [
+                  { ...cur, ...noOut, end: at },
+                  hold,
+                  {
+                    ...cur,
+                    ...noIn,
+                    id: uid(),
+                    start: at,
+                    at: cut + FREEZE_SECONDS,
+                  },
+                ];
+          return {
+            ...p,
+            pips: p.pips.flatMap((x) => (x.id === cur.id ? pieces : [x])),
+          };
+        };
+      },
+      `Froze a frame of “${pip.name}”`,
+    );
+
+  /** Replaces a video on top with a copy that plays backwards. */
+  const reversePip = (pip: Pip) =>
+    void makeClip(
+      pip.name,
+      "Reversing the video…",
+      (gen) =>
+        gen.reverseVideoFile({
+          fileId: pip.fileId,
+          start: pip.start,
+          end: pip.end,
+        }),
+      (p, made) => ({
+        ...p,
+        pips: p.pips?.map((x) =>
+          x.id === pip.id
+            ? {
+                ...x,
+                fileId: made.fileId,
+                sourceDuration: made.sourceDuration,
+                start: 0,
+                end: made.end,
+                // What came in now goes out, and the other way round.
+                fadeIn: x.fadeOut,
+                fadeOut: x.fadeIn,
+                animIn: x.animOut,
+                animOut: x.animIn,
+                name: x.name.endsWith("(reversed)")
+                  ? x.name.replace(/ \(reversed\)$/, "")
+                  : `${x.name} (reversed)`,
+              }
+            : x,
+        ),
+      }),
+      `Reversed “${pip.name}”`,
     );
 
   /** Normal removal can be undone. Repairing a damaged project cannot (the audio is already gone). */
@@ -1847,11 +1972,13 @@ export default function EditorClient({
             onPause={() => player.stop()}
             onSplit={splitClipAt}
             onFreeze={freezeClipAt}
+            onFreezePip={freezePipAt}
             onRamp={rampClip}
             onSilences={cutSilences}
             onAnalyze={analyzeSound}
             onTemplate={applyLook}
             onReverse={reverseClip}
+            onReversePip={reversePip}
             onTrim={trimClipEdges}
             onOpenSheet={(clip) => {
               player.stop();
