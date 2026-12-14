@@ -130,7 +130,7 @@ import {
 } from "@/lib/video/fx";
 import { uid } from "@/lib/utils/format";
 import { downloadBlob } from "@/lib/utils/download";
-import { parseSrt, toSrt, type Cue } from "@/lib/video/srt";
+import { parseSrt, spreadCues, toSrt, type Cue } from "@/lib/video/srt";
 import type { Ramp } from "@/lib/video/ramp";
 import type { SilencePlan } from "@/lib/video/silence";
 import TemplatesSheet from "@/components/editor/TemplatesSheet";
@@ -1312,14 +1312,15 @@ export default function VideoWorkspace({
   /** Cues become texts along the bottom, timed like the cues (one undo step). Returns how many were added. */
   const addCues = (all: Cue[]) => {
     const end = totalRef.current;
-    const cues = all.filter((c) => c.start < end - 0.05);
+    // Laid out first, so two subtitles are never on screen at once (they would be drawn on top of each other).
+    const cues = spreadCues(all, end);
     if (cues.length === 0) return 0;
     const made: Overlay[] = cues.map((c) => ({
       id: uid(),
       kind: "text",
       text: c.text,
       start: c.start,
-      duration: Math.max(MIN_OVERLAY_SECONDS, Math.min(c.end, end) - c.start),
+      duration: Math.max(MIN_OVERLAY_SECONDS, c.end - c.start),
       x: 0.5,
       y: 0.88,
       size: SUBTITLE_SIZE,

@@ -58,3 +58,39 @@ export function toSrt(overlays: Overlay[]): string {
     )
     .join("\n");
 }
+
+/** The shortest a subtitle stays on screen, and the breath left between two of them. */
+const MIN_SHOWN = 0.3;
+const GAP = 0.04;
+
+/**
+ * Lays cues out so no two are ever on screen together (they all sit in the same place, so two at once draw on
+ * top of each other). Cues are put in time order; when one would still be showing as the next begins, it is cut
+ * short, and only when there is no room left does the next one wait for it. Nothing is reworded.
+ */
+export function spreadCues(cues: Cue[], videoEnd: number): Cue[] {
+  const sorted = cues
+    .map((c) => ({
+      text: c.text,
+      start: Math.max(0, Math.min(c.start, c.end)),
+      end: Math.min(Math.max(c.start, c.end), videoEnd),
+    }))
+    .filter((c) => c.text.trim() !== "" && c.start < videoEnd)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const out: Cue[] = [];
+  for (const c of sorted) {
+    const prev = out[out.length - 1];
+    let start = c.start;
+    if (prev && start < prev.end + GAP) {
+      // The one before has not finished: cut it short, but never below the time it takes to read.
+      const cut = Math.max(prev.start + MIN_SHOWN, start - GAP);
+      if (cut < prev.end) prev.end = cut;
+      // Still in the way (two cues at almost the same moment): this one waits for it.
+      if (start < prev.end + GAP) start = prev.end + GAP;
+    }
+    const end = Math.min(Math.max(c.end, start + MIN_SHOWN), videoEnd);
+    if (end - start < 0.08) continue; // no room left before the end of the video
+    out.push({ start, end, text: c.text });
+  }
+  return out;
+}

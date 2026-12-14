@@ -397,6 +397,34 @@ export const MIN_OVERLAY_SECONDS = 0.3;
 /** How long an appear / disappear animation lasts at most, in seconds (shorter for a short text). */
 export const ANIM_SECONDS = 0.5;
 
+/**
+ * Typing in runs across almost the whole time the text is up, so there is no static tail — and, because
+ * subtitles are laid out end to end (see `spreadCues`), the typing of one carries on until the next is due.
+ * It stops at this share of the time, so the finished line can be read as a whole before it goes.
+ */
+const TYPE_SHARE = 0.9;
+
+/** A text held far longer than its words need is capped here, so the typing never crawls. */
+const TYPE_SLOWEST_PER_LETTER = 0.25;
+
+/** Typing out un-types at a steady pace instead, so going away never takes the whole time the text is up. */
+const TYPE_OUT_PER_LETTER = 0.045;
+
+const letterCount = (o: Overlay) => Math.max(1, o.text.replace(/\n/g, "").length);
+
+/** How long the typing-in of this text takes, in seconds. */
+function typeInSeconds(o: Overlay, length: number) {
+  return Math.min(length * TYPE_SHARE, letterCount(o) * TYPE_SLOWEST_PER_LETTER);
+}
+
+/** How long the typing-out of this text takes, in seconds. */
+function typeOutSeconds(o: Overlay, length: number) {
+  return Math.min(
+    Math.max(letterCount(o) * TYPE_OUT_PER_LETTER, 0.25),
+    length * 0.6,
+  );
+}
+
 export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> =
   [
     { id: "fade", label: "Fade" },
@@ -487,15 +515,20 @@ export function overlayAt(o: Overlay, t: number, still = false): Overlay {
   if (still || (!o.animIn && !o.animOut)) return out;
   const isText = o.kind === "text";
   const span = Math.min(ANIM_SECONDS, length / 3);
+  // Typing has its own time (in: the whole stay; out: a steady pace); every other animation keeps its short one.
+  const inSpan =
+    isText && o.animIn === "type" ? typeInSeconds(o, length) : span;
+  const outSpan =
+    isText && o.animOut === "type" ? typeOutSeconds(o, length) : span;
   const seen = t - o.start;
   const left = o.start + length - t;
   let pose: OverlayPose = { scale: 1, dx: 0, dy: 0, reveal: 1 };
   let alpha = 1;
-  if (o.animIn && seen < span) {
-    const r = animate(o.animIn, Math.max(0, seen / span), isText);
+  if (o.animIn && seen < inSpan) {
+    const r = animate(o.animIn, Math.max(0, seen / inSpan), isText);
     pose = r.pose;
     alpha = r.alpha;
-  } else if (o.animOut && left < span) {
+  } else if (o.animOut && left < outSpan) {
     // The way out is the way in played backwards.
     const r = animate(o.animOut, Math.max(0, left / span), isText);
     pose = r.pose;
