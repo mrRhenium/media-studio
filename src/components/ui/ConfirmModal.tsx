@@ -15,6 +15,9 @@ interface Props {
   description: React.ReactNode;
   confirmLabel: string;
   confirmIcon?: React.ReactNode;
+  /** An optional quieter choice under the main one (e.g. "Add as well" beside "Replace"). */
+  otherLabel?: string;
+  onOther?: () => void;
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -33,6 +36,8 @@ export default function ConfirmModal({
   description,
   confirmLabel,
   confirmIcon,
+  otherLabel,
+  onOther,
   busy,
   onConfirm,
   onCancel,
@@ -87,6 +92,11 @@ export default function ConfirmModal({
         >
           {confirmLabel}
         </Button>
+        {otherLabel && onOther && (
+          <Button block size="large" disabled={busy} onClick={onOther}>
+            {otherLabel}
+          </Button>
+        )}
       </div>
     </Modal>
   );

@@ -88,6 +88,12 @@ import {
 } from "@/lib/video/silence";
 import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
+  BACKGROUND_BLENDS,
+  BACKGROUND_COLORS,
+  backgroundCss,
+  blendId,
+} from "@/lib/video/backdrop";
+import {
   ANIMS,
   DEFAULT_STICKER_SIZE,
   DEFAULT_STROKE_WIDTH,
@@ -103,6 +109,8 @@ import {
   MIN_TRANSITION,
   STICKERS,
   TEXT_COLORS,
+  DEFAULT_SHADOW,
+  KEY_EASES,
   TEXT_PRESETS,
   TEXT_FONTS,
   TEXT_STYLE_RESET,
@@ -124,6 +132,7 @@ import type {
   OverlayEnd,
   OverlayKey,
   Pip,
+  VideoBackground,
   VideoRatio,
 } from "@/types";
 
@@ -1012,13 +1021,15 @@ const SIZE_PRESETS: Array<[string, number]> = [
   ["Huge", 0.15],
 ];
 
-type TextTab = "look" | "font" | "size" | "color" | "stroke" | "box" | "style";
+type TextTab =
+  "look" | "font" | "size" | "color" | "stroke" | "shadow" | "box" | "style";
 const TEXT_TABS: Array<{ id: TextTab; label: string }> = [
   { id: "look", label: "Look" },
   { id: "font", label: "Font" },
   { id: "size", label: "Size" },
   { id: "color", label: "Color" },
   { id: "stroke", label: "Stroke" },
+  { id: "shadow", label: "Shadow" },
   { id: "box", label: "Box" },
   { id: "style", label: "Style" },
 ];
@@ -1070,7 +1081,8 @@ export function OverlayPanel({
       !same(cur.strokeColor, undefined) ||
       !same(cur.strokeWidth, undefined) ||
       !same(cur.boxColor, undefined) ||
-      !same(cur.boxOpacity, undefined)
+      !same(cur.boxOpacity, undefined) ||
+      !same(cur.shadow, undefined)
     : Math.abs(cur.size - defaultSize) > 0.0005 ||
       !same(cur.opacity, undefined);
   const grow = (el: HTMLTextAreaElement) => {
@@ -1312,6 +1324,91 @@ export function OverlayPanel({
                     tooltip={{ open: false }}
                     onChange={(v) => set({ strokeWidth: v })}
                     aria-label="Stroke width"
+                  />
+                </Row>
+              </>
+            )}
+            {tab === "shadow" && (
+              <>
+                <Swatches
+                  value={cur.shadow ? cur.shadow.color : null}
+                  lead={
+                    <Choice
+                      on={!cur.shadow}
+                      onClick={() => set({ shadow: undefined })}
+                    >
+                      None
+                    </Choice>
+                  }
+                  onPick={(c) =>
+                    set({
+                      shadow: { ...(cur.shadow ?? DEFAULT_SHADOW), color: c },
+                    })
+                  }
+                />
+                {(
+                  [
+                    ["Blur", "blur", 0, 0.4],
+                    ["Across", "x", -0.3, 0.3],
+                    ["Down", "y", -0.3, 0.3],
+                  ] as const
+                ).map(([label, key, min, max]) => (
+                  <Row
+                    key={key}
+                    label={label}
+                    disabled={!cur.shadow}
+                    value={
+                      cur.shadow
+                        ? `${Math.round((cur.shadow[key] ?? 0) * 100)}`
+                        : "Off"
+                    }
+                  >
+                    <Slider
+                      className="player-slider !my-1.5"
+                      min={min}
+                      max={max}
+                      step={0.01}
+                      disabled={!cur.shadow}
+                      value={cur.shadow?.[key] ?? 0}
+                      tooltip={{ open: false }}
+                      onChange={(v) =>
+                        set({
+                          shadow: {
+                            ...(cur.shadow ?? DEFAULT_SHADOW),
+                            [key]: v,
+                          },
+                        })
+                      }
+                      aria-label={`Shadow ${label.toLowerCase()}`}
+                    />
+                  </Row>
+                ))}
+                <Row
+                  label="Strength"
+                  disabled={!cur.shadow}
+                  value={
+                    cur.shadow
+                      ? `${Math.round(cur.shadow.opacity * 100)}%`
+                      : "Off"
+                  }
+                >
+                  <Slider
+                    className="player-slider !my-1.5"
+                    min={0.1}
+                    max={1}
+                    step={0.01}
+                    disabled={!cur.shadow}
+                    value={cur.shadow?.opacity ?? 1}
+                    tooltip={{ open: false }}
+                    onChange={(v) =>
+                      set({
+                        shadow: {
+                          ...(cur.shadow ?? DEFAULT_SHADOW),
+                          opacity: v,
+                        },
+                      })
+                    }
+                    aria-label="Shadow strength"
                   />
                 </Row>
               </>
@@ -2184,7 +2281,13 @@ export function VoicePanel({
 
 /* ------------------------------ motion (keyframes) ------------------------------ */
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/**
+ * How far outside the picture a text or sticker may sit: half a frame each way. A slide-in has to start right
+ * outside the edge, not on it, or the words are already half read before they move.
+ */
+export const OFF_SCREEN = 0.5;
+const clampPlace = (v: number) =>
+  Math.min(1 + OFF_SCREEN, Math.max(-OFF_SCREEN, v));
 
 /** A ready-made movement. `rest` is where the text should be at rest; the preset works out the other end. */
 interface MotionPreset {
@@ -2219,17 +2322,19 @@ const PRESETS: MotionPreset[] = [
   {
     id: "from-left",
     label: "From left",
-    make: (r) => ({ from: { ...r, x: clamp01(r.x - 0.3), opacity: 0 }, to: r }),
+    // Right outside the edge, not on it: the words are read as they arrive, not before they move. The picture
+    // hides them until then, so they need no fade.
+    make: (r) => ({ from: { ...r, x: -0.3 }, to: r }),
   },
   {
     id: "from-right",
     label: "From right",
-    make: (r) => ({ from: { ...r, x: clamp01(r.x + 0.3), opacity: 0 }, to: r }),
+    make: (r) => ({ from: { ...r, x: 1.3 }, to: r }),
   },
   {
     id: "from-below",
     label: "From below",
-    make: (r) => ({ from: { ...r, y: clamp01(r.y + 0.2), opacity: 0 }, to: r }),
+    make: (r) => ({ from: { ...r, y: 1.25 }, to: r }),
   },
   {
     id: "fade-out",
@@ -2244,7 +2349,7 @@ const PRESETS: MotionPreset[] = [
   {
     id: "rise",
     label: "Float up",
-    make: (r) => ({ from: r, to: { ...r, y: clamp01(r.y - 0.2) } }),
+    make: (r) => ({ from: r, to: { ...r, y: clampPlace(r.y - 0.2) } }),
   },
 ];
 
@@ -2452,6 +2557,9 @@ export function AnimPanel({
 export function MotionPanel({
   overlay,
   time,
+  subtitle = "Move it across the picture",
+  showOpacity = true,
+  sizeRange,
   onLive,
   onCommit,
   onClose,
@@ -2459,6 +2567,12 @@ export function MotionPanel({
   overlay: Overlay;
   /** Where the playhead is (seconds of the video): "Add keyframe" is put there. */
   time: number;
+  /** The words under the title; a video or picture on top says it differently. */
+  subtitle?: string;
+  /** A video or picture on top keeps its own see-through-ness, so its panel leaves that slider out. */
+  showOpacity?: boolean;
+  /** Smallest and largest size, when the usual text / sticker range does not fit. */
+  sizeRange?: [number, number];
   onLive: (patch: Partial<Overlay>) => void;
   onCommit: (patch: Partial<Overlay>) => void;
   onClose: () => void;
@@ -2495,7 +2609,7 @@ export function MotionPanel({
   const target: OverlayEnd | undefined =
     at === "start" ? first : at === "end" ? last : keys[at];
   const [preset, setPreset] = useState<string | null>(null);
-  const range = isText ? [0.03, 0.2] : [0.06, 0.5];
+  const range = sizeRange ?? (isText ? [0.03, 0.2] : [0.06, 0.5]);
   const pick = (p: MotionPreset) => {
     // The look it has when it is at rest: the last keyframe if it already moves, else its own values.
     const rest = { ...(last ?? first) };
@@ -2640,9 +2754,8 @@ export function MotionPanel({
   return (
     <Panel
       title="Motion"
-
       icon={<DragOutlined />}
-      subtitle="Move it across the picture"
+      subtitle={subtitle}
       value={
         last
           ? (PRESETS.find((p) => p.id === preset)?.label ?? "Custom")
@@ -2725,21 +2838,37 @@ export function MotionPanel({
               </button>
             )}
           </div>
+          {/* How it arrives at the chosen keyframe. The start is where it sets off, so it has no curve. */}
+          {at !== "start" && (
+            <Field icon={<LineChartOutlined />} label="Curve">
+              <div className="grid grid-cols-4 gap-1">
+                {KEY_EASES.map((e) => (
+                  <Choice
+                    key={e.id}
+                    on={(target.ease ?? "linear") === e.id}
+                    onClick={() => end({ ease: e.id })}
+                  >
+                    {e.label}
+                  </Choice>
+                ))}
+              </div>
+            </Field>
+          )}
           {/* The four sliders in a 2 x 2 grid of cards. */}
           <Cards>
             {line(
               "Left–right",
               `${Math.round(target.x * 100)}`,
-              0,
-              1,
+              -OFF_SCREEN,
+              1 + OFF_SCREEN,
               target.x,
               (n) => end({ x: n }),
             )}
             {line(
               "Up–down",
               `${Math.round(target.y * 100)}`,
-              0,
-              1,
+              -OFF_SCREEN,
+              1 + OFF_SCREEN,
               target.y,
               (n) => end({ y: n }),
             )}
@@ -2751,14 +2880,15 @@ export function MotionPanel({
               target.size,
               (n) => end({ size: n }),
             )}
-            {line(
-              "Opacity",
-              `${Math.round(target.opacity * 100)}%`,
-              0,
-              1,
-              target.opacity,
-              (n) => end({ opacity: n }),
-            )}
+            {showOpacity &&
+              line(
+                "Opacity",
+                `${Math.round(target.opacity * 100)}%`,
+                0,
+                1,
+                target.opacity,
+                (n) => end({ opacity: n }),
+              )}
           </Cards>
         </>
       )}
@@ -3103,14 +3233,18 @@ export function ChromaPanel({
 export function RatioPanel({
   value,
   onChange,
-  blur,
-  onBlur,
+  background,
+  onBackground,
   onClose,
 }: {
   value: VideoRatio;
   onChange: (ratio: VideoRatio) => void;
-  blur: boolean;
-  onBlur: (blur: boolean) => void;
+  /** What fills the bars: missing is black, "blur" a blurred copy, "#rrggbb" a colour, "blend:<id>" a blend. */
+  background?: VideoBackground;
+  onBackground: (
+    background: VideoBackground | undefined,
+    label: string,
+  ) => void;
   onClose: () => void;
 }) {
   return (
@@ -3175,49 +3309,70 @@ export function RatioPanel({
       </div>
       {/* What fills the bars when a clip does not match the shape. */}
       <div className="mt-2 border-t border-line pt-2.5">
+        <div className="mb-1.5 text-overline font-semibold uppercase tracking-wider text-muted">
+          Background
+        </div>
         <div
           role="radiogroup"
           aria-label="Background behind the picture"
-          className="grid grid-cols-2 gap-2"
+          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {(
-            [
-              [false, "Black"],
-              [true, "Blurred"],
-            ] as const
-          ).map(([on, label]) => (
-            <button
-              key={label}
-              type="button"
-              role="radio"
-              aria-checked={blur === on}
-              onClick={() => onBlur(on)}
-              className={`flex h-11 cursor-pointer items-center justify-center gap-2.5 rounded-xl border text-button-sm ${
-                blur === on
-                  ? "border-brand bg-brand/15 font-bold text-brand-text"
-                  : "border-line bg-surface font-medium text-fg"
-              }`}
-            >
-              {/* A tiny tall picture: the clip in the middle, with black or blurred bars above and below. */}
-              <span
-                aria-hidden
-                className="relative grid h-7 w-[1.15rem] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-crop-shade"
+          {[
+            { id: undefined, label: "Black", css: "#000000" },
+            { id: "blur", label: "Blurred", css: "blur" },
+            ...BACKGROUND_BLENDS.map((b) => ({
+              id: blendId(b.id),
+              label: b.label,
+              css: backgroundCss(blendId(b.id)),
+            })),
+            ...BACKGROUND_COLORS.map((c) => ({
+              id: c.id,
+              label: c.label,
+              css: c.id,
+            })),
+          ].map((o) => {
+            const on = (background ?? undefined) === o.id;
+            return (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={o.label}
+                onClick={() => onBackground(o.id, o.label)}
+                className="flex w-14 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
               >
-                {!on && <span className="absolute inset-0 bg-crop-shade" />}
-                {on && (
-                  <span
-                    className="absolute inset-0 opacity-80 blur-[2px]"
-                    style={{
-                      background:
-                        "linear-gradient(var(--brand-light), var(--brand-dark))",
-                    }}
-                  />
-                )}
-                <span className="relative h-2 w-full bg-crop-frame" />
-              </span>
-              {label}
-            </button>
-          ))}
+                {/* A tiny tall picture: the clip in the middle, with the chosen filling above and below. */}
+                <span
+                  className={`relative grid h-10 w-14 place-items-center overflow-hidden rounded-lg border ${
+                    on ? "border-brand ring-1 ring-brand" : "border-line"
+                  }`}
+                  style={
+                    o.css === "blur"
+                      ? undefined
+                      : { background: o.css as string }
+                  }
+                >
+                  {o.css === "blur" && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-0 opacity-80 blur-[2px]"
+                      style={{
+                        background:
+                          "linear-gradient(var(--brand-light), var(--brand-dark))",
+                      }}
+                    />
+                  )}
+                  <span className="relative h-3 w-full bg-crop-frame" />
+                </span>
+                <span
+                  className={`max-w-full truncate text-hint ${on ? "font-semibold text-brand-text" : "text-muted"}`}
+                >
+                  {o.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </Panel>

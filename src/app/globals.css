@@ -20,6 +20,8 @@
   --kind-video: #7c5cff; /* project type on a project card: video (violet, so the two never look alike) */
   --thumb-badge: rgb(0 0 0 / 0.62); /* the length shown on a project's picture */
   --thumb-badge-fg: #ffffff;
+  --busy-shade: rgb(0 0 0 / 0.5); /* a layer being worked on, dimmed behind the sign that says so */
+  --busy-fg: #ffffff; /* the spinner and words on that dimmed layer */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
   --brand-dark: color-mix(in srgb, var(--brand) 78%, black);
   --brand-grad: linear-gradient(135deg, color-mix(in srgb, var(--brand) 78%, white) 0%, var(--brand) 100%); /* fill of every main button */
@@ -324,6 +326,8 @@
   --color-kind-video-text: var(--kind-video-text);
   --color-thumb-badge: var(--thumb-badge);
   --color-thumb-badge-fg: var(--thumb-badge-fg);
+  --color-busy-shade: var(--busy-shade);
+  --color-busy-fg: var(--busy-fg);
   --color-crop-frame: var(--crop-frame);
   --color-crop-shade: var(--crop-shade);
   --color-sample-stage: var(--sample-stage);

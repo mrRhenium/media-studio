@@ -97,7 +97,9 @@ export default function OverlayLayer({
     >
       <div
         ref={frame}
-        className="absolute"
+        // Clipped to the picture, so a text that starts outside the frame is hidden here exactly as it is in
+        // the finished video (where the canvas clips it) instead of spilling over the editor around it.
+        className="absolute overflow-hidden"
         style={{
           width: `min(100cqw, calc(100cqh * ${aspect}))`,
           height: `min(100cqh, calc(100cqw / ${aspect}))`,
@@ -165,6 +167,12 @@ export default function OverlayLayer({
                             WebkitTextStroke: `${look.strokeWidth}em ${look.strokeColor}`,
                             paintOrder: "stroke fill",
                             strokeLinejoin: "round",
+                          }
+                        : {}),
+                      // Sizes are shares of the text's own size, so `em` here is what the export works out in pixels.
+                      ...(look.shadow && look.shadow.opacity > 0
+                        ? {
+                            textShadow: `${look.shadow.x}em ${look.shadow.y}em ${look.shadow.blur}em color-mix(in srgb, ${look.shadow.color} ${Math.round(look.shadow.opacity * 100)}%, transparent)`,
                           }
                         : {}),
                     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Spin } from "antd";
 import { useCallback, useEffect, useRef } from "react";
 import { applyChromaKey, clipFilterCss } from "@/lib/video/fx";
 import { roundedCorners } from "@/lib/video/crop";
@@ -25,11 +26,14 @@ export default function PipLayer({
   onGrab,
   onChange,
   z,
+  busy,
 }: {
   player: VideoPlayer;
   pips: Pip[];
   aspect: number;
   selectedId: string | null;
+  /** A window that something slow is being done to, and what to say while it runs. */
+  busy?: { id: string; label: string } | null;
   /** Windows can be tapped, dragged and pinched (the editor; not the player popup). */
   interactive?: boolean;
   /** A window was touched: select it. */
@@ -148,6 +152,7 @@ export default function PipLayer({
             onGrab={onGrab}
             onChange={onChange}
             z={z?.get(p.id)}
+            busy={busy?.id === p.id ? busy.label : null}
           />
         ))}
       </div>
@@ -170,10 +175,13 @@ function PipWindow({
   onGrab,
   onChange,
   z,
+  busy,
 }: {
   pip: Pip;
   player: VideoPlayer;
   selected: boolean;
+  /** What is being done to this window right now, shown over it; null when nothing is. */
+  busy?: string | null;
   setVideo: (
     id: string,
     el: HTMLVideoElement | HTMLImageElement | null,
@@ -429,7 +437,26 @@ function PipWindow({
           </div>
         </div>
       </div>
-      {selected && interactive && (
+      {/* Something slow is running on this window: dim it and say what, so the tap plainly did something. */}
+      {busy && (
+        <div
+          role="status"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="@container absolute inset-0 grid place-items-center overflow-hidden bg-busy-shade px-2 text-center"
+          style={{ borderRadius: roundedCorners(p.crop?.round, shape) }}
+        >
+          <span className="flex max-w-full flex-col items-center gap-1.5">
+            <Spin size="small" />
+            {/* Too narrow a window has room for the spinner alone; the banner above still spells it out. */}
+            <span className="hidden @[6rem]:block">
+              <span className="line-clamp-3 text-badge font-semibold leading-sm text-busy-fg">
+                {busy}
+              </span>
+            </span>
+          </span>
+        </div>
+      )}
+      {selected && interactive && !busy && (
         <span
           aria-label="Resize video on top"
           onPointerDown={(e) => down(e, true)}

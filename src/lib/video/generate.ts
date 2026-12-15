@@ -24,8 +24,12 @@ import { getAudioBlob } from "@/lib/storage/file-store";
 
 const FPS = 30;
 const SAMPLE_RATE = 48000;
-/** Longest side of the pictures that are made (bigger clips are made a little smaller, to save memory). */
-const MAX_SIDE = 1280;
+/**
+ * Longest side of the pictures that are made. 1080p, so a reversed clip keeps the detail the clip it came from
+ * has: anything smaller quietly softens it, which is the same fault the export had. A freeze frame and a photo
+ * already use this size (`PHOTO_MAX_SIDE`).
+ */
+const MAX_SIDE = 1920;
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 const aborted = () => new DOMException("Canceled", "AbortError");

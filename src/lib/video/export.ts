@@ -1,6 +1,7 @@
 import { counterFont, drawCounter } from "@/lib/video/counter";
 import { pipFileTime, pipLength, pipPose, pipShape } from "@/lib/video/pip";
 import { canvasBlend } from "@/lib/video/blend";
+import { paintBackdrop } from "@/lib/video/backdrop";
 import { stackOf } from "@/lib/video/layers";
 import { cornerRadius } from "@/lib/video/crop";
 import {
@@ -46,7 +47,14 @@ import { openVideoTemp } from "@/lib/video/temp";
 import { decodeBlob } from "@/lib/audio/decode";
 import { Mp3Session } from "@/lib/audio/mp3-client";
 import { canvasAspect } from "@/lib/video/ratio";
-import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
+import type {
+  AudioTrack,
+  Clip,
+  Overlay,
+  Pip,
+  VideoBackground,
+  VideoRatio,
+} from "@/types";
 
 export type VideoResolution = "original" | 1080 | 720 | 480;
 export type VideoQuality = "low" | "medium" | "high";
@@ -170,7 +178,7 @@ export interface VideoExportOptions {
   /** One of several parts made in a row: keep the files of the parts made before it. */
   keepEarlier?: boolean;
   /** What fills the bars around a picture that does not fill the shape (missing = black). */
-  background?: "blur";
+  background?: VideoBackground;
   resolution: VideoResolution;
   quality: VideoQuality;
   onProgress: (fraction: number) => void;
@@ -702,8 +710,10 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           rel,
           length,
         );
-        g.fillStyle = "#000";
-        g.fillRect(0, 0, width, height);
+        if (!paintBackdrop(g, width, height, opts.background)) {
+          g.fillStyle = "#000";
+          g.fillRect(0, 0, width, height);
+        }
         draw.paint(frame.canvas as CanvasImageSource, fx);
         if (upcoming && rel >= length - overlap - 1e-6) {
           upcomingDraw ??= await openDraw(upcoming);

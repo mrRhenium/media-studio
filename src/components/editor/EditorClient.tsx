@@ -101,15 +101,7 @@ import { takeSharedFiles } from "@/lib/shared-files";
 import { currentLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { formatTime, safeFileName, uid } from "@/lib/utils/format";
-import type {
-  AudioTrack,
-  Clip,
-  Overlay,
-  Pip,
-  Project,
-  ProjectKind,
-  VideoRatio,
-} from "@/types";
+import type { AudioTrack, Clip, Overlay, Pip, Project, ProjectKind, VideoBackground, VideoRatio } from "@/types";
 import { leaveScreen, useBackLayer } from "@/lib/back-stack";
 
 type Scope =
@@ -209,6 +201,10 @@ export default function EditorClient({
     /** Replaces "Adding 1 of 1…" when something is being made (a freeze frame, a backwards clip). */
     title?: string;
   } | null>(null);
+  /** A picture on top that something slow is running on, shown as a sign over that layer in the preview. */
+  const [busyPip, setBusyPip] = useState<{ id: string; label: string } | null>(
+    null,
+  );
   const [pending, setPending] = useState<File[]>([]);
   const [lowSpace, setLowSpace] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -497,11 +493,11 @@ export default function EditorClient({
     videoPlayer?.setPips(pipsNow);
   }, [videoPlayer, pipsNow]);
 
-  // Bars around a picture that doesn't fill the shape: black, or a blurred copy of the picture.
-  const blurNow = project?.background === "blur";
+  // Bars around a picture that doesn't fill the shape: black, a blurred copy of it, a colour or a blend.
+  const backNow = project?.background;
   useEffect(() => {
-    videoPlayer?.setBackdrop(blurNow);
-  }, [videoPlayer, blurNow]);
+    videoPlayer?.setBackdrop(backNow);
+  }, [videoPlayer, backNow]);
 
   // Open the wrong kind of project here? Send it to its own editor.
   const projectKind = project?.kind === "video" ? "video" : "audio";
@@ -990,13 +986,11 @@ export default function EditorClient({
     );
   };
 
-  const setBackground = (blur: boolean) => {
+  const setBackground = (background: VideoBackground | undefined, label: string) => {
     player.stop();
-    void commit(
-      (p) => ({ ...p, background: blur ? "blur" : undefined }),
-      blur ? "Blurred the background" : "Black background",
-      { immediate: true },
-    );
+    void commit((p) => ({ ...p, background }), `${label} background`, {
+      immediate: true,
+    });
   };
 
   /** Videos on top of the main one: one change to the list is one undo step. */
@@ -1411,6 +1405,42 @@ export default function EditorClient({
    * Holds the picture at `at` (seconds into the file) of a video on top: the video is cut there, and the picture
    * goes between the two halves as a picture on top, so its length can be changed.
    */
+  /**
+   * Takes the background away from a picture on top, leaving the subject. The cut-out is saved as a new PNG and
+   * the layer is pointed at it, so the picture it came from is untouched and Undo puts it back.
+   */
+  const cutOutPip = (pip: Pip) => {
+    // Shown over that very layer in the preview, so it is clear at once that the tap started something.
+    setBusyPip({ id: pip.id, label: "Starting the cut-out tool…" });
+    void makeFile(
+      pip.name,
+      "Cutting out the background…",
+      async (gen, vid, projectId) => {
+        const { cutOutBackground } = await import("@/lib/video/cutout");
+        const source = await getAudioBlob(pip.fileId);
+        const cut = await cutOutBackground(source, (title) => {
+          setImporting({ index: 1, total: 1, name: pip.name, title });
+          // Only the first clause goes over the layer; the sizes stay in the banner, where there is room.
+          setBusyPip({ id: pip.id, label: `${title.split("…")[0]}…` });
+        });
+        setBusyPip({ id: pip.id, label: "Taking the background away…" });
+        const img = await vid.importImageFile(
+          new File([cut], `${pip.name}.png`, { type: "image/png" }),
+          projectId,
+        );
+        return (p) => ({
+          ...p,
+          pips: p.pips?.map((x) =>
+            x.id === pip.id
+              ? { ...x, fileId: img.meta.id, name: `${x.name} (cut out)` }
+              : x,
+          ),
+        });
+      },
+      `Cut out “${pip.name}”`,
+    ).finally(() => setBusyPip(null));
+  };
+
   const freezePipAt = (pip: Pip, at: number) =>
     void makeFile(
       pip.name,
@@ -2009,6 +2039,8 @@ export default function EditorClient({
             onSplit={splitClipAt}
             onFreeze={freezeClipAt}
             onFreezePip={freezePipAt}
+            onCutOutPip={cutOutPip}
+            busyPip={busyPip}
             onRamp={rampClip}
             onSilences={cutSilences}
             onAnalyze={analyzeSound}
@@ -2033,8 +2065,8 @@ export default function EditorClient({
             onTracks={editTracks}
             ratio={project.ratio ?? "original"}
             onRatio={setRatio}
-            blur={project?.background === "blur"}
-            onBlur={setBackground}
+            background={project?.background}
+            onBackground={setBackground}
             cover={project?.cover}
             coverBusy={coverBusy}
             onCover={useAsCover}

@@ -119,6 +119,26 @@ export interface Pip {
   /** How it comes in and goes out ("fade" is `fadeIn`/`fadeOut` above, and "type" is for text only). */
   animIn?: OverlayAnim;
   animOut?: OverlayAnim;
+  /** Motion: where it ends up (place and size) when its time is over. It moves there smoothly from `x`/`y`/`width`. */
+  to?: PipEnd;
+  /** Motion: extra keyframes between the start and `to`, each at a share (0 to 1) of its time. Needs `to`. */
+  keys?: PipKey[];
+}
+
+/** Where a video or picture on top ends up: its place and its size. See-through-ness stays with `opacity`. */
+export interface PipEnd {
+  /** Centre of it, as a share (0 to 1) of the picture's width and height. */
+  x: number;
+  y: number;
+  /** Its width, as a share of the picture's width. */
+  width: number;
+  /** How it arrives here (missing = even). */
+  ease?: KeyEase;
+}
+
+/** One keyframe of a video or picture on top, at a share (0 to 1) of its time. */
+export interface PipKey extends PipEnd {
+  at: number;
 }
 
 /** The ways a picture on top can mix with the one below (the same names as CSS mix-blend-mode). */
@@ -201,6 +221,8 @@ export interface Overlay {
   color: string;
   /** Text only: a box behind the words (colour in `boxColor`). */
   box: boolean;
+  /** Text only: one of a set of subtitles, so a later set can offer to take its place. */
+  sub?: true;
   /** Text only. Everything below is optional: missing means the default look (see `textLook`). */
   font?: TextFontId;
   bold?: boolean;
@@ -211,6 +233,8 @@ export interface Overlay {
   /** Outline round the letters: colour, and width as a share of the text size. */
   strokeColor?: string;
   strokeWidth?: number;
+  /** A shadow behind the letters (missing = none). */
+  shadow?: TextShadow;
   boxColor?: string;
   boxOpacity?: number;
   /** Motion: where it ends up (position, size, opacity) when its time is over. It moves there smoothly from the values above. */
@@ -241,16 +265,44 @@ export interface OverlayPose {
   reveal: number;
 }
 
+/**
+ * The curve a keyframe is arrived on: even, or a cubic ease. It belongs to the keyframe being moved *towards*,
+ * so each stretch between two keyframes can have its own feel.
+ */
+export type KeyEase = "linear" | "in" | "out" | "smooth";
+
 /** The last keyframe of a text or sticker (the first one is the overlay's own x, y, size and opacity). */
 export interface OverlayEnd {
   x: number;
   y: number;
   size: number;
   opacity: number;
+  /** How it arrives here (missing = the old behaviour: even, or eased both ends when it is the only move). */
+  ease?: KeyEase;
+}
+
+/**
+ * A shadow behind a text. `blur`, `x` and `y` are shares of the text's size, so the shadow keeps its look
+ * whatever size the words are. A blur of 0 with an offset gives the hard shadow used for cut-out titles.
+ */
+export interface TextShadow {
+  color: string;
+  /** 0 (invisible) to 1. */
+  opacity: number;
+  blur: number;
+  x: number;
+  y: number;
 }
 
 export type TextFontId =
   "classic" | "poppins" | "playfair" | "bebas" | "pacifico" | "caveat" | "mono";
+
+/**
+ * What fills the bars around a picture that does not fill the shape: missing is black, `"blur"` is a blurred copy
+ * of the picture, `"#rrggbb"` is a plain colour, and `"blend:<id>"` is one of the ready-made colour blends
+ * (see src/lib/video/backdrop.ts).
+ */
+export type VideoBackground = "blur" | string;
 
 export type ProjectKind = "audio" | "video";
 
@@ -279,7 +331,7 @@ export interface Project {
   /** Video projects: the shape of the finished video (missing = "original"). */
   ratio?: VideoRatio;
   /** Video projects: what fills the bars around a picture that does not fill the shape (missing = black). */
-  background?: "blur";
+  background?: VideoBackground;
   /** Audio projects: seconds the end of each clip overlaps the start of the next, so they blend (missing or 0 = off). */
   crossfade?: number;
   /** Video projects: the picture chosen to stand for the video (a small JPEG). Missing = a frame of the first clip. */

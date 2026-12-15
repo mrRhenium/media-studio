@@ -29,6 +29,7 @@ import {
   ThunderboltOutlined,
   BulbOutlined,
   DeleteOutlined,
+  DragOutlined,
   ExpandOutlined,
   FontSizeOutlined,
   PauseOutlined,
@@ -66,7 +67,7 @@ import {
   counterLabel,
   counterSeconds,
 } from "@/lib/video/counter";
-import { pipAsClip, pipShape } from "@/lib/video/pip";
+import { pipAsClip, pipLength, pipShape } from "@/lib/video/pip";
 import CropPage, { type CropSubject } from "@/components/editor/CropPage";
 import { SheetFooterSingle, sheetProps } from "@/components/ui/sheet";
 import LayersSheet, {
@@ -103,7 +104,9 @@ import {
 import VideoStage from "@/components/editor/VideoStage";
 import { CoverPopup } from "@/components/editor/CoverThumb";
 import ConfirmModal from "@/components/ui/ConfirmModal";
-import StyleAllSheet, { type StyleParts } from "@/components/editor/StyleAllSheet";
+import StyleAllSheet, {
+  type StyleParts,
+} from "@/components/editor/StyleAllSheet";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import {
   ACCEPT_ATTR,
@@ -138,7 +141,7 @@ import type { Template } from "@/lib/video/templates";
 import type { CaptionModel, CaptionOptions } from "@/lib/video/caption-options";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
-import type { AudioTrack, Clip, Overlay, Pip, VideoRatio } from "@/types";
+import type { AudioTrack, Clip, Overlay, Pip, VideoBackground, VideoRatio } from "@/types";
 import { useBackLayer } from "@/lib/back-stack";
 
 /** The speech code, once loaded (it is only loaded when captions are used). */
@@ -211,6 +214,10 @@ interface Props {
   onFreeze: (clip: Clip, at: number) => void;
   /** Holds the picture at `at` (seconds into the file) of a video on top. */
   onFreezePip: (pip: Pip, at: number) => void;
+  /** Takes the background away from a picture on top (it becomes a new, see-through picture). */
+  onCutOutPip: (pip: Pip) => void;
+  /** A picture on top that something slow is running on, and what to say over it while it runs. */
+  busyPip?: { id: string; label: string } | null;
   /** Cut a clip into parts at different speeds (see src/lib/video/ramp.ts). */
   onRamp: (clip: Clip, ramp: Ramp) => void;
   /** Cut the quiet parts out of a clip (see src/lib/video/silence.ts). */
@@ -248,8 +255,9 @@ interface Props {
   ratio: VideoRatio;
   onRatio: (ratio: VideoRatio) => void;
   /** Blurred background in the bars around the picture (instead of black). */
-  blur: boolean;
-  onBlur: (blur: boolean) => void;
+  /** What fills the bars around a picture that does not fill the shape. */
+  background?: VideoBackground;
+  onBackground: (background: VideoBackground | undefined, label: string) => void;
   /** The video's cover picture, and what can be done with it (a time is seconds into the finished video). */
   cover?: Blob;
   coverBusy: boolean;
@@ -285,6 +293,8 @@ export default function VideoWorkspace({
   onPause,
   onSplit,
   onFreeze,
+  onCutOutPip,
+  busyPip,
   onFreezePip,
   onRamp,
   onSilences,
@@ -306,8 +316,8 @@ export default function VideoWorkspace({
   onTracks,
   onAddTrack,
   ratio,
-  blur,
-  onBlur,
+  background,
+  onBackground,
   cover,
   coverBusy,
   onCover,
@@ -1213,6 +1223,70 @@ export default function VideoWorkspace({
     previewAt(0);
   };
 
+  /**
+   * A video or picture on top, seen as a sticker, so the Motion panel (and the keyframe maths behind it) can be
+   * used on it unchanged. Its width stands in for the sticker's size; see-through-ness is left out of keyframes.
+   */
+  const pipAsMotion = (p: Pip): Overlay =>
+    ({
+      id: p.id,
+      kind: "sticker",
+      text: "",
+      start: p.at,
+      duration: pipLength(p),
+      x: p.x,
+      y: p.y,
+      size: p.width,
+      opacity: 1,
+      color: "#ffffff",
+      box: false,
+      to: p.to
+        ? {
+            x: p.to.x,
+            y: p.to.y,
+            size: p.to.width,
+            opacity: 1,
+            ease: p.to.ease,
+          }
+        : undefined,
+      keys: p.keys?.map((k) => ({
+        at: k.at,
+        x: k.x,
+        y: k.y,
+        size: k.width,
+        opacity: 1,
+        ease: k.ease,
+      })),
+      animIn: p.animIn,
+      animOut: p.animOut,
+    }) as Overlay;
+
+  /** What the Motion panel changed, back in the words a video or picture on top uses. */
+  const motionAsPip = (patch: Partial<Overlay>): Partial<Pip> => {
+    const out: Partial<Pip> = {};
+    if (patch.x !== undefined) out.x = patch.x;
+    if (patch.y !== undefined) out.y = patch.y;
+    if (patch.size !== undefined) out.width = patch.size;
+    if ("to" in patch)
+      out.to = patch.to
+        ? {
+            x: patch.to.x,
+            y: patch.to.y,
+            width: patch.to.size,
+            ease: patch.to.ease,
+          }
+        : undefined;
+    if ("keys" in patch)
+      out.keys = patch.keys?.map((k) => ({
+        at: k.at,
+        x: k.x,
+        y: k.y,
+        width: k.size,
+        ease: k.ease,
+      }));
+    return out;
+  };
+
   /** The other texts (not the year counter) that "Style all" would change. */
   const otherTexts = (src: Overlay | null) =>
     src && src.kind === "text" && !src.counter
@@ -1310,7 +1384,20 @@ export default function VideoWorkspace({
   };
 
   /** Cues become texts along the bottom, timed like the cues (one undo step). Returns how many were added. */
-  const addCues = (all: Cue[]) => {
+  /**
+   * The subtitles already on the timeline: the ones a set of subtitles made (`sub`), and -- for projects made
+   * before that mark existed -- texts that still look like them (boxed, small, along the bottom).
+   */
+  const subtitlesNow = () =>
+    overlays.filter(
+      (o) =>
+        o.kind === "text" &&
+        !o.counter &&
+        (o.sub === true ||
+          (o.box && o.y > 0.8 && Math.abs(o.size - SUBTITLE_SIZE) < 0.006)),
+    );
+
+  const addCues = (all: Cue[], replace = false) => {
     const end = totalRef.current;
     // Laid out first, so two subtitles are never on screen at once (they would be drawn on top of each other).
     const cues = spreadCues(all, end);
@@ -1329,9 +1416,33 @@ export default function VideoWorkspace({
       bold: true,
       boxColor: "#000000",
       boxOpacity: 0.55,
+      sub: true,
     }));
-    onOverlays((list) => [...list, ...made], `Added ${made.length} subtitles`);
+    const gone = replace ? new Set(subtitlesNow().map((o) => o.id)) : null;
+    onOverlays(
+      (list) => [
+        ...(gone ? list.filter((o) => !gone.has(o.id)) : list),
+        ...made,
+      ],
+      gone && gone.size > 0
+        ? `Replaced the subtitles with ${made.length}`
+        : `Added ${made.length} subtitles`,
+    );
     return made.length;
+  };
+
+  /**
+   * Subtitles are all in the same place on the picture, so a second set drawn over the first is unreadable.
+   * When some are already there the choice is offered; with none it goes straight in.
+   */
+  const [subAsk, setSubAsk] = useState<{
+    count: number;
+    add: (replace: boolean) => void;
+  } | null>(null);
+  const withSubtitleCheck = (add: (replace: boolean) => void) => {
+    const already = subtitlesNow().length;
+    if (already === 0) add(false);
+    else setSubAsk({ count: already, add });
   };
 
   /** An .srt file becomes subtitles. */
@@ -1343,15 +1454,17 @@ export default function VideoWorkspace({
     } catch {
       cues = [];
     }
-    const added = addCues(cues);
-    if (added === 0) {
-      message.info(
-        "No subtitles found in that file, or they come after the end of the video.",
-      );
-      return;
-    }
-    message.success(`Added ${added} subtitles.`);
-    setPanel(null);
+    withSubtitleCheck((replace) => {
+      const added = addCues(cues, replace);
+      if (added === 0) {
+        message.info(
+          "No subtitles found in that file, or they come after the end of the video.",
+        );
+        return;
+      }
+      message.success(`Added ${added} subtitles.`);
+      setPanel(null);
+    });
   };
 
   // Captions made from the speech, on this device. Closing the panel (or Cancel) stops it.
@@ -1386,21 +1499,23 @@ export default function VideoWorkspace({
         (m, f) => setCaptionBusy({ message: m, fraction: f }),
         ctrl.signal,
       );
-      const added = addCues(cues);
       const name = language.charAt(0).toUpperCase() + language.slice(1);
-      if (added === 0) message.info("No speech was found in this video.");
-      else if (options.model !== "best" && NEEDS_BEST.has(language)) {
-        // The smaller models write these languages in English: say so, and how to get the real words.
-        message.warning({
-          content: `The speech sounds like ${name}. Fast and Better write it in English; choose Best to get ${name} captions.`,
-          duration: 8,
-        });
-      } else {
-        message.success(
-          `Added ${added} ${name} captions. Edit any of them like a text.`,
-        );
-        setPanel(null);
-      }
+      withSubtitleCheck((replace) => {
+        const added = addCues(cues, replace);
+        if (added === 0) message.info("No speech was found in this video.");
+        else if (options.model !== "best" && NEEDS_BEST.has(language)) {
+          // The smaller models write these languages in English: say so, and how to get the real words.
+          message.warning({
+            content: `The speech sounds like ${name}. Fast and Better write it in English; choose Best to get ${name} captions.`,
+            duration: 8,
+          });
+        } else {
+          message.success(
+            `Added ${added} ${name} captions. Edit any of them like a text.`,
+          );
+          setPanel(null);
+        }
+      });
     } catch (err) {
       if ((err as Error).name !== "AbortError")
         message.error(
@@ -1516,6 +1631,7 @@ export default function VideoWorkspace({
     | "chroma"
     | "blend"
     | "motion"
+    | "pipmotion"
     | "addaudio"
     | "voice"
     | "cover"
@@ -2104,6 +2220,25 @@ export default function VideoWorkspace({
         {
           title: "Overlay",
           tools: [
+            ...(selectedPip.kind === "image"
+              ? [
+                  <Tool
+                    key="cutout"
+                    label="Cut out"
+                    icon={<ScissorOutlined />}
+                    onClick={() => onCutOutPip(selectedPip)}
+                    off={locked}
+                  />,
+                ]
+              : []),
+            <Tool
+              key="pipmotion"
+              label="Motion"
+              icon={<DragOutlined />}
+              onClick={() => showPanel("pipmotion")}
+              off={locked}
+              active={!!selectedPip.to}
+            />,
             <Tool
               key="chroma"
               label="Green screen"
@@ -2155,6 +2290,7 @@ export default function VideoWorkspace({
           selectedId={selectedTrackId}
           interactive={!following && !locked}
           z={zOrder}
+          busy={busyPip}
           onGrab={(id) => {
             if (id !== selectedTrackId) selectTrack(id);
             // An open size panel saves its own changes first, so the two never undo each other.
@@ -2880,8 +3016,8 @@ export default function VideoWorkspace({
           <RatioPanel
             value={ratio}
             onChange={onRatio}
-            blur={blur}
-            onBlur={onBlur}
+            background={background}
+            onBackground={onBackground}
             onClose={() => setPanel(null)}
           />
         ) : openPanel === "pip" && selectedPip ? (
@@ -3055,6 +3191,24 @@ export default function VideoWorkspace({
                 selectedOverlay.id,
                 patch,
                 "Changed a text or sticker",
+              )
+            }
+            onClose={() => setPanel(null)}
+          />
+        ) : openPanel === "pipmotion" && selectedPip ? (
+          <MotionPanel
+            key={selectedPip.id}
+            overlay={pipAsMotion(selectedPip)}
+            time={headT}
+            subtitle="Move it over the video"
+            showOpacity={false}
+            sizeRange={[0.05, 0.75]}
+            onLive={(patch) => livePip(motionAsPip(patch))}
+            onCommit={(patch) =>
+              savePip(
+                selectedPip.id,
+                motionAsPip(patch),
+                `Moved “${selectedPip.name}”`,
               )
             }
             onClose={() => setPanel(null)}
@@ -3416,6 +3570,26 @@ export default function VideoWorkspace({
         open={moreOpen}
         groups={selectedPip ? pipMoreGroups : moreGroups}
         onClose={() => setMoreOpen(false)}
+      />
+      <ConfirmModal
+        open={!!subAsk}
+        icon={<CommentOutlined />}
+        title="Subtitles are already here"
+        subject={`${subAsk?.count ?? 0} on the timeline`}
+        description="They all sit in the same place, so a second set would be drawn over the first. Undo brings back whichever you choose."
+        confirmLabel="Replace them"
+        otherLabel="Add as well"
+        onOther={() => {
+          const job = subAsk;
+          setSubAsk(null);
+          job?.add(false);
+        }}
+        onConfirm={() => {
+          const job = subAsk;
+          setSubAsk(null);
+          job?.add(true);
+        }}
+        onCancel={() => setSubAsk(null)}
       />
       <ConfirmModal
         open={!!asking}

@@ -4,12 +4,14 @@ import type {
   ClipTransition,
   DissolveEase,
   FilterId,
+  KeyEase,
   Overlay,
   OverlayAnim,
   OverlayEnd,
   OverlayKey,
   OverlayPose,
   TextFontId,
+  TextShadow,
   TransitionType,
 } from "@/types";
 
@@ -410,11 +412,15 @@ const TYPE_SLOWEST_PER_LETTER = 0.25;
 /** Typing out un-types at a steady pace instead, so going away never takes the whole time the text is up. */
 const TYPE_OUT_PER_LETTER = 0.045;
 
-const letterCount = (o: Overlay) => Math.max(1, o.text.replace(/\n/g, "").length);
+const letterCount = (o: Overlay) =>
+  Math.max(1, o.text.replace(/\n/g, "").length);
 
 /** How long the typing-in of this text takes, in seconds. */
 function typeInSeconds(o: Overlay, length: number) {
-  return Math.min(length * TYPE_SHARE, letterCount(o) * TYPE_SLOWEST_PER_LETTER);
+  return Math.min(
+    length * TYPE_SHARE,
+    letterCount(o) * TYPE_SLOWEST_PER_LETTER,
+  );
 }
 
 /** How long the typing-out of this text takes, in seconds. */
@@ -436,6 +442,24 @@ export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> =
 
 const easeInOut = (p: number) =>
   p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+
+/** The curves a keyframe can be arrived on, for the Motion panel. */
+export const KEY_EASES: Array<{ id: KeyEase; label: string }> = [
+  { id: "linear", label: "Even" },
+  { id: "in", label: "Slow start" },
+  { id: "out", label: "Slow end" },
+  { id: "smooth", label: "Both" },
+];
+
+/** Cubic easing: a stronger, more film-like curve than the squared one a dissolve uses. */
+const keyEase = (p: number, e: KeyEase) => {
+  const k = Math.min(1, Math.max(0, p));
+  if (e === "in") return k * k * k;
+  if (e === "out") return 1 - Math.pow(1 - k, 3);
+  if (e === "smooth")
+    return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(2 - 2 * k, 3) / 2;
+  return k;
+};
 const outBack = (p: number) => {
   const c = 1.9;
   return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
@@ -501,8 +525,13 @@ export function overlayAt(o: Overlay, t: number, still = false): Overlay {
     const b = points[i + 1];
     const span = Math.max(0.001, b.at - a.at);
     const q = Math.min(1, Math.max(0, (p - a.at) / span));
-    // One move eases in and out; with keyframes in between it keeps going through them.
-    const k = points.length === 2 ? easeInOut(q) : q;
+    // The curve belongs to the keyframe being moved towards. Without one: a single move eases in and out, and
+    // with keyframes in between it keeps going through them evenly (what it did before curves could be chosen).
+    const k = b.ease
+      ? keyEase(q, b.ease)
+      : points.length === 2
+        ? easeInOut(q)
+        : q;
     const mix = (x: number, y: number) => x + (y - x) * k;
     out = {
       ...o,
@@ -632,7 +661,11 @@ export const TEXT_FONTS: Array<{
     label: "Playfair",
     family: 'playfair, "Playfair Display", Georgia, serif',
   },
-  { id: "bebas", label: "Bebas", family: 'bebas, "Bebas Neue", Impact, sans-serif' },
+  {
+    id: "bebas",
+    label: "Bebas",
+    family: 'bebas, "Bebas Neue", Impact, sans-serif',
+  },
   {
     id: "pacifico",
     label: "Pacifico",
@@ -666,6 +699,7 @@ export function textLook(o: Overlay) {
     strokeColor: o.strokeColor ?? DEFAULT_STROKE_COLOR,
     boxColor: o.boxColor ?? DEFAULT_BOX_COLOR,
     boxOpacity: o.boxOpacity ?? DEFAULT_BOX_OPACITY,
+    shadow: o.shadow,
   };
 }
 
@@ -673,6 +707,15 @@ export function textLook(o: Overlay) {
 export const textFontCss = (o: Overlay, px: number) => {
   const l = textLook(o);
   return `${l.italic ? "italic " : ""}${l.weight} ${px}px ${l.family}`;
+};
+
+/** A shadow to start from when one is first switched on: a soft dark one, just below the letters. */
+export const DEFAULT_SHADOW: TextShadow = {
+  color: "#000000",
+  opacity: 0.55,
+  blur: 0.08,
+  x: 0.03,
+  y: 0.04,
 };
 
 /** The settings put back to the default look (words, place and timing stay). */
@@ -689,6 +732,7 @@ export const TEXT_STYLE_RESET: Partial<Overlay> = {
   strokeWidth: undefined,
   boxColor: undefined,
   boxOpacity: undefined,
+  shadow: undefined,
 };
 
 /** Text looks to start from: each sets the font, colour, outline and box in one tap (words, place and timing stay). */
@@ -838,6 +882,27 @@ export function drawOverlay(
     g.beginPath();
     g.roundRect(-w / 2, -h / 2, w, h, px * 0.3);
     g.fill();
+    g.restore();
+  }
+  // The shadow is drawn under the outline and the letters, as its own pass, so the letters never darken it.
+  const sh = look.shadow;
+  if (sh && sh.opacity > 0) {
+    g.save();
+    g.globalAlpha = look.opacity * sh.opacity;
+    g.shadowColor = sh.color;
+    g.shadowBlur = px * sh.blur;
+    g.shadowOffsetX = px * sh.x;
+    g.shadowOffsetY = px * sh.y;
+    // The letters themselves are drawn in the shadow's colour: with no blur and no offset it reads as a halo,
+    // and with an offset the shadow sits where it should while the letters above cover this pass.
+    g.fillStyle = sh.color;
+    if (look.strokeWidth > 0) {
+      g.lineJoin = "round";
+      g.lineWidth = px * look.strokeWidth;
+      g.strokeStyle = sh.color;
+      shown.forEach((l, i) => g.strokeText(l, at(i), top + i * lh));
+    }
+    shown.forEach((l, i) => g.fillText(l, at(i), top + i * lh));
     g.restore();
   }
   if (look.strokeWidth > 0) {

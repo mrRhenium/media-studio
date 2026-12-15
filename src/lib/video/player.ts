@@ -2,9 +2,10 @@ import type { PlayItem, PlayPosition } from "@/lib/audio/player";
 import { NO_FX, dissolveGain, fxAt, type EdgeFx } from "@/lib/video/fx";
 import { clipSpeed } from "@/lib/clip";
 import { pipFade, pipFileTime, pipLength, pipPose } from "@/lib/video/pip";
+import { backgroundCss } from "@/lib/video/backdrop";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
-import type { AudioTrack, ClipCrop, Pip } from "@/types";
+import type { AudioTrack, ClipCrop, Pip, VideoBackground } from "@/types";
 
 type AudioCtor = new () => AudioContext;
 
@@ -176,10 +177,10 @@ export class VideoPlayer {
   /** The fade and the appear / disappear movement of a window at this moment. */
   private posePip(host: HTMLElement, pip: Pip, t: number, playing: boolean) {
     // The one being edited stays fully visible while paused, so it can be seen and placed.
-    const { alpha, pose } =
-      !playing && host.dataset.still === "true"
-        ? { alpha: 1, pose: null }
-        : pipPose(pip, t);
+    const still = !playing && host.dataset.still === "true";
+    const { alpha, pose } = still
+      ? { alpha: 1, pose: pipPose(pip, t, true).pose }
+      : pipPose(pip, t);
     host.style.opacity = alpha < 0.999 ? String(alpha) : "";
     const box = host.closest<HTMLElement>("[data-pip-frame]");
     host.style.transform =
@@ -319,45 +320,63 @@ export class VideoPlayer {
 
   /* ----------------------- blurred background (instead of black bars) ----------------------- */
 
-  private backdrop: HTMLCanvasElement | null = null;
+  /** The thing behind the pictures: a canvas for the blurred copy, a plain element for a colour or a blend. */
+  private backdrop: HTMLElement | null = null;
   private backdropRaf = 0;
+  /** What the backdrop is showing now, so the same choice is not built twice. */
+  private backdropKind: VideoBackground | null = null;
 
   /**
-   * With `on`, the bars around a picture that does not fill the stage show a dark, blurred copy of the picture
-   * instead of black. The copy is drawn small, every screen frame, and blurred by the browser.
+   * What fills the bars around a picture that does not fill the stage: nothing (black), a dark blurred copy of
+   * the picture, a plain colour, or one of the ready-made blends. The blurred copy is a small canvas redrawn every
+   * screen frame; a colour or a blend is a plain element, which costs nothing and resizes by itself.
    */
-  setBackdrop(on: boolean) {
-    if ((this.backdrop !== null) === on) return;
-    // The pictures are black by themselves; with the blurred background they must let it show through the bars.
-    for (const e of this.els) e.style.background = on ? "transparent" : "#000";
-    if (!on) {
-      cancelAnimationFrame(this.backdropRaf);
-      this.backdrop?.remove();
-      this.backdrop = null;
+  setBackdrop(background: VideoBackground | undefined) {
+    const want = background ?? null;
+    if (this.backdropKind === want) return;
+    this.backdropKind = want;
+    cancelAnimationFrame(this.backdropRaf);
+    this.backdrop?.remove();
+    this.backdrop = null;
+    // The pictures are black by themselves; with anything behind them they must let it show through the bars.
+    for (const e of this.els)
+      e.style.background = want === null ? "#000" : "transparent";
+    if (want === null) return;
+    if (want === "blur") {
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas.style, {
+        position: "absolute",
+        inset: "0",
+        width: "100%",
+        height: "100%",
+        pointerEvents: "none",
+        // Blown up a little so the blurred edge is outside the stage.
+        transform: "scale(1.25)",
+        filter: "blur(10px) brightness(0.6)",
+      });
+      this.backdrop = canvas;
+      this.place();
+      const draw = () => {
+        this.drawBackdrop();
+        this.backdropRaf = requestAnimationFrame(draw);
+      };
+      draw();
       return;
     }
-    const canvas = document.createElement("canvas");
-    Object.assign(canvas.style, {
+    const box = document.createElement("div");
+    Object.assign(box.style, {
       position: "absolute",
       inset: "0",
-      width: "100%",
-      height: "100%",
       pointerEvents: "none",
-      // Blown up a little so the blurred edge is outside the stage.
-      transform: "scale(1.25)",
-      filter: "blur(10px) brightness(0.6)",
+      background: backgroundCss(want),
     });
-    this.backdrop = canvas;
+    this.backdrop = box;
     this.place();
-    const draw = () => {
-      this.drawBackdrop();
-      this.backdropRaf = requestAnimationFrame(draw);
-    };
-    draw();
   }
 
   private drawBackdrop() {
-    const canvas = this.backdrop;
+    const canvas =
+      this.backdrop instanceof HTMLCanvasElement ? this.backdrop : null;
     const el = this.els[this.cur];
     const stage = canvas?.parentElement;
     if (!canvas || !el || !stage) return;
@@ -858,7 +877,7 @@ export class VideoPlayer {
 
   dispose() {
     this.stop();
-    this.setBackdrop(false);
+    this.setBackdrop(undefined);
     for (const el of this.els) {
       el.removeAttribute("src");
       el.load();

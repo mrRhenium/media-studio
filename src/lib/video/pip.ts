@@ -33,21 +33,58 @@ const STILL_POSE: OverlayPose = { scale: 1, dx: 0, dy: 0, reveal: 1 };
  * The fade and the appear / disappear animation at `t` seconds into the video: how visible it is (a share of its
  * own opacity), how much bigger or smaller, and how far moved (a share of the video's width and height).
  */
-export function pipPose(p: Pip, t: number) {
-  const fade = pipFade(p, t - p.at);
-  if (!p.animIn && !p.animOut) return { alpha: fade, pose: STILL_POSE };
-  // The same movements as texts and stickers have.
+export function pipPose(p: Pip, t: number, still = false) {
+  const fade = still ? 1 : pipFade(p, t - p.at);
+  if (!p.animIn && !p.animOut && !p.to)
+    return { alpha: fade, pose: STILL_POSE };
+  // The same movements as texts and stickers have, worked out by the same code: its place and size are handed
+  // over as a sticker's x, y and size, so keyframes between them need no maths of their own.
   const o = overlayAt(
     {
       kind: "sticker",
       start: p.at,
       duration: pipLength(p),
+      x: p.x,
+      y: p.y,
+      size: p.width,
+      opacity: 1,
+      to: p.to
+        ? {
+            x: p.to.x,
+            y: p.to.y,
+            size: p.to.width,
+            opacity: 1,
+            ease: p.to.ease,
+          }
+        : undefined,
+      keys: p.keys?.map((k) => ({
+        at: k.at,
+        x: k.x,
+        y: k.y,
+        size: k.width,
+        opacity: 1,
+        ease: k.ease,
+      })),
       animIn: p.animIn,
       animOut: p.animOut,
     } as Overlay,
     t,
+    // The one being worked on keeps its keyframed place and size (so the Motion panel shows what it does), but
+    // not its way in or out, which would hide it.
+    still,
   );
-  return { alpha: fade * (o.opacity ?? 1), pose: o.pose ?? STILL_POSE };
+  const pose = o.pose ?? STILL_POSE;
+  // Keyframed movement is given back as part of the pose (a shift and a size), because that is what both the
+  // preview and the export already place it by; nothing else about them has to change.
+  const moved = p.to
+    ? {
+        ...pose,
+        dx: pose.dx + (o.x - p.x),
+        dy: pose.dy + (o.y - p.y),
+        scale: pose.scale * (p.width > 0 ? o.size / p.width : 1),
+      }
+    : pose;
+  return { alpha: fade * (o.opacity ?? 1), pose: moved };
 }
 
 /** A video or picture on top seen as a clip, so the clip's own tool panels can change it. */
