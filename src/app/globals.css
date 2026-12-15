@@ -20,6 +20,11 @@
   --kind-video: #7c5cff; /* project type on a project card: video (violet, so the two never look alike) */
   --thumb-badge: rgb(0 0 0 / 0.62); /* the length shown on a project's picture */
   --thumb-badge-fg: #ffffff;
+  --stage-full: #000000; /* behind the picture, so filling the screen leaves black round it */
+  --stage-button: rgb(0 0 0 / 0.45); /* a button laid over the picture (fill the screen) */
+  --stage-button-fg: #ffffff;
+  --key-mark: rgb(0 0 0 / 0.45); /* a keyframe diamond on a layer's bar, over its pictures */
+  --key-mark-edge: rgb(255 255 255 / 0.75);
   --busy-shade: rgb(0 0 0 / 0.5); /* a layer being worked on, dimmed behind the sign that says so */
   --busy-fg: #ffffff; /* the spinner and words on that dimmed layer */
   --brand-light: color-mix(in srgb, var(--brand) 65%, white);
@@ -326,6 +331,11 @@
   --color-kind-video-text: var(--kind-video-text);
   --color-thumb-badge: var(--thumb-badge);
   --color-thumb-badge-fg: var(--thumb-badge-fg);
+  --color-stage-full: var(--stage-full);
+  --color-stage-button: var(--stage-button);
+  --color-stage-button-fg: var(--stage-button-fg);
+  --color-key-mark: var(--key-mark);
+  --color-key-mark-edge: var(--key-mark-edge);
   --color-busy-shade: var(--busy-shade);
   --color-busy-fg: var(--busy-fg);
   --color-crop-frame: var(--crop-frame);
@@ -458,6 +468,26 @@ img {
 .eq.on i:nth-child(2) { animation-delay: -0.3s; }
 .eq.on i:nth-child(3) { animation-delay: -0.6s; }
 .eq.on i:nth-child(4) { animation-delay: -0.15s; }
+/* The panel that takes the toolbar's place rises into it, so it reads as coming up from the bottom edge. */
+@keyframes panel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.panel-rise {
+  animation: panel-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-rise {
+    animation: none;
+  }
+}
+
 @keyframes eq-bounce {
   0%, 100% { height: 25%; }
   50% { height: 100%; }

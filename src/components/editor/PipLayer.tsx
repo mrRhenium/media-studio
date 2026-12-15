@@ -2,7 +2,7 @@
 
 import { Spin } from "antd";
 import { useCallback, useEffect, useRef } from "react";
-import { applyChromaKey, clipFilterCss } from "@/lib/video/fx";
+import { applyChromaKey, clampPlace, clipFilterCss } from "@/lib/video/fx";
 import { roundedCorners } from "@/lib/video/crop";
 import { pipShape } from "@/lib/video/pip";
 import type { VideoPlayer } from "@/lib/video/player";
@@ -309,8 +309,8 @@ function PipWindow({
       patch = { width: clamp(b.width + grow, 0.1, 1) };
     } else {
       patch = {
-        x: clamp(b.x + (cx - b.cx) / box.width, 0, 1),
-        y: clamp(b.y + (cy - b.cy) / box.height, 0, 1),
+        x: clampPlace(b.x + (cx - b.cx) / box.width),
+        y: clampPlace(b.y + (cy - b.cy) / box.height),
       };
       if (list.length > 1 && b.d > 0) {
         const d = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
@@ -386,6 +386,7 @@ function PipWindow({
       >
         {/* The picture, cut to its crop (the whole picture is made bigger and moved, and the rest is hidden). */}
         <div
+          data-pip-look
           className="absolute inset-0 overflow-hidden"
           style={{
             borderRadius: roundedCorners(p.crop?.round, shape),

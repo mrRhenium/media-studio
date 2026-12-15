@@ -1,5 +1,6 @@
 import { clipLength, clipSpeed } from "@/lib/clip";
 import { overlayAt } from "@/lib/video/fx";
+import { hasKeys, keyPose } from "@/lib/video/keyframes";
 import { keptAspect } from "@/lib/video/crop";
 import type { Clip, Overlay, OverlayPose, Pip } from "@/types";
 
@@ -34,9 +35,24 @@ const STILL_POSE: OverlayPose = { scale: 1, dx: 0, dy: 0, reveal: 1 };
  * own opacity), how much bigger or smaller, and how far moved (a share of the video's width and height).
  */
 export function pipPose(p: Pip, t: number, still = false) {
-  const fade = still ? 1 : pipFade(p, t - p.at);
-  if (!p.animIn && !p.animOut && !p.to)
-    return { alpha: fade, pose: STILL_POSE };
+  const r = t - p.at;
+  const fade = still ? 1 : pipFade(p, r);
+  // Keyframes sit on top of everything else: the fade, the way in and out, and the older start-to-end move.
+  const k = hasKeys(p.kf) ? keyPose(p.kf, r) : null;
+  const fold = (alpha: number, pose: OverlayPose) =>
+    k
+      ? {
+          alpha: alpha * k.alpha,
+          pose: {
+            ...pose,
+            scale: pose.scale * k.scale,
+            dx: pose.dx + k.dx,
+            dy: pose.dy + k.dy,
+          },
+          spin: k.rotate,
+        }
+      : { alpha, pose, spin: 0 };
+  if (!p.animIn && !p.animOut && !p.to) return fold(fade, STILL_POSE);
   // The same movements as texts and stickers have, worked out by the same code: its place and size are handed
   // over as a sticker's x, y and size, so keyframes between them need no maths of their own.
   const o = overlayAt(
@@ -84,7 +100,7 @@ export function pipPose(p: Pip, t: number, still = false) {
         scale: pose.scale * (p.width > 0 ? o.size / p.width : 1),
       }
     : pose;
-  return { alpha: fade * (o.opacity ?? 1), pose: moved };
+  return fold(fade * (o.opacity ?? 1), moved);
 }
 
 /** A video or picture on top seen as a clip, so the clip's own tool panels can change it. */

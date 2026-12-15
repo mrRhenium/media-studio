@@ -38,6 +38,8 @@ export interface Clip {
   adjust?: ClipAdjust;
   /** Video clips only: what happens at the cut from this clip into the next one. */
   transition?: ClipTransition;
+  /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
+  kf?: KeyTracks;
 }
 
 /**
@@ -72,6 +74,8 @@ export interface AudioTrack {
   fadeOut: number;
   /** Recorded with the microphone (shown with a different label). */
   voice?: boolean;
+  /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
+  kf?: KeyTracks;
 }
 
 /** Video projects: a second video on top of the main one (picture in picture), optionally with a green screen removed. */
@@ -123,6 +127,8 @@ export interface Pip {
   to?: PipEnd;
   /** Motion: extra keyframes between the start and `to`, each at a share (0 to 1) of its time. Needs `to`. */
   keys?: PipKey[];
+  /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
+  kf?: KeyTracks;
 }
 
 /** Where a video or picture on top ends up: its place and its size. See-through-ness stays with `opacity`. */
@@ -246,6 +252,8 @@ export interface Overlay {
   animOut?: OverlayAnim;
   /** Worked out while playing (never saved): the extra turn an animation gives at this moment. See `overlayAt`. */
   pose?: OverlayPose;
+  /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
+  kf?: KeyTracks;
 }
 
 export interface OverlayKey extends OverlayEnd {
@@ -263,6 +271,8 @@ export interface OverlayPose {
   dy: number;
   /** Text only: the share (0 to 1) of the letters that are shown (typing). */
   reveal: number;
+  /** Extra turn in degrees, from keyframes (missing = none). */
+  spin?: number;
 }
 
 /**
@@ -270,6 +280,36 @@ export interface OverlayPose {
  * so each stretch between two keyframes can have its own feel.
  */
 export type KeyEase = "linear" | "in" | "out" | "smooth";
+
+/**
+ * Everything that can be made to change over time with keyframes. `scale` is a multiplier of the layer's own
+ * size, `x`/`y` a shift as a share of the picture's width and height, `rotate` an extra turn in degrees; the
+ * rest stand on their own (see src/lib/video/keyframes.ts).
+ */
+export type KeyProp =
+  | "scale"
+  | "x"
+  | "y"
+  | "rotate"
+  | "opacity"
+  | "volume"
+  | "brightness"
+  | "contrast"
+  | "saturation";
+
+export interface Keyframe {
+  /** Seconds from the start of the layer, so its movement follows it along the timeline. */
+  at: number;
+  value: number;
+  /** The curve this keyframe is arrived on (missing = even). */
+  ease?: KeyEase;
+}
+
+/**
+ * Keyframes of one layer, a list per property. A property with no list is simply whatever the layer's own
+ * setting says; a property with one is driven by it, and the setting is left alone.
+ */
+export type KeyTracks = Partial<Record<KeyProp, Keyframe[]>>;
 
 /** The last keyframe of a text or sticker (the first one is the overlay's own x, y, size and opacity). */
 export interface OverlayEnd {
@@ -295,7 +335,38 @@ export interface TextShadow {
 }
 
 export type TextFontId =
-  "classic" | "poppins" | "playfair" | "bebas" | "pacifico" | "caveat" | "mono";
+  | "classic"
+  | "poppins"
+  | "playfair"
+  | "bebas"
+  | "pacifico"
+  | "caveat"
+  | "mono"
+  | "montserrat"
+  | "oswald"
+  | "lato"
+  | "raleway"
+  | "rubik"
+  | "josefin"
+  | "comfortaa"
+  | "anton"
+  | "archivo"
+  | "merriweather"
+  | "lora"
+  | "abril"
+  | "lobster"
+  | "bungee"
+  | "alfaslab"
+  | "luckiest"
+  | "marker"
+  | "bangers"
+  | "shrikhand"
+  | "titan"
+  | "dancing"
+  | "satisfy"
+  | "indie"
+  | "greatvibes"
+  | "courier";
 
 /**
  * What fills the bars around a picture that does not fill the shape: missing is black, `"blur"` is a blurred copy

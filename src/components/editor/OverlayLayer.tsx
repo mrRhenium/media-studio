@@ -2,7 +2,13 @@
 
 import { useRef } from "react";
 import CounterCanvas from "@/components/editor/CounterCanvas";
-import { EMOJI_FONT, overlayActive, overlayAt, textLook } from "@/lib/video/fx";
+import {
+  EMOJI_FONT,
+  clampPlace,
+  overlayActive,
+  overlayAt,
+  textLook,
+} from "@/lib/video/fx";
 import type { Overlay } from "@/types";
 
 /** Splits a text for the typing animation: the letters shown so far, and the rest (kept in place, only hidden). */
@@ -15,9 +21,6 @@ const typed = (text: string, share: number): [string, string] => {
   }
   return [text.slice(0, cut), text.slice(cut)];
 };
-
-const clamp = (v: number, lo: number, hi: number) =>
-  Math.min(Math.max(v, lo), hi);
 
 /**
  * The text and stickers on top of the picture. It is laid over the stage, in a box with the same shape as the
@@ -72,8 +75,8 @@ export default function OverlayLayer({
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       moved = true;
       last = {
-        x: clamp(o.x + (ev.clientX - x0) / box.width, 0.02, 0.98),
-        y: clamp(o.y + (ev.clientY - y0) / box.height, 0.02, 0.98),
+        x: clampPlace(o.x + (ev.clientX - x0) / box.width),
+        y: clampPlace(o.y + (ev.clientY - y0) / box.height),
       };
       onMove(o.id, last.x, last.y, false);
     };
@@ -139,7 +142,7 @@ export default function OverlayLayer({
                 left: `${o.x * 100}%`,
                 top: `${o.y * 100}%`,
                 transform: pose
-                  ? `translate(-50%, -50%) translate(${pose.dx * 100}cqw, ${pose.dy * 100}cqh) scale(${pose.scale})`
+                  ? `translate(-50%, -50%) translate(${pose.dx * 100}cqw, ${pose.dy * 100}cqh) scale(${pose.scale}) rotate(${pose.spin ?? 0}deg)`
                   : "translate(-50%, -50%)",
                 // A share of the picture's width, the same rule the export uses.
                 fontSize: `${o.size * (isSticker ? 140 : 100)}cqw`,

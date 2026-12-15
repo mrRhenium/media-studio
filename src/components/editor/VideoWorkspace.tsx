@@ -44,6 +44,8 @@ import {
   SoundOutlined,
   SplitCellsOutlined,
   StepBackwardOutlined,
+  FullscreenOutlined,
+  FullscreenExitOutlined,
   StepForwardOutlined,
   SwapOutlined,
   UndoOutlined,
@@ -74,6 +76,26 @@ import LayersSheet, {
   LayersIcon,
   type LayerRow,
 } from "@/components/editor/LayersSheet";
+import KeyframeIcon from "@/components/editor/KeyframeIcon";
+
+/** Which properties each kind of layer can have keyframes on. */
+const CLIP_KEYS: KeyProp[] = [
+  "scale",
+  "x",
+  "y",
+  "rotate",
+  "opacity",
+  "volume",
+  "brightness",
+  "contrast",
+  "saturation",
+];
+const CLIP_STILL_KEYS: KeyProp[] = CLIP_KEYS.filter((p) => p !== "volume");
+const PIP_VIDEO_KEYS: KeyProp[] = CLIP_KEYS;
+const PIP_IMAGE_KEYS: KeyProp[] = CLIP_STILL_KEYS;
+const OVERLAY_KEYS: KeyProp[] = ["scale", "x", "y", "rotate", "opacity"];
+const TRACK_KEYS: KeyProp[] = ["volume"];
+import { hasKeys, keyTimes } from "@/lib/video/keyframes";
 import { MAX_REVERSE_SECONDS } from "@/constants/limits";
 import { stackOf, zIndexes } from "@/lib/video/layers";
 import {
@@ -86,6 +108,8 @@ import {
   CounterPanel,
   AnimPanel,
   RampPanel,
+  KeyframePanel,
+  PlacePanel,
   SilencePanel,
   MotionPanel,
   PipPanel,
@@ -126,6 +150,7 @@ import {
 import {
   DEFAULT_STICKER_SIZE,
   DEFAULT_TEXT_SIZE,
+  MAX_LAYER_SIZE,
   MIN_OVERLAY_SECONDS,
   clipFilterCss,
   dissolveProgress,
@@ -141,7 +166,16 @@ import type { Template } from "@/lib/video/templates";
 import type { CaptionModel, CaptionOptions } from "@/lib/video/caption-options";
 import type { VideoPlayer } from "@/lib/video/player";
 import { formatTime } from "@/lib/utils/format";
-import type { AudioTrack, Clip, Overlay, Pip, VideoBackground, VideoRatio } from "@/types";
+import type {
+  AudioTrack,
+  Clip,
+  KeyProp,
+  KeyTracks,
+  Overlay,
+  Pip,
+  VideoBackground,
+  VideoRatio,
+} from "@/types";
 import { useBackLayer } from "@/lib/back-stack";
 
 /** The speech code, once loaded (it is only loaded when captions are used). */
@@ -153,6 +187,10 @@ const SUBTITLE_SIZE = 0.05;
 /** Height of the picture strip of one clip, and of the ruler above it. */
 const TRACK_H = 56;
 const COVER_W = 96;
+/** The breath between the cover and the first clip. */
+const COVER_GAP = 10;
+/** The most of the screen an open panel may take; below that it is only as tall as its own contents. */
+const PANEL_MAX_H = "30dvh";
 const RULER_H = 22;
 /** Height of one row of text and sticker bars under the clips. */
 const OVERLAY_ROW = 26;
@@ -216,6 +254,8 @@ interface Props {
   onFreezePip: (pip: Pip, at: number) => void;
   /** Takes the background away from a picture on top (it becomes a new, see-through picture). */
   onCutOutPip: (pip: Pip) => void;
+  /** Swaps a clip's or a window's footage for another file, keeping everything set on it. */
+  onReplace: (kind: "clip" | "pip", id: string) => void;
   /** A picture on top that something slow is running on, and what to say over it while it runs. */
   busyPip?: { id: string; label: string } | null;
   /** Cut a clip into parts at different speeds (see src/lib/video/ramp.ts). */
@@ -257,7 +297,10 @@ interface Props {
   /** Blurred background in the bars around the picture (instead of black). */
   /** What fills the bars around a picture that does not fill the shape. */
   background?: VideoBackground;
-  onBackground: (background: VideoBackground | undefined, label: string) => void;
+  onBackground: (
+    background: VideoBackground | undefined,
+    label: string,
+  ) => void;
   /** The video's cover picture, and what can be done with it (a time is seconds into the finished video). */
   cover?: Blob;
   coverBusy: boolean;
@@ -294,6 +337,7 @@ export default function VideoWorkspace({
   onSplit,
   onFreeze,
   onCutOutPip,
+  onReplace,
   busyPip,
   onFreezePip,
   onRamp,
@@ -424,6 +468,8 @@ export default function VideoWorkspace({
       clip: Clip,
       at: number,
       under?: { clip: Clip; at: number; alpha: number },
+      /** Seconds the playhead is into this clip, so its keyframes show while nothing is playing. */
+      into = 0,
     ) => {
       if (player.playing) return;
       void player.preview(
@@ -436,6 +482,14 @@ export default function VideoWorkspace({
           look: lookOf(under.clip),
           alpha: under.alpha,
         },
+        hasKeys(clip.kf)
+          ? {
+              kf: clip.kf,
+              r: into,
+              filter: clip.filter,
+              adjust: clip.adjust,
+            }
+          : undefined,
       );
     },
     [player],
@@ -465,6 +519,7 @@ export default function VideoWorkspace({
               ),
             }
           : undefined,
+        hit.offset,
       );
     },
     [find, showAt, player, clips],
@@ -505,7 +560,7 @@ export default function VideoWorkspace({
       clips
         .map(
           (c) =>
-            `${c.id}:${c.fileId}:${c.start}:${c.end}:${c.speed ?? 1}:${c.rotate ?? 0}:${c.flip ? 1 : 0}:${c.fill ? 1 : 0}:${c.crop ? Object.values(c.crop).join(",") : ""}:${clipFilterCss(c)}`,
+            `${c.id}:${c.fileId}:${c.start}:${c.end}:${c.speed ?? 1}:${c.rotate ?? 0}:${c.flip ? 1 : 0}:${c.fill ? 1 : 0}:${c.crop ? Object.values(c.crop).join(",") : ""}:${clipFilterCss(c)}:${c.kf ? JSON.stringify(c.kf) : ""}`,
         )
         .join("|"),
     [clips],
@@ -830,6 +885,33 @@ export default function VideoWorkspace({
     900;
   const ticks: number[] = [];
   for (let t = 0; t <= total + 1e-6; t += step) ticks.push(t);
+
+  /* ------------------------------ full screen ------------------------------ */
+
+  const stageBox = useRef<HTMLDivElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const onChange = () => setFullScreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullScreen = () => {
+    const el = stageBox.current;
+    if (!el) return;
+    if (document.fullscreenElement)
+      void document.exitFullscreen().catch(() => {});
+    else void el.requestFullscreen?.().catch(() => {});
+  };
+
+  /** Moves the playhead to one moment of the video and shows it (used to step between keyframes). */
+  const jumpTo = (t: number) => {
+    if (clips.length === 0) return;
+    pauseNow();
+    const at = clamp(t, 0, totalRef.current);
+    moveHead(at);
+    setScroll(at);
+    previewAt(at);
+  };
 
   const stepFrame = (dir: 1 | -1) => {
     if (clips.length === 0) return;
@@ -1632,6 +1714,8 @@ export default function VideoWorkspace({
     | "blend"
     | "motion"
     | "pipmotion"
+    | "keys"
+    | "place"
     | "addaudio"
     | "voice"
     | "cover"
@@ -2086,6 +2170,28 @@ export default function VideoWorkspace({
       off={locked || !selected}
     />
   );
+  /** The stretch of the video one layer covers, and how far the playhead is into it. */
+  const selectedLay = selected
+    ? (lays.find((l) => l.clip.id === selected.id) ?? null)
+    : null;
+  const toolReplace = (
+    <Tool
+      label="Replace"
+      icon={<SwapOutlined />}
+      onClick={() => selected && onReplace("clip", selected.id)}
+      off={locked || !selected}
+    />
+  );
+  const toolKeys = (
+    <Tool
+      label="Keyframes"
+      icon={<KeyframeIcon />}
+      onClick={() => showPanel("keys")}
+      off={locked || !selected}
+      active={hasKeys(selected?.kf)}
+    />
+  );
+
   const toolRename = (
     <Tool
       label="Rename"
@@ -2266,6 +2372,20 @@ export default function VideoWorkspace({
         },
       ]
     : [];
+  /** The layer the times after the dot belong to: whichever one is chosen. */
+  const pickedSpan = selectedPip
+    ? { at: selectedPip.at, len: pipLength(selectedPip) }
+    : selectedTrack
+      ? {
+          at: selectedTrack.at,
+          len: Math.max(0.01, selectedTrack.end - selectedTrack.start),
+        }
+      : selectedOverlay
+        ? { at: selectedOverlay.start, len: selectedOverlay.duration }
+        : selectedLay
+          ? { at: selectedLay.t0, len: selectedLay.len }
+          : null;
+
   const moreActive = moreGroups.some((g) =>
     g.tools.some((t) => t.props.active),
   );
@@ -2274,7 +2394,10 @@ export default function VideoWorkspace({
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Picture: tap it to play or pause */}
       {/* `isolate`: the windows, texts and stickers are stacked by z-index inside the picture only. */}
-      <div className="relative isolate min-h-[120px] flex-1">
+      <div
+        ref={stageBox}
+        className="relative isolate min-h-[120px] flex-1 bg-stage-full"
+      >
         <VideoStage player={player} aspect={aspect} fill />
         {/* Tapping the picture plays or pauses. It lies under the windows, text and stickers, so those can be grabbed. */}
         <button
@@ -2321,16 +2444,44 @@ export default function VideoWorkspace({
               : setLiveOverlay({ id, patch: { x, y } })
           }
         />
+        {/* Fills the screen with the picture. Sits above the tap-to-play layer so it can be reached. */}
+        <button
+          type="button"
+          onClick={toggleFullScreen}
+          aria-label={fullScreen ? "Leave full screen" : "Fill the screen"}
+          className="absolute left-2 top-2 z-30 grid h-9 w-9 cursor-pointer place-items-center rounded-lg border-0 bg-stage-button text-tool-icon text-stage-button-fg"
+        >
+          {fullScreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+        </button>
       </div>
 
       {/* Controls: time, play, undo / redo */}
       <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center">
-        <div className="text-timecode tabular-nums text-muted">
-          <span className="font-semibold text-fg">
-            {formatTime(headT, true)}
+        <div className="flex min-w-0 items-baseline gap-1.5 overflow-hidden text-timecode tabular-nums text-muted">
+          <span className="shrink-0">
+            <span className="font-semibold text-fg">
+              {formatTime(headT, true)}
+            </span>
+            {" / "}
+            {formatTime(total, true)}
           </span>
-          {" / "}
-          {formatTime(total, true)}
+          {/* Where the chosen layer begins and how long it runs, the way a cutting app shows it. */}
+          {pickedSpan && (
+            <>
+              <span aria-hidden className="shrink-0 opacity-50">
+                ·
+              </span>
+              <span className="shrink-0" title="Starts at">
+                {formatTime(pickedSpan.at, true)}
+              </span>
+              <span aria-hidden className="shrink-0 opacity-50">
+                ·
+              </span>
+              <span className="shrink-0" title="Length">
+                {formatTime(pickedSpan.len, true)}
+              </span>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -2448,13 +2599,19 @@ export default function VideoWorkspace({
             {clips.length > 0 && (
               <div
                 className="absolute"
-                // A fixed box, lined up with the clip row: adding texts or subtitles makes the timeline taller,
-                // and the cover must not grow with it.
+                // A fixed box the same height as a clip's tile, set just before the first clip with a small
+                // breath between them: adding texts or subtitles makes the timeline taller, and the cover must
+                // not grow with it.
                 style={{
-                  left: 8,
+                  left: Math.max(
+                    0,
+                    pad -
+                      COVER_GAP -
+                      Math.min(COVER_W, Math.max(40, pad - COVER_GAP)),
+                  ),
                   top: RULER_H + 6,
                   height: TRACK_H,
-                  width: Math.min(COVER_W, Math.max(40, pad - 16)),
+                  width: Math.min(COVER_W, Math.max(40, pad - COVER_GAP)),
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
@@ -2627,6 +2784,12 @@ export default function VideoWorkspace({
                           );
                         })}
                       </div>
+                      <KeyMarks
+                        kf={clip.kf}
+                        pps={pps}
+                        width={visW}
+                        bright={isSel}
+                      />
                       {visW > 46 && (
                         <span className="pointer-events-none absolute bottom-1 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-md bg-black/55 px-1.5 py-px text-badge-sm font-semibold leading-snug tabular-nums text-white">
                           {clip.volume === 0 && <AudioMutedOutlined />}{" "}
@@ -2759,6 +2922,8 @@ export default function VideoWorkspace({
                   (trackRows.rowOf.get(t.id) ?? 0) * AUDIO_ROW
                 }
                 onDrag={beginTrackDrag}
+                kf={t.kf}
+                pps={pps}
                 onTap={() => {
                   if (suppressClick.current) return;
                   selectTrack(t.id === selectedTrackId ? null : t.id);
@@ -2787,6 +2952,8 @@ export default function VideoWorkspace({
                   (trackRows.rowOf.get(p.id) ?? 0) * AUDIO_ROW
                 }
                 onDrag={beginTrackDrag}
+                kf={p.kf}
+                pps={pps}
                 onTap={() => {
                   if (suppressClick.current) return;
                   selectTrack(p.id === selectedTrackId ? null : p.id);
@@ -2834,348 +3001,68 @@ export default function VideoWorkspace({
 
       {/* Toolbar, or the small panel that takes its place */}
       <div
-        className="-mx-3 shrink-0 border-t border-line bg-surface px-2 pt-1 sm:-mx-6 sm:px-5"
+        className="-mx-3 shrink-0 border-t border-line bg-surface px-2 pt-1 sm:-mx-6 sm:px-5 [scrollbar-width:thin]"
         style={{
           paddingBottom: "max(28px, calc(env(safe-area-inset-bottom) + 18px))",
+          // A panel is as tall as it needs to be, up to a share of the screen: a short one (Duration) takes
+          // only its own height, and a long one stops there and scrolls inside itself.
+          ...(openPanel
+            ? {
+                maxHeight: PANEL_MAX_H,
+                overflowY: "auto" as const,
+                overscrollBehavior: "contain" as const,
+              }
+            : null),
         }}
       >
-        {openPanel === "silence" && selected ? (
-          <SilencePanel
-            key={selected.id}
-            clip={selected}
-            peaks={peaks[selected.fileId]}
-            onAnalyze={() => onAnalyze(selected.fileId)}
-            onApply={(plan) => {
-              pauseNow();
-              setPanel(null);
-              onSilences(selected, plan);
-            }}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "ramp" && selected ? (
-          <RampPanel
-            key={selected.id}
-            clip={selected}
-            onPick={(ramp) => {
-              pauseNow();
-              setPanel(null);
-              onRamp(selected, ramp);
-            }}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "duration" && selected?.still ? (
-          <DurationPanel
-            key={selected.id}
-            clip={selected}
-            // How long this photo has to show for the video to end together with the music.
-            toMusic={
-              musicEnd > 0 ? clipLength(selected) + musicEnd - total : undefined
-            }
-            onChange={(seconds) =>
-              onEdit(
-                selected,
-                // Any part of a photo's file is the same picture, so it always starts from the beginning.
-                { start: 0, end: seconds },
-                `Length of “${selected.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "speed" && selected ? (
-          <SpeedPanel
-            key={selected.id}
-            clip={selected}
-            onChange={(speed) =>
-              onEdit(
-                selected,
-                { speed: speed === 1 ? undefined : speed },
-                `Speed of “${selected.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "volume" && selected ? (
-          <VolumePanel
-            key={selected.id}
-            clip={selected}
-            onChange={(volume) =>
-              onEdit(selected, { volume }, `Volume of “${selected.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "fade" && selected ? (
-          <FadePanel
-            key={selected.id}
-            clip={selected}
-            onChange={(fade) =>
-              onEdit(selected, fade, `Fade on “${selected.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "track" && selectedTrack ? (
-          <TrackPanel
-            key={selectedTrack.id}
-            track={selectedTrack}
-            onChange={(patch) =>
-              saveTrack(
-                selectedTrack.id,
-                patch,
-                `Sound of “${selectedTrack.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "duration" && selectedPip ? (
-          <DurationPanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            toMusic={musicEnd > 0 ? musicEnd - selectedPip.at : undefined}
-            onChange={(seconds) =>
-              savePip(
-                selectedPip.id,
-                { start: 0, end: seconds },
-                `Length of “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "speed" && selectedPip ? (
-          <SpeedPanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            onChange={(speed) =>
-              savePip(
-                selectedPip.id,
-                { speed: speed === 1 ? undefined : speed },
-                `Speed of “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "volume" && selectedPip ? (
-          <VolumePanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            onChange={(volume) =>
-              savePip(
-                selectedPip.id,
-                { volume },
-                `Volume of “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "fade" && selectedPip ? (
-          <FadePanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            onChange={(fade) =>
-              savePip(selectedPip.id, fade, `Fade on “${selectedPip.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "filter" && selectedPip ? (
-          <FilterPanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            thumb={pipThumb(selectedPip)}
-            onLive={(filter) => livePip({ filter })}
-            onChange={(filter) =>
-              savePip(
-                selectedPip.id,
-                { filter },
-                `Filter on “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "adjust" && selectedPip ? (
-          <AdjustPanel
-            key={selectedPip.id}
-            clip={pipAsClip(selectedPip)}
-            onLive={(adjust) => livePip({ adjust })}
-            onChange={(adjust) =>
-              savePip(
-                selectedPip.id,
-                { adjust },
-                `Adjusted “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "animate" && selectedPip ? (
-          <AnimPanel
-            key={selectedPip.id}
-            target={selectedPip}
-            onCommit={(patch) =>
-              savePip(selectedPip.id, patch, `Animated “${selectedPip.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "ratio" ? (
-          <RatioPanel
-            value={ratio}
-            onChange={onRatio}
-            background={background}
-            onBackground={onBackground}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "pip" && selectedPip ? (
-          <PipPanel
-            key={`${selectedPip.id}:${pipPanelKey}`}
-            pip={selectedPip}
-            onLive={(patch) =>
-              setLiveTrack((cur) => ({
-                id: selectedPip.id,
-                patch: {
-                  ...(cur?.id === selectedPip.id ? cur.patch : {}),
-                  ...patch,
-                },
-              }))
-            }
-            onCommit={(patch) =>
-              savePip(selectedPip.id, patch, `Changed “${selectedPip.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "blend" && selectedPip ? (
-          <BlendPanel
-            key={selectedPip.id}
-            pip={selectedPip}
-            base={blendBase}
-            top={blendTop}
-            onLive={(patch) =>
-              setLiveTrack((cur) => ({
-                id: selectedPip.id,
-                patch: {
-                  ...(cur?.id === selectedPip.id ? cur.patch : {}),
-                  ...patch,
-                },
-              }))
-            }
-            onCommit={(patch) =>
-              savePip(
-                selectedPip.id,
-                patch,
-                "blend" in patch
-                  ? `Blend ${patch.blend ?? "normal"} on “${selectedPip.name}”`
-                  : `Changed “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "chroma" && selectedPip ? (
-          <ChromaPanel
-            key={selectedPip.id}
-            pip={selectedPip}
-            onLive={(chroma) =>
-              setLiveTrack({ id: selectedPip.id, patch: { chroma } })
-            }
-            onChange={(chroma) =>
-              savePip(
-                selectedPip.id,
-                { chroma },
-                `Green screen on “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "addaudio" ? (
-          <AddAudioPanel
-            onMusic={() => musicInput.current?.click()}
-            onVoice={() => {
-              if (clips.length === 0) return;
-              showPanel("voice");
-            }}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "subtitles" ? (
-          <SubtitlesPanel
-            count={
-              overlays.filter((o) => o.kind === "text" && !o.counter).length
-            }
-            auto={captionBusy}
-            onAuto={(o) => void makeCaptions(o)}
-            onCancelAuto={() => captionAbort.current?.abort()}
-            onPrepare={prepareCaptions}
-            onImport={(f) => void importSubtitles(f)}
-            onExport={exportSubtitles}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "cover" ? (
-          <CoverPanel
-            cover={cover}
-            time={clamp(headT, 0, Math.max(0, total - 0.1))}
-            busy={coverBusy}
-            onUse={() => onCover(clamp(headT, 0, Math.max(0, total - 0.1)))}
-            onSave={() =>
-              onSavePicture(clamp(headT, 0, Math.max(0, total - 0.1)))
-            }
-            onPick={onPickCover}
-            onRemove={onClearCover}
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "voice" ? (
-          <VoicePanel
-            startAt={clamp(headT, 0, Math.max(0, total - 0.1))}
-            playing={following}
-            onPlayFrom={(from) => onPlay(from)}
-            onPause={() => onPause()}
-            onRecorded={async (file, at) =>
-              addedTrack(await onAddTrack(file, at, true))
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "filter" && selected ? (
-          <FilterPanel
-            key={selected.id}
-            clip={selected}
-            thumb={(() => {
-              const shots = thumbs[selected.fileId] ?? [];
-              return shots[Math.floor(shots.length / 2)];
-            })()}
-            onLive={(filter) => player.relook(lookOf({ ...selected, filter }))}
-            onChange={(filter) =>
-              onEdit(selected, { filter }, `Filter on “${selected.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "adjust" && selected ? (
-          <AdjustPanel
-            key={selected.id}
-            clip={selected}
-            onLive={(adjust) => player.relook(lookOf({ ...selected, adjust }))}
-            onChange={(adjust) =>
-              onEdit(selected, { adjust }, `Adjusted “${selected.name}”`)
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "transition" && selected ? (
-          <TransitionPanel
-            key={selected.id}
-            clip={selected}
-            onChange={(transition) =>
-              onEdit(
-                selected,
-                { transition },
-                `Transition after “${selected.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "counter" && selectedOverlay?.counter ? (
-          <CounterPanel
-            key={selectedOverlay.id}
-            overlay={selectedOverlay}
-            total={total}
-            onCommit={(patch) =>
-              saveOverlay(selectedOverlay.id, patch, "Changed the year counter")
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "overlay" && selectedOverlay ? (
-          <OverlayPanel
-            key={selectedOverlay.id}
+        {/* Keyed on which panel is open, so each one plays the rise again as it takes the toolbar's place. */}
+        <div
+          key={openPanel ?? "tools"}
+          className={openPanel ? "panel-rise" : undefined}
+        >
+          {openPanel === "keys" && selectedPip ? (
+            <KeyframePanel
+              key={`kf-${selectedPip.id}`}
+              kf={selectedPip.kf}
+              length={pipLength(selectedPip)}
+              time={headT - selectedPip.at}
+              props={
+                selectedPip.kind === "image" ? PIP_IMAGE_KEYS : PIP_VIDEO_KEYS
+              }
+              base={{
+                opacity: selectedPip.opacity,
+                volume: selectedPip.volume,
+                brightness: selectedPip.adjust?.brightness ?? 0,
+                contrast: selectedPip.adjust?.contrast ?? 0,
+                saturation: selectedPip.adjust?.saturation ?? 0,
+              }}
+              subtitle={`Keyframes on “${selectedPip.name}”`}
+              onLive={(kf) => livePip({ kf })}
+              onCommit={(kf, label) => savePip(selectedPip.id, { kf }, label)}
+              onSeek={(r) => jumpTo(selectedPip.at + r)}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "keys" && selectedOverlay ? (
+            <KeyframePanel
+              key={`kf-${selectedOverlay.id}`}
+              kf={selectedOverlay.kf}
+              length={selectedOverlay.duration}
+              time={headT - selectedOverlay.start}
+              props={OVERLAY_KEYS}
+              base={{ opacity: selectedOverlay.opacity ?? 1 }}
+              subtitle="Keyframes on this text or sticker"
+              onLive={(kf) =>
+                setLiveOverlay({ id: selectedOverlay.id, patch: { kf } })
+              }
+              onCommit={(kf, label) =>
+                saveOverlay(selectedOverlay.id, { kf }, label)
+              }
+              onSeek={(r) => jumpTo(selectedOverlay.start + r)}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "place" && selectedOverlay ? (
+          <PlacePanel
+            key={`place-${selectedOverlay.id}`}
             overlay={selectedOverlay}
             onLive={(patch) =>
               setLiveOverlay((cur) => ({
@@ -3190,368 +3077,819 @@ export default function VideoWorkspace({
               saveOverlay(
                 selectedOverlay.id,
                 patch,
-                "Changed a text or sticker",
+                selectedOverlay.kind === "text"
+                  ? "Placed a text"
+                  : "Placed a sticker",
               )
             }
             onClose={() => setPanel(null)}
           />
-        ) : openPanel === "pipmotion" && selectedPip ? (
-          <MotionPanel
-            key={selectedPip.id}
-            overlay={pipAsMotion(selectedPip)}
-            time={headT}
-            subtitle="Move it over the video"
-            showOpacity={false}
-            sizeRange={[0.05, 0.75]}
-            onLive={(patch) => livePip(motionAsPip(patch))}
-            onCommit={(patch) =>
-              savePip(
-                selectedPip.id,
-                motionAsPip(patch),
-                `Moved “${selectedPip.name}”`,
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "motion" && selectedOverlay ? (
-          <MotionPanel
-            key={selectedOverlay.id}
-            overlay={selectedOverlay}
-            time={headT}
-            onLive={(patch) =>
-              setLiveOverlay((cur) => ({
-                id: selectedOverlay.id,
-                patch: {
-                  ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
-                  ...patch,
-                },
-              }))
-            }
-            onCommit={(patch) =>
-              saveOverlay(
-                selectedOverlay.id,
-                patch,
-                "Animated a text or sticker",
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "animate" && selectedOverlay ? (
-          <AnimPanel
-            key={selectedOverlay.id}
-            target={selectedOverlay}
-            onCommit={(patch) =>
-              saveOverlay(
-                selectedOverlay.id,
-                patch,
-                "Animated a text or sticker",
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "stickers" ? (
-          <StickerPicker
-            onPick={(emoji) => addOverlay("sticker", emoji)}
-            onClose={() => setPanel(null)}
-          />
-        ) : selectedPip ? (
-          <div className="flex items-stretch gap-1.5">
-            <div className="min-w-0 flex-1">
-              <ToolRow key="pip" which="overlay">
-                <Tool
-                  label="Split"
-                  icon={<SplitCellsOutlined />}
-                  onClick={splitPip}
-                  off={locked}
-                />
-                <Tool
-                  label="Edit"
-                  icon={<SlidersOutlined />}
-                  onClick={() => showPanel("pip")}
-                  off={locked}
-                />
-                {selectedPip.kind === "image" ? (
-                  <Tool
-                    label="Duration"
-                    icon={<FieldTimeOutlined />}
-                    onClick={() => showPanel("duration")}
-                    off={locked}
-                  />
-                ) : (
-                  <Tool
-                    label="Speed"
-                    icon={<DashboardOutlined />}
-                    onClick={() => showPanel("speed")}
-                    off={locked}
-                    active={clipSpeed(selectedPip) !== 1}
-                  />
-                )}
-                <Tool
-                  label="Volume"
-                  icon={
-                    selectedPip.kind !== "image" && selectedPip.volume === 0 ? (
-                      <AudioMutedOutlined />
-                    ) : (
-                      <SoundOutlined />
-                    )
-                  }
-                  onClick={() => showPanel("volume")}
-                  off={locked || selectedPip.kind === "image"}
-                  active={
-                    selectedPip.kind !== "image" && selectedPip.volume !== 1
-                  }
-                />
-                <Tool
-                  label="Filter"
-                  icon={<BgColorsOutlined />}
-                  onClick={() => showPanel("filter")}
-                  off={locked}
-                  active={!!selectedPip.filter}
-                />
-                <Tool
-                  label="Delete"
-                  icon={<DeleteOutlined />}
-                  onClick={() => {
-                    const p = selectedPip;
-                    askDelete(
-                      p.kind === "image"
-                        ? "Delete this picture?"
-                        : "Delete this video?",
-                      p.name,
-                      () => {
-                        selectTrack(null);
-                        onPips(
-                          (l) => l.filter((x) => x.id !== p.id),
-                          `Removed “${p.name}”`,
-                        );
-                      },
-                    );
-                  }}
-                  off={locked}
-                  danger
-                />
-                <Tool
-                  label="Add more"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    selectTrack(null);
-                    pipInput.current?.click();
-                  }}
-                  off={locked}
-                />
-              </ToolRow>
-            </div>
-            <div className="flex shrink-0 items-stretch">
-              <Tool
-                label="More"
-                icon={<AppstoreOutlined />}
-                onClick={() => setMoreOpen(true)}
-                off={false}
-                active={pipMoreGroups.some((g) =>
-                  g.tools.some((t) => t.props.active),
-                )}
-              />
-            </div>
-          </div>
-        ) : selectedTrack ? (
-          <ToolRow key="track" which="overlay">
-            <Tool
-              label="Sound"
-              icon={
-                selectedTrack.volume === 0 ? (
-                  <AudioMutedOutlined />
-                ) : (
-                  <SoundOutlined />
+        ) : openPanel === "keys" && selectedTrack ? (
+            <KeyframePanel
+              key={`kf-${selectedTrack.id}`}
+              kf={selectedTrack.kf}
+              length={Math.max(0.01, selectedTrack.end - selectedTrack.start)}
+              time={headT - selectedTrack.at}
+              props={TRACK_KEYS}
+              base={{ volume: selectedTrack.volume }}
+              subtitle={`Loudness of “${selectedTrack.name}” over time`}
+              onLive={(kf) =>
+                setLiveTrack({ id: selectedTrack.id, patch: { kf } })
+              }
+              onCommit={(kf, label) =>
+                saveTrack(selectedTrack.id, { kf }, label)
+              }
+              onSeek={(r) => jumpTo(selectedTrack.at + r)}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "keys" && selected && selectedLay ? (
+            <KeyframePanel
+              key={`kf-${selected.id}`}
+              kf={selected.kf}
+              length={selectedLay.len}
+              time={headT - selectedLay.t0}
+              props={selected.still ? CLIP_STILL_KEYS : CLIP_KEYS}
+              base={{
+                volume: selected.volume,
+                brightness: selected.adjust?.brightness ?? 0,
+                contrast: selected.adjust?.contrast ?? 0,
+                saturation: selected.adjust?.saturation ?? 0,
+              }}
+              subtitle={`Keyframes on “${selected.name}”`}
+              onLive={(kf) =>
+                player.previewKeys(kf, headT - selectedLay.t0, {
+                  filter: selected.filter,
+                  adjust: selected.adjust,
+                })
+              }
+              onCommit={(kf, label) => onEdit(selected, { kf }, label)}
+              onSeek={(r) => jumpTo(selectedLay.t0 + r)}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "silence" && selected ? (
+            <SilencePanel
+              key={selected.id}
+              clip={selected}
+              peaks={peaks[selected.fileId]}
+              onAnalyze={() => onAnalyze(selected.fileId)}
+              onApply={(plan) => {
+                pauseNow();
+                setPanel(null);
+                onSilences(selected, plan);
+              }}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "ramp" && selected ? (
+            <RampPanel
+              key={selected.id}
+              clip={selected}
+              onPick={(ramp) => {
+                pauseNow();
+                setPanel(null);
+                onRamp(selected, ramp);
+              }}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "duration" && selected?.still ? (
+            <DurationPanel
+              key={selected.id}
+              clip={selected}
+              // How long this photo has to show for the video to end together with the music.
+              toMusic={
+                musicEnd > 0
+                  ? clipLength(selected) + musicEnd - total
+                  : undefined
+              }
+              onChange={(seconds) =>
+                onEdit(
+                  selected,
+                  // Any part of a photo's file is the same picture, so it always starts from the beginning.
+                  { start: 0, end: seconds },
+                  `Length of “${selected.name}”`,
                 )
               }
-              onClick={() => showPanel("track")}
-              off={locked}
-              active={
-                selectedTrack.volume !== 1 ||
-                selectedTrack.fadeIn > 0 ||
-                selectedTrack.fadeOut > 0
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "speed" && selected ? (
+            <SpeedPanel
+              key={selected.id}
+              clip={selected}
+              onChange={(speed) =>
+                onEdit(
+                  selected,
+                  { speed: speed === 1 ? undefined : speed },
+                  `Speed of “${selected.name}”`,
+                )
               }
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Split"
-              icon={<SplitCellsOutlined />}
-              onClick={splitTrack}
-              off={locked}
-              alwaysTappable
+          ) : openPanel === "volume" && selected ? (
+            <VolumePanel
+              key={selected.id}
+              clip={selected}
+              onChange={(volume) =>
+                onEdit(selected, { volume }, `Volume of “${selected.name}”`)
+              }
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Add audio"
-              icon={<CustomerServiceOutlined />}
-              onClick={() => {
-                selectTrack(null);
-                setPanel({ kind: "addaudio", owner: null });
+          ) : openPanel === "fade" && selected ? (
+            <FadePanel
+              key={selected.id}
+              clip={selected}
+              onChange={(fade) =>
+                onEdit(selected, fade, `Fade on “${selected.name}”`)
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "track" && selectedTrack ? (
+            <TrackPanel
+              key={selectedTrack.id}
+              track={selectedTrack}
+              onChange={(patch) =>
+                saveTrack(
+                  selectedTrack.id,
+                  patch,
+                  `Sound of “${selectedTrack.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "duration" && selectedPip ? (
+            <DurationPanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              toMusic={musicEnd > 0 ? musicEnd - selectedPip.at : undefined}
+              onChange={(seconds) =>
+                savePip(
+                  selectedPip.id,
+                  { start: 0, end: seconds },
+                  `Length of “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "speed" && selectedPip ? (
+            <SpeedPanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              onChange={(speed) =>
+                savePip(
+                  selectedPip.id,
+                  { speed: speed === 1 ? undefined : speed },
+                  `Speed of “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "volume" && selectedPip ? (
+            <VolumePanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              onChange={(volume) =>
+                savePip(
+                  selectedPip.id,
+                  { volume },
+                  `Volume of “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "fade" && selectedPip ? (
+            <FadePanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              onChange={(fade) =>
+                savePip(selectedPip.id, fade, `Fade on “${selectedPip.name}”`)
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "filter" && selectedPip ? (
+            <FilterPanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              thumb={pipThumb(selectedPip)}
+              onLive={(filter) => livePip({ filter })}
+              onChange={(filter) =>
+                savePip(
+                  selectedPip.id,
+                  { filter },
+                  `Filter on “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "adjust" && selectedPip ? (
+            <AdjustPanel
+              key={selectedPip.id}
+              clip={pipAsClip(selectedPip)}
+              onLive={(adjust) => livePip({ adjust })}
+              onChange={(adjust) =>
+                savePip(
+                  selectedPip.id,
+                  { adjust },
+                  `Adjusted “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "animate" && selectedPip ? (
+            <AnimPanel
+              key={selectedPip.id}
+              target={selectedPip}
+              onCommit={(patch) =>
+                savePip(selectedPip.id, patch, `Animated “${selectedPip.name}”`)
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "ratio" ? (
+            <RatioPanel
+              value={ratio}
+              onChange={onRatio}
+              background={background}
+              onBackground={onBackground}
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "pip" && selectedPip ? (
+            <PipPanel
+              key={`${selectedPip.id}:${pipPanelKey}`}
+              pip={selectedPip}
+              onLive={(patch) =>
+                setLiveTrack((cur) => ({
+                  id: selectedPip.id,
+                  patch: {
+                    ...(cur?.id === selectedPip.id ? cur.patch : {}),
+                    ...patch,
+                  },
+                }))
+              }
+              onCommit={(patch) =>
+                savePip(selectedPip.id, patch, `Changed “${selectedPip.name}”`)
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "blend" && selectedPip ? (
+            <BlendPanel
+              key={selectedPip.id}
+              pip={selectedPip}
+              base={blendBase}
+              top={blendTop}
+              onLive={(patch) =>
+                setLiveTrack((cur) => ({
+                  id: selectedPip.id,
+                  patch: {
+                    ...(cur?.id === selectedPip.id ? cur.patch : {}),
+                    ...patch,
+                  },
+                }))
+              }
+              onCommit={(patch) =>
+                savePip(
+                  selectedPip.id,
+                  patch,
+                  "blend" in patch
+                    ? `Blend ${patch.blend ?? "normal"} on “${selectedPip.name}”`
+                    : `Changed “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "chroma" && selectedPip ? (
+            <ChromaPanel
+              key={selectedPip.id}
+              pip={selectedPip}
+              onLive={(chroma) =>
+                setLiveTrack({ id: selectedPip.id, patch: { chroma } })
+              }
+              onChange={(chroma) =>
+                savePip(
+                  selectedPip.id,
+                  { chroma },
+                  `Green screen on “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "addaudio" ? (
+            <AddAudioPanel
+              onMusic={() => musicInput.current?.click()}
+              onVoice={() => {
+                if (clips.length === 0) return;
+                showPanel("voice");
               }}
-              off={locked}
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Delete"
-              icon={<DeleteOutlined />}
-              onClick={() => {
-                const t = selectedTrack;
-                askDelete("Delete this sound?", t.name, () => {
-                  selectTrack(null);
-                  onTracks(
-                    (l) => l.filter((x) => x.id !== t.id),
-                    `Removed “${t.name}”`,
-                  );
-                });
-              }}
-              off={locked}
-              danger
+          ) : openPanel === "subtitles" ? (
+            <SubtitlesPanel
+              count={
+                overlays.filter((o) => o.kind === "text" && !o.counter).length
+              }
+              auto={captionBusy}
+              onAuto={(o) => void makeCaptions(o)}
+              onCancelAuto={() => captionAbort.current?.abort()}
+              onPrepare={prepareCaptions}
+              onImport={(f) => void importSubtitles(f)}
+              onExport={exportSubtitles}
+              onClose={() => setPanel(null)}
             />
-          </ToolRow>
-        ) : selectedOverlay?.counter ? (
-          <ToolRow key="counter" which="overlay">
-            <Tool
-              label="Edit"
-              icon={<FieldTimeOutlined />}
-              onClick={() => showPanel("counter")}
-              off={locked}
+          ) : openPanel === "cover" ? (
+            <CoverPanel
+              cover={cover}
+              time={clamp(headT, 0, Math.max(0, total - 0.1))}
+              busy={coverBusy}
+              onUse={() => onCover(clamp(headT, 0, Math.max(0, total - 0.1)))}
+              onSave={() =>
+                onSavePicture(clamp(headT, 0, Math.max(0, total - 0.1)))
+              }
+              onPick={onPickCover}
+              onRemove={onClearCover}
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Layers"
-              icon={<LayersIcon />}
-              onClick={() => setLayersOpen(true)}
-              off={locked || layerRows.length < 2}
+          ) : openPanel === "voice" ? (
+            <VoicePanel
+              startAt={clamp(headT, 0, Math.max(0, total - 0.1))}
+              playing={following}
+              onPlayFrom={(from) => onPlay(from)}
+              onPause={() => onPause()}
+              onRecorded={async (file, at) =>
+                addedTrack(await onAddTrack(file, at, true))
+              }
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Delete"
-              icon={<DeleteOutlined />}
-              onClick={() => {
-                const id = selectedOverlay.id;
-                askDelete("Delete the year counter?", "Year counter", () => {
-                  selectOverlay(null);
-                  onOverlays(
-                    (l) => l.filter((o) => o.id !== id),
-                    "Removed the year counter",
-                  );
-                });
-              }}
-              off={locked}
-              danger
+          ) : openPanel === "filter" && selected ? (
+            <FilterPanel
+              key={selected.id}
+              clip={selected}
+              thumb={(() => {
+                const shots = thumbs[selected.fileId] ?? [];
+                return shots[Math.floor(shots.length / 2)];
+              })()}
+              onLive={(filter) =>
+                player.relook(lookOf({ ...selected, filter }))
+              }
+              onChange={(filter) =>
+                onEdit(selected, { filter }, `Filter on “${selected.name}”`)
+              }
+              onClose={() => setPanel(null)}
             />
-          </ToolRow>
-        ) : selectedOverlay ? (
-          <ToolRow key="overlay" which="overlay">
-            <Tool
-              label="Edit"
-              icon={<FontSizeOutlined />}
-              onClick={() => showPanel("overlay")}
-              off={locked}
+          ) : openPanel === "adjust" && selected ? (
+            <AdjustPanel
+              key={selected.id}
+              clip={selected}
+              onLive={(adjust) =>
+                player.relook(lookOf({ ...selected, adjust }))
+              }
+              onChange={(adjust) =>
+                onEdit(selected, { adjust }, `Adjusted “${selected.name}”`)
+              }
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Motion"
-              icon={<ThunderboltOutlined />}
-              onClick={() => showPanel("motion")}
-              off={locked}
-              active={!!selectedOverlay.to}
+          ) : openPanel === "transition" && selected ? (
+            <TransitionPanel
+              key={selected.id}
+              clip={selected}
+              onChange={(transition) =>
+                onEdit(
+                  selected,
+                  { transition },
+                  `Transition after “${selected.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
             />
-            <Tool
-              label="Animate"
-              icon={<RocketOutlined />}
-              onClick={() => showPanel("animate")}
-              off={locked}
-              active={!!selectedOverlay.animIn || !!selectedOverlay.animOut}
+          ) : openPanel === "counter" && selectedOverlay?.counter ? (
+            <CounterPanel
+              key={selectedOverlay.id}
+              overlay={selectedOverlay}
+              total={total}
+              onCommit={(patch) =>
+                saveOverlay(
+                  selectedOverlay.id,
+                  patch,
+                  "Changed the year counter",
+                )
+              }
+              onClose={() => setPanel(null)}
             />
-            {selectedOverlay.kind === "text" &&
-              otherTexts(selectedOverlay).length > 0 && (
+          ) : openPanel === "overlay" && selectedOverlay ? (
+            <OverlayPanel
+              key={selectedOverlay.id}
+              overlay={selectedOverlay}
+              onLive={(patch) =>
+                setLiveOverlay((cur) => ({
+                  id: selectedOverlay.id,
+                  patch: {
+                    ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
+                    ...patch,
+                  },
+                }))
+              }
+              onCommit={(patch) =>
+                saveOverlay(
+                  selectedOverlay.id,
+                  patch,
+                  "Changed a text or sticker",
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "pipmotion" && selectedPip ? (
+            <MotionPanel
+              key={selectedPip.id}
+              overlay={pipAsMotion(selectedPip)}
+              time={headT}
+              subtitle="Move it over the video"
+              showOpacity={false}
+              sizeRange={[0.05, MAX_LAYER_SIZE]}
+              onLive={(patch) => livePip(motionAsPip(patch))}
+              onCommit={(patch) =>
+                savePip(
+                  selectedPip.id,
+                  motionAsPip(patch),
+                  `Moved “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "motion" && selectedOverlay ? (
+            <MotionPanel
+              key={selectedOverlay.id}
+              overlay={selectedOverlay}
+              time={headT}
+              onLive={(patch) =>
+                setLiveOverlay((cur) => ({
+                  id: selectedOverlay.id,
+                  patch: {
+                    ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
+                    ...patch,
+                  },
+                }))
+              }
+              onCommit={(patch) =>
+                saveOverlay(
+                  selectedOverlay.id,
+                  patch,
+                  "Animated a text or sticker",
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "animate" && selectedOverlay ? (
+            <AnimPanel
+              key={selectedOverlay.id}
+              target={selectedOverlay}
+              onCommit={(patch) =>
+                saveOverlay(
+                  selectedOverlay.id,
+                  patch,
+                  "Animated a text or sticker",
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "stickers" ? (
+            <StickerPicker
+              onPick={(emoji) => addOverlay("sticker", emoji)}
+              onClose={() => setPanel(null)}
+            />
+          ) : selectedPip ? (
+            <div className="flex items-stretch gap-1.5">
+              <div className="min-w-0 flex-1">
+                <ToolRow key="pip" which="overlay">
+                  <Tool
+                    label="Split"
+                    icon={<SplitCellsOutlined />}
+                    onClick={splitPip}
+                    off={locked}
+                  />
+                  <Tool
+                    label="Replace"
+                    icon={<SwapOutlined />}
+                    onClick={() => onReplace("pip", selectedPip.id)}
+                    off={locked}
+                  />
+                  <Tool
+                    label="Keyframes"
+                    icon={<KeyframeIcon />}
+                    onClick={() => showPanel("keys")}
+                    off={locked}
+                    active={hasKeys(selectedPip.kf)}
+                  />
+                  <Tool
+                    label="Edit"
+                    icon={<SlidersOutlined />}
+                    onClick={() => showPanel("pip")}
+                    off={locked}
+                  />
+                  {selectedPip.kind === "image" ? (
+                    <Tool
+                      label="Duration"
+                      icon={<FieldTimeOutlined />}
+                      onClick={() => showPanel("duration")}
+                      off={locked}
+                    />
+                  ) : (
+                    <Tool
+                      label="Speed"
+                      icon={<DashboardOutlined />}
+                      onClick={() => showPanel("speed")}
+                      off={locked}
+                      active={clipSpeed(selectedPip) !== 1}
+                    />
+                  )}
+                  <Tool
+                    label="Volume"
+                    icon={
+                      selectedPip.kind !== "image" &&
+                      selectedPip.volume === 0 ? (
+                        <AudioMutedOutlined />
+                      ) : (
+                        <SoundOutlined />
+                      )
+                    }
+                    onClick={() => showPanel("volume")}
+                    off={locked || selectedPip.kind === "image"}
+                    active={
+                      selectedPip.kind !== "image" && selectedPip.volume !== 1
+                    }
+                  />
+                  <Tool
+                    label="Filter"
+                    icon={<BgColorsOutlined />}
+                    onClick={() => showPanel("filter")}
+                    off={locked}
+                    active={!!selectedPip.filter}
+                  />
+                  <Tool
+                    label="Delete"
+                    icon={<DeleteOutlined />}
+                    onClick={() => {
+                      const p = selectedPip;
+                      askDelete(
+                        p.kind === "image"
+                          ? "Delete this picture?"
+                          : "Delete this video?",
+                        p.name,
+                        () => {
+                          selectTrack(null);
+                          onPips(
+                            (l) => l.filter((x) => x.id !== p.id),
+                            `Removed “${p.name}”`,
+                          );
+                        },
+                      );
+                    }}
+                    off={locked}
+                    danger
+                  />
+                  <Tool
+                    label="Add more"
+                    icon={<PlusOutlined />}
+                    onClick={() => {
+                      selectTrack(null);
+                      pipInput.current?.click();
+                    }}
+                    off={locked}
+                  />
+                </ToolRow>
+              </div>
+              <div className="flex shrink-0 items-stretch">
                 <Tool
-                  label="Style all"
-                  icon={<FormatPainterOutlined />}
-                  onClick={() => setStyleAllOpen(true)}
-                  off={locked}
+                  label="More"
+                  icon={<AppstoreOutlined />}
+                  onClick={() => setMoreOpen(true)}
+                  off={false}
+                  active={pipMoreGroups.some((g) =>
+                    g.tools.some((t) => t.props.active),
+                  )}
                 />
-              )}
-            <Tool
-              label="Layers"
-              icon={<LayersIcon />}
-              onClick={() => setLayersOpen(true)}
-              off={locked || layerRows.length < 2}
-            />
-            <Tool
-              label="Text"
-              icon={<FontSizeOutlined />}
-              onClick={() => addOverlay("text", "")}
-              off={locked}
-            />
-            <Tool
-              label="Sticker"
-              icon={<SmileOutlined />}
-              onClick={() => {
-                selectOverlay(null);
-                setPanel({ kind: "stickers", owner: null });
-              }}
-              off={locked}
-            />
-            <Tool
-              label="Duplicate"
-              icon={<CopyOutlined />}
-              onClick={() => {
-                const copy: Overlay = {
-                  ...selectedOverlay,
-                  id: uid(),
-                  x: Math.min(0.9, selectedOverlay.x + 0.06),
-                  y: Math.min(0.9, selectedOverlay.y + 0.06),
-                };
-                onOverlays((l) => [...l, copy], "Duplicated a text or sticker");
-                selectOverlay(copy.id);
-              }}
-              off={locked}
-            />
-            <Tool
-              label="Delete"
-              icon={<DeleteOutlined />}
-              onClick={() => {
-                const id = selectedOverlay.id;
-                const isText = selectedOverlay.kind === "text";
-                askDelete(
-                  isText ? "Delete this text?" : "Delete this sticker?",
-                  selectedOverlay.text.trim() || (isText ? "(empty text)" : ""),
-                  () => {
+              </div>
+            </div>
+          ) : selectedTrack ? (
+            <ToolRow key="track" which="overlay">
+              <Tool
+                label="Keyframes"
+                icon={<KeyframeIcon />}
+                onClick={() => showPanel("keys")}
+                off={locked}
+                active={hasKeys(selectedTrack.kf)}
+              />
+              <Tool
+                label="Sound"
+                icon={
+                  selectedTrack.volume === 0 ? (
+                    <AudioMutedOutlined />
+                  ) : (
+                    <SoundOutlined />
+                  )
+                }
+                onClick={() => showPanel("track")}
+                off={locked}
+                active={
+                  selectedTrack.volume !== 1 ||
+                  selectedTrack.fadeIn > 0 ||
+                  selectedTrack.fadeOut > 0
+                }
+              />
+              <Tool
+                label="Split"
+                icon={<SplitCellsOutlined />}
+                onClick={splitTrack}
+                off={locked}
+                alwaysTappable
+              />
+              <Tool
+                label="Add audio"
+                icon={<CustomerServiceOutlined />}
+                onClick={() => {
+                  selectTrack(null);
+                  setPanel({ kind: "addaudio", owner: null });
+                }}
+                off={locked}
+              />
+              <Tool
+                label="Delete"
+                icon={<DeleteOutlined />}
+                onClick={() => {
+                  const t = selectedTrack;
+                  askDelete("Delete this sound?", t.name, () => {
+                    selectTrack(null);
+                    onTracks(
+                      (l) => l.filter((x) => x.id !== t.id),
+                      `Removed “${t.name}”`,
+                    );
+                  });
+                }}
+                off={locked}
+                danger
+              />
+            </ToolRow>
+          ) : selectedOverlay?.counter ? (
+            <ToolRow key="counter" which="overlay">
+              <Tool
+                label="Edit"
+                icon={<FieldTimeOutlined />}
+                onClick={() => showPanel("counter")}
+                off={locked}
+              />
+              <Tool
+                label="Layers"
+                icon={<LayersIcon />}
+                onClick={() => setLayersOpen(true)}
+                off={locked || layerRows.length < 2}
+              />
+              <Tool
+                label="Delete"
+                icon={<DeleteOutlined />}
+                onClick={() => {
+                  const id = selectedOverlay.id;
+                  askDelete("Delete the year counter?", "Year counter", () => {
                     selectOverlay(null);
                     onOverlays(
                       (l) => l.filter((o) => o.id !== id),
-                      "Removed a text or sticker",
+                      "Removed the year counter",
                     );
-                  },
-                );
-              }}
-              off={locked}
-              danger
-            />
-          </ToolRow>
-        ) : (
-          <div className="flex items-stretch gap-1.5">
-            <div className="min-w-0 flex-1">
-              <ToolRow key="main" which="main">
-                {toolSplit}
-                {toolTrim}
-                {toolSpeed}
-                {toolVolume}
-                {toolFilter}
-                {toolText}
-                {toolAudio}
-                {toolRename}
-                {toolDelete}
-                {toolAdd}
-              </ToolRow>
-            </div>
-            <div className="flex shrink-0 items-stretch">
-              <Tool
-                label="More"
-                icon={<AppstoreOutlined />}
-                onClick={() => setMoreOpen(true)}
-                off={false}
-                active={moreActive}
+                  });
+                }}
+                off={locked}
+                danger
               />
+            </ToolRow>
+          ) : selectedOverlay ? (
+            <ToolRow key="overlay" which="overlay">
+              <Tool
+                label="Edit"
+                icon={<FontSizeOutlined />}
+                onClick={() => showPanel("overlay")}
+                off={locked}
+              />
+              <Tool
+                label="Place"
+                icon={<SlidersOutlined />}
+                onClick={() => showPanel("place")}
+                off={locked}
+              />
+              <Tool
+                label="Motion"
+                icon={<ThunderboltOutlined />}
+                onClick={() => showPanel("motion")}
+                off={locked}
+                active={!!selectedOverlay.to}
+              />
+              <Tool
+                label="Keyframes"
+                icon={<KeyframeIcon />}
+                onClick={() => showPanel("keys")}
+                off={locked}
+                active={hasKeys(selectedOverlay.kf)}
+              />
+              <Tool
+                label="Animate"
+                icon={<RocketOutlined />}
+                onClick={() => showPanel("animate")}
+                off={locked}
+                active={!!selectedOverlay.animIn || !!selectedOverlay.animOut}
+              />
+              {selectedOverlay.kind === "text" &&
+                otherTexts(selectedOverlay).length > 0 && (
+                  <Tool
+                    label="Style all"
+                    icon={<FormatPainterOutlined />}
+                    onClick={() => setStyleAllOpen(true)}
+                    off={locked}
+                  />
+                )}
+              <Tool
+                label="Layers"
+                icon={<LayersIcon />}
+                onClick={() => setLayersOpen(true)}
+                off={locked || layerRows.length < 2}
+              />
+              <Tool
+                label="Text"
+                icon={<FontSizeOutlined />}
+                onClick={() => addOverlay("text", "")}
+                off={locked}
+              />
+              <Tool
+                label="Sticker"
+                icon={<SmileOutlined />}
+                onClick={() => {
+                  selectOverlay(null);
+                  setPanel({ kind: "stickers", owner: null });
+                }}
+                off={locked}
+              />
+              <Tool
+                label="Duplicate"
+                icon={<CopyOutlined />}
+                onClick={() => {
+                  const copy: Overlay = {
+                    ...selectedOverlay,
+                    id: uid(),
+                    x: Math.min(0.9, selectedOverlay.x + 0.06),
+                    y: Math.min(0.9, selectedOverlay.y + 0.06),
+                  };
+                  onOverlays(
+                    (l) => [...l, copy],
+                    "Duplicated a text or sticker",
+                  );
+                  selectOverlay(copy.id);
+                }}
+                off={locked}
+              />
+              <Tool
+                label="Delete"
+                icon={<DeleteOutlined />}
+                onClick={() => {
+                  const id = selectedOverlay.id;
+                  const isText = selectedOverlay.kind === "text";
+                  askDelete(
+                    isText ? "Delete this text?" : "Delete this sticker?",
+                    selectedOverlay.text.trim() ||
+                      (isText ? "(empty text)" : ""),
+                    () => {
+                      selectOverlay(null);
+                      onOverlays(
+                        (l) => l.filter((o) => o.id !== id),
+                        "Removed a text or sticker",
+                      );
+                    },
+                  );
+                }}
+                off={locked}
+                danger
+              />
+            </ToolRow>
+          ) : (
+            <div className="flex items-stretch gap-1.5">
+              <div className="min-w-0 flex-1">
+                <ToolRow key="main" which="main">
+                  {toolSplit}
+                  {toolTrim}
+                  {toolReplace}
+                  {toolKeys}
+                  {toolSpeed}
+                  {toolVolume}
+                  {toolFilter}
+                  {toolText}
+                  {toolAudio}
+                  {toolRename}
+                  {toolDelete}
+                  {toolAdd}
+                </ToolRow>
+              </div>
+              <div className="flex shrink-0 items-stretch">
+                <Tool
+                  label="More"
+                  icon={<AppstoreOutlined />}
+                  onClick={() => setMoreOpen(true)}
+                  off={false}
+                  active={moreActive}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <TemplatesSheet
         open={templatesOpen}
@@ -3693,6 +4031,8 @@ function AudioBar({
   top,
   onDrag,
   onTap,
+  kf,
+  pps,
 }: {
   track: Pick<
     AudioTrack,
@@ -3714,6 +4054,9 @@ function AudioBar({
     mode: "move" | "left" | "right",
   ) => void;
   onTap: () => void;
+  /** The layer's keyframes, and how many pixels one second takes, so the diamonds land on the right moments. */
+  kf?: KeyTracks;
+  pps: number;
 }) {
   // The part of the waveform that is used, as at most ~300 bars.
   const wave = useMemo(() => {
@@ -3797,6 +4140,7 @@ function AudioBar({
         )}
         <span className="truncate">{t.name}</span>
       </span>
+      <KeyMarks kf={kf} pps={pps} width={width} bright={sel} />
       {sel &&
         (["left", "right"] as const).map((side) => (
           <span
@@ -3820,6 +4164,43 @@ function AudioBar({
 }
 
 /** The bar for one text or sticker under the clips. A selected one can be dragged, and its ends stretched. */
+/**
+ * The keyframe diamonds along a layer's bar. `pps` is how many pixels one second takes, so a mark sits at the
+ * very moment it belongs to; `width` keeps them inside the bar when the layer has been trimmed.
+ */
+function KeyMarks({
+  kf,
+  pps,
+  width,
+  bright,
+}: {
+  kf: KeyTracks | undefined;
+  pps: number;
+  width: number;
+  bright?: boolean;
+}) {
+  const marks = keyTimes(kf);
+  if (marks.length === 0 || width < 20) return null;
+  return (
+    <span
+      className="pointer-events-none absolute inset-x-0 top-0.5 block"
+      aria-hidden
+    >
+      {marks.map((t) => (
+        <span
+          key={t}
+          className={`absolute block h-2 w-2 -translate-x-1/2 rotate-45 rounded-[1px] border ${
+            bright
+              ? "border-brand-contrast bg-brand"
+              : "border-key-mark-edge bg-key-mark"
+          }`}
+          style={{ left: Math.min(width - 5, Math.max(5, t * pps)) }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function OverlayBar({
   overlay: o,
   selected: sel,
@@ -3871,6 +4252,12 @@ function OverlayBar({
       <span className="min-w-0 truncate">
         {o.kind === "sticker" ? o.text : o.text.split("\n")[0] || "Text"}
       </span>
+      <KeyMarks
+        kf={o.kf}
+        pps={width / Math.max(0.01, o.duration)}
+        width={width}
+        bright={sel}
+      />
       {sel &&
         (["left", "right"] as const).map((side) => (
           <span

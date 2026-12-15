@@ -1,11 +1,27 @@
 import type { PlayItem, PlayPosition } from "@/lib/audio/player";
-import { NO_FX, dissolveGain, fxAt, type EdgeFx } from "@/lib/video/fx";
+import { NO_FX, clipFilterCss, dissolveGain, fxAt, type EdgeFx } from "@/lib/video/fx";
+import {
+  colourKeyed,
+  hasKeys,
+  keyAdjust,
+  keyFx,
+  keyVolume,
+  keyed,
+} from "@/lib/video/keyframes";
 import { clipSpeed } from "@/lib/clip";
 import { pipFade, pipFileTime, pipLength, pipPose } from "@/lib/video/pip";
 import { backgroundCss } from "@/lib/video/backdrop";
 import { decodeBlob } from "@/lib/audio/decode";
 import { getAudioBlob } from "@/lib/storage/file-store";
-import type { AudioTrack, ClipCrop, Pip, VideoBackground } from "@/types";
+import type {
+  AudioTrack,
+  ClipAdjust,
+  ClipCrop,
+  ClipFilter,
+  KeyTracks,
+  Pip,
+  VideoBackground,
+} from "@/types";
 
 type AudioCtor = new () => AudioContext;
 
@@ -139,7 +155,8 @@ export class VideoPlayer {
       }
       const want = pipFileTime(pip, t);
       const speed = clipSpeed(pip);
-      const loud = pip.volume * pipFade(pip, t - pip.at);
+      const r = t - pip.at;
+      const loud = keyVolume(pip.kf, r, pip.volume) * pipFade(pip, r);
       el.muted = pip.volume === 0;
       el.volume = Math.min(1, Math.max(0, loud));
       if (playing) {
@@ -178,15 +195,27 @@ export class VideoPlayer {
   private posePip(host: HTMLElement, pip: Pip, t: number, playing: boolean) {
     // The one being edited stays fully visible while paused, so it can be seen and placed.
     const still = !playing && host.dataset.still === "true";
-    const { alpha, pose } = still
-      ? { alpha: 1, pose: pipPose(pip, t, true).pose }
-      : pipPose(pip, t);
+    const posed = pipPose(pip, t, still);
+    const { pose, spin } = posed;
+    const alpha = still ? 1 : posed.alpha;
     host.style.opacity = alpha < 0.999 ? String(alpha) : "";
     const box = host.closest<HTMLElement>("[data-pip-frame]");
+    const moved =
+      pose &&
+      (pose.scale !== 1 || pose.dx !== 0 || pose.dy !== 0 || spin !== 0);
     host.style.transform =
-      pose && box && (pose.scale !== 1 || pose.dx !== 0 || pose.dy !== 0)
-        ? `translate(${pose.dx * box.clientWidth}px, ${pose.dy * box.clientHeight}px) scale(${pose.scale})`
+      moved && box
+        ? `translate(${pose.dx * box.clientWidth}px, ${pose.dy * box.clientHeight}px) scale(${pose.scale}) rotate(${spin}deg)`
         : "";
+    if (colourKeyed(pip.kf)) {
+      const look = host.querySelector<HTMLElement>("[data-pip-look]");
+      if (look)
+        look.style.filter =
+          clipFilterCss({
+            filter: pip.filter,
+            adjust: keyAdjust(pip.kf, t - pip.at, pip.adjust),
+          }) || "";
+    }
   }
 
   /** Puts the windows right again after something about them changed on screen. */
@@ -282,7 +311,7 @@ export class VideoPlayer {
         clipPath: `inset(${c.y * 100}% ${(1 - c.x - c.w) * 100}% ${(1 - c.y - c.h) * 100}% ${c.x * 100}%${roundOf(c, l.aspect)})`,
         transformOrigin: `${cx}% ${cy}%`,
         filter: l.filter ?? "",
-        transform: `translate(calc(-${cx}% + ${fx.dx * 100}cqw), -${cy}%) scale(${fx.scale}) scaleX(${l.flip ? -1 : 1}) rotate(${turn}deg)`,
+        transform: `translate(calc(-${cx}% + ${fx.dx * 100}cqw), calc(-${cy}% + ${(fx.dy ?? 0) * 100}cqh)) scale(${fx.scale}) scaleX(${l.flip ? -1 : 1}) rotate(${turn + (fx.spin ?? 0)}deg)`,
       });
       return;
     }
@@ -297,11 +326,39 @@ export class VideoPlayer {
       objectFit: l?.fill ? "cover" : "contain",
       filter: l?.filter ?? "",
       // The transition moves and scales the picture on screen, after it has been turned.
-      transform: `translate(calc(-50% + ${fx.dx * 100}cqw), -50%) scale(${fx.scale}) scaleX(${l?.flip ? -1 : 1}) rotate(${turn}deg)`,
+      transform: `translate(calc(-50% + ${fx.dx * 100}cqw), calc(-50% + ${(fx.dy ?? 0) * 100}cqh)) scale(${fx.scale}) scaleX(${l?.flip ? -1 : 1}) rotate(${turn + (fx.spin ?? 0)}deg)`,
     });
   }
 
   /** Changes the look of the picture on screen right now (for sliders that are being dragged). */
+  /**
+   * Shows a clip's keyframes at one moment while they are being set, without playing. `r` is seconds from the
+   * start of the clip.
+   */
+  previewKeys(
+    kf: KeyTracks | undefined,
+    r: number,
+    colour?: { filter?: ClipFilter; adjust?: ClipAdjust },
+  ) {
+    const el = this.els[this.cur];
+    if (!el) return;
+    const was = this.shown.get(el)?.look;
+    const fx = keyFx(NO_FX, kf, r);
+    el.style.opacity = String(fx.alpha);
+    const look =
+      was && colour && colourKeyed(kf)
+        ? {
+            ...was,
+            filter:
+              clipFilterCss({
+                filter: colour.filter,
+                adjust: keyAdjust(kf, r, colour.adjust),
+              }) || undefined,
+          }
+        : was;
+    this.look(el, look, fx);
+  }
+
   relook(l: Look) {
     const el = this.els[this.cur];
     if (el) this.look(el, l, this.shown.get(el)?.fx ?? NO_FX);
@@ -524,12 +581,27 @@ export class VideoPlayer {
         return v;
       };
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(at0(o0), when);
-      if (fi > 0 && o0 < fi)
-        gain.gain.linearRampToValueAtTime(vol, when + fi - o0);
-      if (fo > 0) {
-        if (o0 < len - fo) gain.gain.setValueAtTime(vol, when + len - fo - o0);
-        gain.gain.linearRampToValueAtTime(0, when + len - o0);
+      if (keyed(t.kf, "volume")) {
+        // Keyframed loudness: the whole shape is handed to the sound engine, sampled often enough to be smooth.
+        const span = len - o0;
+        const n = Math.max(2, Math.min(4096, Math.round(span * 40)));
+        const curve = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const o = o0 + (span * i) / (n - 1);
+          let v = Math.max(0, keyVolume(t.kf, o, t.volume));
+          if (fi > 0) v *= Math.min(1, o / fi);
+          if (fo > 0) v *= Math.min(1, (len - o) / fo);
+          curve[i] = v;
+        }
+        gain.gain.setValueCurveAtTime(curve, when, span);
+      } else {
+        gain.gain.setValueAtTime(at0(o0), when);
+        if (fi > 0 && o0 < fi)
+          gain.gain.linearRampToValueAtTime(vol, when + fi - o0);
+        if (fo > 0) {
+          if (o0 < len - fo) gain.gain.setValueAtTime(vol, when + len - fo - o0);
+          gain.gain.linearRampToValueAtTime(0, when + len - o0);
+        }
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -597,7 +669,9 @@ export class VideoPlayer {
     const length = Math.max(0.01, (item.end - item.start) / sp);
     const fadeIn = Math.min(item.fadeIn, length / 2);
     const fadeOut = Math.min(item.fadeOut, length / 2);
-    let v = item.volume;
+    // A keyframed loudness takes the place of the clip's own setting; the fades still apply on top.
+    const r = (t - item.start) / sp;
+    let v = keyVolume(item.kf, r, item.volume);
     if (fadeIn > 0)
       v *= Math.min(1, Math.max(0, (t - item.start) / sp / fadeIn));
     if (fadeOut > 0)
@@ -623,17 +697,39 @@ export class VideoPlayer {
     look?: Look,
     /** Inside a cross-dissolve: the clip that is going out (still under the picture, which is only partly there). */
     under?: { fileId: string; at: number; look?: Look; alpha: number },
+    /** The clip's keyframes and how far the playhead is into it, so a still picture shows them too. */
+    keys?: {
+      kf?: KeyTracks;
+      r: number;
+      filter?: ClipFilter;
+      adjust?: ClipAdjust;
+    },
   ): Promise<void> {
     this.stop();
     const run = ++this.run;
     this.ensure();
     this.place();
     const el = this.els[this.cur];
-    this.look(el, look);
+    const fx = keys ? keyFx(NO_FX, keys.kf, keys.r) : NO_FX;
+    const shown =
+      keys && look && colourKeyed(keys.kf)
+        ? {
+            ...look,
+            filter:
+              clipFilterCss({
+                filter: keys.filter,
+                adjust: keyAdjust(keys.kf, keys.r, keys.adjust),
+              }) || undefined,
+          }
+        : look;
+    this.look(el, shown, fx);
     this.rate(el, 1);
     await this.load(el, fileId, at).catch(() => {});
     if (!under) {
-      if (run === this.run) this.show(el);
+      if (run === this.run) {
+        this.show(el);
+        if (fx.alpha < 1) el.style.opacity = String(fx.alpha);
+      }
       return;
     }
     const back = this.els[1 - this.cur];
@@ -643,7 +739,7 @@ export class VideoPlayer {
     if (run !== this.run) return;
     back.style.opacity = "1";
     back.style.zIndex = "1";
-    el.style.opacity = String(under.alpha);
+    el.style.opacity = String(under.alpha * fx.alpha);
     el.style.zIndex = "2";
   }
 
@@ -715,9 +811,22 @@ export class VideoPlayer {
     const sp = item.speed ?? 1;
     const r = (el.currentTime - item.start) / sp;
     const length = (item.end - item.start) / sp;
-    const fx = fxAt(item, r, length);
+    const fx = keyFx(fxAt(item, r, length), item.kf, r);
     el.style.opacity = String(fx.alpha);
-    this.look(el, this.shown.get(el)?.look, fx);
+    const was = this.shown.get(el)?.look;
+    // A keyframed colour has to be worked out again for this very moment.
+    const look =
+      was && colourKeyed(item.kf)
+        ? {
+            ...was,
+            filter:
+              clipFilterCss({
+                filter: item.filterId,
+                adjust: keyAdjust(item.kf, r, item.adjust),
+              }) || undefined,
+          }
+        : was;
+    this.look(el, look, fx);
   }
 
   /** Every screen frame: puts the transition effect on the picture that is playing. */
@@ -736,7 +845,8 @@ export class VideoPlayer {
         item.fxOut ||
         item.dissolveIn ||
         item.fadeIn > 0 ||
-        item.fadeOut > 0)
+        item.fadeOut > 0 ||
+        hasKeys(item.kf))
     )
       this.styleFx(el, item);
     const ghost = this.ghost;

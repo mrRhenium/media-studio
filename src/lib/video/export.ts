@@ -1,5 +1,11 @@
 import { counterFont, drawCounter } from "@/lib/video/counter";
 import { pipFileTime, pipLength, pipPose, pipShape } from "@/lib/video/pip";
+import {
+  colourKeyed,
+  keyAdjust,
+  keyFx,
+  keyVolume,
+} from "@/lib/video/keyframes";
 import { canvasBlend } from "@/lib/video/blend";
 import { paintBackdrop } from "@/lib/video/backdrop";
 import { stackOf } from "@/lib/video/layers";
@@ -21,7 +27,6 @@ import {
   getFirstEncodableVideoCodec,
 } from "mediabunny";
 import {
-  clipGain,
   clipLength,
   clipSpeed,
   shownSize,
@@ -265,7 +270,7 @@ async function prepareTracks(
         const i1 = Math.min(a.length - 1, i + 1);
         const f = pos - i;
         const time = o / SAMPLE_RATE;
-        let g = Math.max(0, t.volume) * declick(time, len);
+        let g = Math.max(0, keyVolume(t.kf, time, t.volume)) * declick(time, len);
         if (fi > 0) g *= Math.min(1, time / fi);
         if (fo > 0) g *= Math.min(1, (len - time) / fo);
         const k = j - from;
@@ -550,13 +555,15 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       length: number;
       sink: CanvasSink;
       /** Draws one decoded picture of the clip onto the output canvas, with a transition's effect on it. */
-      paint: (picture: CanvasImageSource, fx: EdgeFx) => void;
+      paint: (picture: CanvasImageSource, fx: EdgeFx, r: number) => void;
     }
     const openDraw = async (clip: Clip): Promise<ClipDraw> => {
       const speed = clipSpeed(clip);
       const length = clipLength(clip);
       const css = clipFilterCss(clip);
       const fxParams = clipFx(clip);
+      // A keyframed colour changes every frame, so the look is worked out again each time instead of once here.
+      const liveColour = colourKeyed(clip.kf);
       let scratch: OffscreenCanvas | null = null;
       // Blurred bars: a small copy of the picture, blown up (smoothly) behind it and darkened.
       const BACK_W = 64;
@@ -602,17 +609,22 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         height: readH,
         fit: "fill",
       });
-      const paint = (shot: CanvasImageSource, fx: EdgeFx) => {
+      const paint = (shot: CanvasImageSource, fx: EdgeFx, r: number) => {
         let picture = shot;
         let from = cut;
-        if (css && !nativeFilter) {
+        const look = liveColour
+          ? { filter: clip.filter, adjust: keyAdjust(clip.kf, r, clip.adjust) }
+          : null;
+        const nowCss = look ? clipFilterCss(look) : css;
+        const nowParams = look ? clipFx(look) : fxParams;
+        if (nowCss && !nativeFilter) {
           scratch ??= new OffscreenCanvas(drawW, drawH);
           const sg = scratch.getContext("2d", { willReadFrequently: true });
           if (sg) {
             sg.drawImage(picture, ...cut, 0, 0, drawW, drawH);
             from = [0, 0, drawW, drawH];
             const px = sg.getImageData(0, 0, drawW, drawH);
-            applyFxToPixels(px.data, fxParams);
+            applyFxToPixels(px.data, nowParams);
             sg.putImageData(px, 0, 0);
             picture = scratch;
           }
@@ -653,10 +665,13 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         }
         g.save();
         g.globalAlpha = fx.alpha;
-        g.translate(width / 2 + fx.dx * width, height / 2);
+        g.translate(
+          width / 2 + fx.dx * width,
+          height / 2 + (fx.dy ?? 0) * height,
+        );
         g.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
-        g.rotate((turn * Math.PI) / 180);
-        if (css && nativeFilter) g.filter = css;
+        g.rotate(((turn + (fx.spin ?? 0)) * Math.PI) / 180);
+        if (nowCss && nativeFilter) g.filter = nowCss;
         if (clip.crop?.round) {
           // Rounded crop: only the inside of the rounded box is drawn.
           g.beginPath();
@@ -705,16 +720,20 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
         const rel = into / speed;
         const ts = offset + rel;
         if (rel < dissolved - 1e-6 || ts <= last) continue;
-        const fx = fxAt(
-          { ...edges, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
+        const fx = keyFx(
+          fxAt(
+            { ...edges, fadeIn: clip.fadeIn, fadeOut: clip.fadeOut },
+            rel,
+            length,
+          ),
+          clip.kf,
           rel,
-          length,
         );
         if (!paintBackdrop(g, width, height, opts.background)) {
           g.fillStyle = "#000";
           g.fillRect(0, 0, width, height);
         }
-        draw.paint(frame.canvas as CanvasImageSource, fx);
+        draw.paint(frame.canvas as CanvasImageSource, fx, rel);
         if (upcoming && rel >= length - overlap - 1e-6) {
           upcomingDraw ??= await openDraw(upcoming);
           const relNext = rel - (length - overlap);
@@ -724,15 +743,20 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           if (shot)
             upcomingDraw.paint(
               shot.canvas as CanvasImageSource,
-              fxAt(
-                {
-                  ...upcomingEdges,
-                  fadeIn: upcoming.fadeIn,
-                  fadeOut: upcoming.fadeOut,
-                },
+              keyFx(
+                fxAt(
+                  {
+                    ...upcomingEdges,
+                    fadeIn: upcoming.fadeIn,
+                    fadeOut: upcoming.fadeOut,
+                  },
+                  relNext,
+                  upcomingDraw.length,
+                ),
+                upcoming.kf,
                 relNext,
-                upcomingDraw.length,
               ),
+              relNext,
             );
         }
         // Videos, pictures, texts and stickers on top, from the back to the front (the same order as on screen).
@@ -773,7 +797,11 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             if (!shot) continue;
             src = shot.canvas as CanvasImageSource;
           }
-          const css = clipFilterCss(pip);
+          // A keyframed colour is worked out for this very moment; otherwise it is the pip's own setting.
+          const pipLook = colourKeyed(pip.kf)
+            ? { filter: pip.filter, adjust: keyAdjust(pip.kf, ts - pip.at, pip.adjust) }
+            : pip;
+          const css = clipFilterCss(pipLook);
           const tint = css && !nativeFilter;
           if (
             (pip.chroma || reader.cut || tint) &&
@@ -803,14 +831,14 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
               if (pip.chroma || tint) {
                 const px = sg.getImageData(0, 0, reader.w, reader.h);
                 if (pip.chroma) applyChromaKey(px.data, pip.chroma);
-                if (tint) applyFxToPixels(px.data, clipFx(pip));
+                if (tint) applyFxToPixels(px.data, clipFx(pipLook));
                 sg.putImageData(px, 0, 0);
               }
               src = reader.scratch;
             }
           }
           // Its fade and its way in or out, the same as in the preview.
-          const { alpha, pose } = pipPose(pip, ts);
+          const { alpha, pose, spin } = pipPose(pip, ts);
           g.save();
           g.globalAlpha = pip.opacity * alpha;
           g.globalCompositeOperation = canvasBlend(pip.blend);
@@ -819,7 +847,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             (pip.y + pose.dy) * height,
           );
           g.scale(pose.scale * (pip.flip ? -1 : 1), pose.scale);
-          g.rotate(((pip.rotate ?? 0) * Math.PI) / 180);
+          g.rotate((((pip.rotate ?? 0) + spin) * Math.PI) / 180);
           if (css && nativeFilter) g.filter = css;
           const left = -reader.w / 2;
           const top = -reader.h / 2;
@@ -874,6 +902,7 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
             speed: p.speed,
             fadeIn: p.fadeIn ?? 0,
             fadeOut: p.fadeOut ?? 0,
+            kf: p.kf,
             optional: true,
           })),
       ],
@@ -922,7 +951,11 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const fadeIn = Math.min(clip.fadeIn, length / 2);
       const fadeOut = Math.min(clip.fadeOut, length / 2);
       const gainAt = (t: number) => {
-        let v = clipGain(clip) * declick(t, length);
+        // A keyframed loudness takes the place of the clip's own setting ("even out volume" still applies).
+        let v =
+          keyVolume(clip.kf, t, clip.volume) *
+          (clip.gain ?? 1) *
+          declick(t, length);
         if (fadeIn > 0) v *= Math.min(1, t / fadeIn);
         if (fadeOut > 0) v *= Math.min(1, (length - t) / fadeOut);
         // In a dissolve this clip comes in (or goes out) while the other one goes out (or comes in).

@@ -205,6 +205,15 @@ export default function EditorClient({
   const [busyPip, setBusyPip] = useState<{ id: string; label: string } | null>(
     null,
   );
+  /** Which layer the next picked file replaces, set just before the picker is opened. */
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceTarget = useRef<{ kind: "clip" | "pip"; id: string } | null>(
+    null,
+  );
+  const askReplace = (kind: "clip" | "pip", id: string) => {
+    replaceTarget.current = { kind, id };
+    replaceInput.current?.click();
+  };
   const [pending, setPending] = useState<File[]>([]);
   const [lowSpace, setLowSpace] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -1089,6 +1098,150 @@ export default function EditorClient({
     }
   };
 
+  /**
+   * Swaps the footage of a clip or of a video / picture on top for another file, keeping everything that was
+   * set on it: where it sits, how long it shows, its colour, crop, keyframes and the rest. The old file is left
+   * alone, so Undo puts it straight back.
+   */
+  const replaceMedia = async (
+    target: { kind: "clip" | "pip"; id: string },
+    file: File,
+  ) => {
+    const current = getLatest();
+    if (!current || busy.current) return;
+    busy.current = true;
+    player.stop();
+    setImporting({ index: 1, total: 1, name: file.name, title: "Replacing…" });
+    try {
+      const video =
+        process.env.NEXT_PUBLIC_ENABLE_VIDEO === "true" // written out in full so the build can drop this when off
+          ? await import("@/lib/video/import")
+          : null;
+      if (!video) throw new Error("Replacing needs the video editor.");
+      const photo = video.isImageFile(file);
+      if (!photo && !video.isVideoFile(file))
+        throw new ImportError(
+          "unsupported",
+          file.name,
+          `"${file.name}" isn't a video or a photo. Pick an MP4, MOV or WebM video, or a JPG or PNG photo.`,
+        );
+
+      if (target.kind === "clip") {
+        // A photo on the main line is kept as a short silent video, the same as when one is added.
+        const res = photo
+          ? await addPhoto(file, current.id)
+          : await video.importVideoFile(file, current.id, {
+              limits: currentLimits(),
+              currentTotalSeconds: 0,
+            });
+        const fresh = res.clip;
+        await commit(
+          (p) => ({
+            ...p,
+            clips: p.clips.map((c) => {
+              if (c.id !== target.id) return c;
+              // The clip keeps the stretch it was showing, as far as the new file reaches.
+              const want = Math.max(0.1, c.end - c.start);
+              return {
+                ...c,
+                fileId: fresh.fileId,
+                name: fresh.name,
+                sourceDuration: fresh.sourceDuration,
+                width: fresh.width,
+                height: fresh.height,
+                still: fresh.still,
+                start: 0,
+                end: Math.min(want, fresh.sourceDuration),
+                crop: undefined,
+              };
+            }),
+          }),
+          `Replaced “${fresh.name}”`,
+          { immediate: true },
+        );
+        void requestPersistence();
+        return;
+      }
+
+      const was = current.pips?.find((x) => x.id === target.id);
+      if (!was) return;
+      if (photo) {
+        const img = await video.importImageFile(file, current.id);
+        await commit(
+          (p) => ({
+            ...p,
+            pips: p.pips?.map((x) =>
+              x.id === target.id
+                ? {
+                    ...x,
+                    fileId: img.meta.id,
+                    name: img.name,
+                    kind: "image" as const,
+                    sourceDuration: IMAGE_PIP_MAX_SECONDS,
+                    start: 0,
+                    end: Math.max(0.1, was.end - was.start),
+                    aspect: img.width / img.height,
+                    volume: 0,
+                    crop: undefined,
+                    chroma: undefined,
+                  }
+                : x,
+            ),
+          }),
+          `Replaced “${img.name}”`,
+          { immediate: true },
+        );
+        void requestPersistence();
+        return;
+      }
+      const res = await video.importVideoFile(file, current.id, {
+        limits: currentLimits(),
+        currentTotalSeconds: 0,
+      });
+      const c = res.clip;
+      await commit(
+        (p) => ({
+          ...p,
+          pips: p.pips?.map((x) =>
+            x.id === target.id
+              ? {
+                  ...x,
+                  fileId: res.meta.id,
+                  name: c.name,
+                  kind: undefined,
+                  sourceDuration: c.sourceDuration,
+                  start: 0,
+                  end: Math.min(
+                    Math.max(0.1, was.end - was.start),
+                    c.sourceDuration,
+                  ),
+                  aspect: c.width && c.height ? c.width / c.height : x.aspect,
+                  volume: x.kind === "image" ? 1 : x.volume,
+                  crop: undefined,
+                  chroma: undefined,
+                }
+              : x,
+          ),
+        }),
+        `Replaced “${c.name}”`,
+        { immediate: true },
+      );
+      void requestPersistence();
+    } catch (err) {
+      if (err instanceof ImportError && err.code === "no_space")
+        setLowSpace(true);
+      else
+        message.error(
+          err instanceof ImportError
+            ? err.message
+            : `Couldn't replace with "${file.name}".`,
+        );
+    } finally {
+      setImporting(null);
+      busy.current = false;
+    }
+  };
+
   /** Adds a music file or a voice-over recording at `at` seconds. Returns the new track's id, or null if it failed. */
   const addTrack = async (
     file: File,
@@ -1837,7 +1990,9 @@ export default function EditorClient({
 
       <main
         className={`mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 sm:px-6 ${
-          videoWs ? "min-h-0 gap-2 pb-0 pt-2" : "gap-3 pb-36 pt-3"
+          videoWs
+            ? "min-h-0 gap-2 pb-0 pt-2"
+            : `gap-3 pt-3 ${clips.length === 0 ? "pb-5" : "pb-36"}`
         }`}
       >
         {damaged && (
@@ -1991,21 +2146,64 @@ export default function EditorClient({
             type="button"
             onClick={() => fileInput.current?.click()}
             disabled={!!importing}
-            className={`mt-2 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 text-center text-fg ${
+            className={`mt-1 flex flex-1 cursor-pointer flex-col items-center justify-center gap-6 rounded-2xl border-2 border-dashed px-5 py-10 text-center text-fg ${
               dropActive ? "border-brand bg-brand/10" : "border-line bg-soft"
-            } cursor-pointer`}
+            }`}
           >
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-empty-icon leading-3xl text-brand-contrast">
-              {isVideo ? <VideoCameraOutlined /> : <CustomerServiceOutlined />}
+            {isVideo ? (
+              // A small picture of the editor itself — a stage with a timeline under it — so it is plain at a
+              // glance what this screen is for, before a single clip has been added.
+              <span className="block w-full max-w-[18rem]">
+                <span className="relative block aspect-video w-full overflow-hidden rounded-xl bg-sample-stage">
+                  <span className="absolute inset-0 grid place-items-center">
+                    <span className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-display-xs text-brand-contrast">
+                      <VideoCameraOutlined />
+                    </span>
+                  </span>
+                </span>
+                <span className="mt-1.5 flex w-full gap-1">
+                  <span className="h-6 flex-[3] rounded-md bg-fg/15" />
+                  <span className="h-6 flex-[2] rounded-md bg-fg/15" />
+                  <span className="h-6 flex-[4] rounded-md bg-fg/15" />
+                </span>
+                <span className="mt-1 flex w-full gap-1">
+                  <span className="h-3 flex-[5] rounded bg-brand/25" />
+                  <span className="h-3 flex-[3] rounded bg-fg/10" />
+                </span>
+              </span>
+            ) : (
+              <span className="grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-empty-icon leading-3xl text-brand-contrast">
+                <CustomerServiceOutlined />
+              </span>
+            )}
+            <span className="flex flex-col items-center gap-1.5">
+              <span className="text-empty-title leading-xl font-bold">
+                {isVideo ? "Add videos or photos" : "Add your audio"}
+              </span>
+              <span className="max-w-xs text-message leading-sm text-muted">
+                {isVideo
+                  ? "Tap to choose videos and photos from your phone. Pick several at once, then trim, add text and music, and save them as one video."
+                  : "Tap to choose songs, voice notes or ringtones. You can pick several at once, and videos too (we keep only the sound)."}
+              </span>
             </span>
-            <span className="text-empty-title leading-xl font-bold">
-              {isVideo ? "Add videos or photos" : "Add your audio"}
-            </span>
-            <span className="max-w-xs text-message leading-sm text-muted">
-              {isVideo
-                ? "Tap to choose videos and photos from your phone. You can pick several at once, add music, then save them as one video."
-                : "Tap to choose songs, voice notes or ringtones. You can pick several at once, and videos too (we keep only the sound)."}
-            </span>
+            {isVideo && (
+              <span className="flex flex-wrap items-center justify-center gap-1.5">
+                {[
+                  "Trim & split",
+                  "Text",
+                  "Music",
+                  "Keyframes",
+                  "Effects",
+                ].map((f) => (
+                  <span
+                    key={f}
+                    className="rounded-full border border-line bg-surface px-2.5 py-1 text-badge font-semibold text-muted"
+                  >
+                    {f}
+                  </span>
+                ))}
+              </span>
+            )}
           </button>
         ) : videoWs && videoPlayer ? (
           <VideoWorkspace
@@ -2040,6 +2238,7 @@ export default function EditorClient({
             onFreeze={freezeClipAt}
             onFreezePip={freezePipAt}
             onCutOutPip={cutOutPip}
+            onReplace={askReplace}
             busyPip={busyPip}
             onRamp={rampClip}
             onSilences={cutSilences}
@@ -2200,7 +2399,7 @@ export default function EditorClient({
         )}
       </main>
 
-      {!videoWs && (
+      {!videoWs && clips.length > 0 && (
         <div
           className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-header backdrop-blur-md"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -2271,6 +2470,20 @@ export default function EditorClient({
           </div>
         </div>
       )}
+
+      <input
+        ref={replaceInput}
+        type="file"
+        accept={`${VIDEO_ACCEPT_ATTR},${IMAGE_ACCEPT_ATTR}`}
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          const target = replaceTarget.current;
+          replaceTarget.current = null;
+          if (file && target) void replaceMedia(target, file);
+        }}
+      />
 
       <input
         ref={fileInput}

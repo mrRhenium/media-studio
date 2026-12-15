@@ -96,6 +96,217 @@ const nunito = localFont({
   display: "swap",
   preload: false,
 });
+const montserrat = localFont({
+  src: [
+    { path: "../fonts/montserrat-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/montserrat-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-montserrat",
+  display: "swap",
+  preload: false,
+});
+const oswald = localFont({
+  src: [
+    { path: "../fonts/oswald-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/oswald-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-oswald",
+  display: "swap",
+  preload: false,
+});
+const lato = localFont({
+  src: [
+    { path: "../fonts/lato-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/lato-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-lato",
+  display: "swap",
+  preload: false,
+});
+const raleway = localFont({
+  src: [
+    { path: "../fonts/raleway-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/raleway-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-raleway",
+  display: "swap",
+  preload: false,
+});
+const rubik = localFont({
+  src: [
+    { path: "../fonts/rubik-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/rubik-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-rubik",
+  display: "swap",
+  preload: false,
+});
+const josefinSans = localFont({
+  src: [
+    { path: "../fonts/josefin-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/josefin-sans-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-josefin-sans",
+  display: "swap",
+  preload: false,
+});
+const comfortaa = localFont({
+  src: [
+    { path: "../fonts/comfortaa-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/comfortaa-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-comfortaa",
+  display: "swap",
+  preload: false,
+});
+const anton = localFont({
+  src: [
+    { path: "../fonts/anton-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-anton",
+  display: "swap",
+  preload: false,
+});
+const archivoBlack = localFont({
+  src: [
+    { path: "../fonts/archivo-black-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-archivo-black",
+  display: "swap",
+  preload: false,
+});
+const merriweather = localFont({
+  src: [
+    { path: "../fonts/merriweather-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/merriweather-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-merriweather",
+  display: "swap",
+  preload: false,
+});
+const lora = localFont({
+  src: [
+    { path: "../fonts/lora-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/lora-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-lora",
+  display: "swap",
+  preload: false,
+});
+const abrilFatface = localFont({
+  src: [
+    { path: "../fonts/abril-fatface-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-abril-fatface",
+  display: "swap",
+  preload: false,
+});
+const lobster = localFont({
+  src: [
+    { path: "../fonts/lobster-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-lobster",
+  display: "swap",
+  preload: false,
+});
+const bungee = localFont({
+  src: [
+    { path: "../fonts/bungee-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-bungee",
+  display: "swap",
+  preload: false,
+});
+const alfaSlab = localFont({
+  src: [
+    { path: "../fonts/alfa-slab-one-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-alfa-slab-one",
+  display: "swap",
+  preload: false,
+});
+const luckiestGuy = localFont({
+  src: [
+    { path: "../fonts/luckiest-guy-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-luckiest-guy",
+  display: "swap",
+  preload: false,
+});
+const permanentMarker = localFont({
+  src: [
+    { path: "../fonts/permanent-marker-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-permanent-marker",
+  display: "swap",
+  preload: false,
+});
+const bangers = localFont({
+  src: [
+    { path: "../fonts/bangers-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-bangers",
+  display: "swap",
+  preload: false,
+});
+const shrikhand = localFont({
+  src: [
+    { path: "../fonts/shrikhand-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-shrikhand",
+  display: "swap",
+  preload: false,
+});
+const titanOne = localFont({
+  src: [
+    { path: "../fonts/titan-one-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-titan-one",
+  display: "swap",
+  preload: false,
+});
+const dancingScript = localFont({
+  src: [
+    { path: "../fonts/dancing-script-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/dancing-script-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-dancing-script",
+  display: "swap",
+  preload: false,
+});
+const satisfy = localFont({
+  src: [
+    { path: "../fonts/satisfy-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-satisfy",
+  display: "swap",
+  preload: false,
+});
+const indieFlower = localFont({
+  src: [
+    { path: "../fonts/indie-flower-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-indie-flower",
+  display: "swap",
+  preload: false,
+});
+const greatVibes = localFont({
+  src: [
+    { path: "../fonts/great-vibes-latin-400-normal.woff2", weight: "400", style: "normal" },
+  ],
+  variable: "--font-great-vibes",
+  display: "swap",
+  preload: false,
+});
+const courierPrime = localFont({
+  src: [
+    { path: "../fonts/courier-prime-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/courier-prime-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-courier-prime",
+  display: "swap",
+  preload: false,
+});
 const textFonts = [
   nunito,
   poppins,
@@ -104,6 +315,31 @@ const textFonts = [
   pacifico,
   caveat,
   spaceMono,
+  montserrat,
+  oswald,
+  lato,
+  raleway,
+  rubik,
+  josefinSans,
+  comfortaa,
+  anton,
+  archivoBlack,
+  merriweather,
+  lora,
+  abrilFatface,
+  lobster,
+  bungee,
+  alfaSlab,
+  luckiestGuy,
+  permanentMarker,
+  bangers,
+  shrikhand,
+  titanOne,
+  dancingScript,
+  satisfy,
+  indieFlower,
+  greatVibes,
+  courierPrime,
 ];
 
 export const metadata: Metadata = {

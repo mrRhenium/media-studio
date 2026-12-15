@@ -1,10 +1,11 @@
 import { overlapAfter } from "@/lib/clip";
+import { KEY_EASES, keyEase } from "@/lib/video/ease";
+import { hasKeys, keyPose } from "@/lib/video/keyframes";
 import type {
   Clip,
   ClipTransition,
   DissolveEase,
   FilterId,
-  KeyEase,
   Overlay,
   OverlayAnim,
   OverlayEnd,
@@ -258,6 +259,10 @@ export interface EdgeFx {
   scale: number;
   /** Sideways move, as a share of the picture's width. */
   dx: number;
+  /** Up-and-down move, as a share of the picture's height (keyframes only; a transition leaves it at 0). */
+  dy?: number;
+  /** Extra turn in degrees, on top of the clip's quarter turns (keyframes only). */
+  spin?: number;
 }
 
 export const NO_FX: EdgeFx = { alpha: 1, scale: 1, dx: 0 };
@@ -392,6 +397,22 @@ export const TEXT_COLORS = [
   "#ff6bd6",
 ];
 
+/**
+ * The largest a text or sticker may be made: fifteen times the width of the picture, so a single letter can
+ * fill the frame and run far off both edges.
+ */
+export const MAX_TEXT_SIZE = 15;
+/** The largest a video or picture on top may be made. */
+export const MAX_LAYER_SIZE = 5;
+/**
+ * How far past the edge of the picture a text, sticker or window may be dragged or placed, as a share of the
+ * picture's width and height. Half a picture each way, so something can sit almost entirely off screen and be
+ * brought in by a movement.
+ */
+export const OFF_FRAME = 0.5;
+/** Keeps a place within that limit. */
+export const clampPlace = (v: number) =>
+  Math.min(1 + OFF_FRAME, Math.max(-OFF_FRAME, v));
 export const DEFAULT_TEXT_SIZE = 0.07;
 export const DEFAULT_STICKER_SIZE = 0.16;
 export const MIN_OVERLAY_SECONDS = 0.3;
@@ -443,23 +464,6 @@ export const ANIMS: Array<{ id: OverlayAnim; label: string; text?: boolean }> =
 const easeInOut = (p: number) =>
   p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
 
-/** The curves a keyframe can be arrived on, for the Motion panel. */
-export const KEY_EASES: Array<{ id: KeyEase; label: string }> = [
-  { id: "linear", label: "Even" },
-  { id: "in", label: "Slow start" },
-  { id: "out", label: "Slow end" },
-  { id: "smooth", label: "Both" },
-];
-
-/** Cubic easing: a stronger, more film-like curve than the squared one a dissolve uses. */
-const keyEase = (p: number, e: KeyEase) => {
-  const k = Math.min(1, Math.max(0, p));
-  if (e === "in") return k * k * k;
-  if (e === "out") return 1 - Math.pow(1 - k, 3);
-  if (e === "smooth")
-    return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(2 - 2 * k, 3) / 2;
-  return k;
-};
 const outBack = (p: number) => {
   const c = 1.9;
   return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2);
@@ -541,7 +545,21 @@ export function overlayAt(o: Overlay, t: number, still = false): Overlay {
       opacity: mix(a.opacity, b.opacity),
     };
   }
-  if (still || (!o.animIn && !o.animOut)) return out;
+  // Keyframes sit on top of the older start-to-end move: a shift, a size, a turn and a see-through-ness.
+  const k = hasKeys(o.kf) ? keyPose(o.kf, t - o.start, out.opacity ?? 1) : null;
+  if (k)
+    out = {
+      ...out,
+      x: out.x + k.dx,
+      y: out.y + k.dy,
+      size: out.size * k.scale,
+      opacity: k.alpha,
+    };
+  const spin = k?.rotate ?? 0;
+  if (still || (!o.animIn && !o.animOut))
+    return spin
+      ? { ...out, pose: { scale: 1, dx: 0, dy: 0, reveal: 1, spin } }
+      : out;
   const isText = o.kind === "text";
   const span = Math.min(ANIM_SECONDS, length / 3);
   // Typing has its own time (in: the whole stay; out: a steady pace); every other animation keeps its short one.
@@ -563,7 +581,11 @@ export function overlayAt(o: Overlay, t: number, still = false): Overlay {
     pose = r.pose;
     alpha = r.alpha;
   } else return out;
-  return { ...out, opacity: (out.opacity ?? 1) * alpha, pose };
+  return {
+    ...out,
+    opacity: (out.opacity ?? 1) * alpha,
+    pose: spin ? { ...pose, spin: (pose.spin ?? 0) + spin } : pose,
+  };
 }
 
 /* ------------------------------- green screen ------------------------------- */
@@ -676,6 +698,131 @@ export const TEXT_FONTS: Array<{
     id: "mono",
     label: "Mono",
     family: 'spaceMono, "Space Mono", Menlo, Consolas, monospace',
+  },
+  {
+    id: "montserrat",
+    label: "Montserrat",
+    family: 'montserrat, "Segoe UI", sans-serif',
+  },
+  {
+    id: "oswald",
+    label: "Oswald",
+    family: 'oswald, "Arial Narrow", sans-serif',
+  },
+  {
+    id: "lato",
+    label: "Lato",
+    family: 'lato, "Segoe UI", sans-serif',
+  },
+  {
+    id: "raleway",
+    label: "Raleway",
+    family: 'raleway, "Segoe UI", sans-serif',
+  },
+  {
+    id: "rubik",
+    label: "Rubik",
+    family: 'rubik, "Segoe UI", sans-serif',
+  },
+  {
+    id: "josefin",
+    label: "Josefin",
+    family: 'josefinSans, "Century Gothic", sans-serif',
+  },
+  {
+    id: "comfortaa",
+    label: "Comfortaa",
+    family: 'comfortaa, "Trebuchet MS", sans-serif',
+  },
+  {
+    id: "anton",
+    label: "Anton",
+    family: 'anton, Impact, sans-serif',
+  },
+  {
+    id: "archivo",
+    label: "Archivo",
+    family: 'archivoBlack, Impact, sans-serif',
+  },
+  {
+    id: "merriweather",
+    label: "Merriweather",
+    family: 'merriweather, Georgia, serif',
+  },
+  {
+    id: "lora",
+    label: "Lora",
+    family: 'lora, Georgia, serif',
+  },
+  {
+    id: "abril",
+    label: "Abril",
+    family: 'abrilFatface, Georgia, serif',
+  },
+  {
+    id: "lobster",
+    label: "Lobster",
+    family: 'lobster, cursive',
+  },
+  {
+    id: "bungee",
+    label: "Bungee",
+    family: 'bungee, Impact, sans-serif',
+  },
+  {
+    id: "alfaslab",
+    label: "Alfa Slab",
+    family: 'alfaSlab, Georgia, serif',
+  },
+  {
+    id: "luckiest",
+    label: "Luckiest",
+    family: 'luckiestGuy, Impact, cursive',
+  },
+  {
+    id: "marker",
+    label: "Marker",
+    family: 'permanentMarker, cursive',
+  },
+  {
+    id: "bangers",
+    label: "Bangers",
+    family: 'bangers, Impact, cursive',
+  },
+  {
+    id: "shrikhand",
+    label: "Shrikhand",
+    family: 'shrikhand, Georgia, serif',
+  },
+  {
+    id: "titan",
+    label: "Titan",
+    family: 'titanOne, Impact, cursive',
+  },
+  {
+    id: "dancing",
+    label: "Dancing",
+    family: 'dancingScript, "Brush Script MT", cursive',
+  },
+  {
+    id: "satisfy",
+    label: "Satisfy",
+    family: 'satisfy, cursive',
+  },
+  {
+    id: "indie",
+    label: "Indie",
+    family: 'indieFlower, cursive',
+  },
+  {
+    id: "greatvibes",
+    label: "Great Vibes",
+    family: 'greatVibes, cursive',
+  },
+  {
+    id: "courier",
+    label: "Courier",
+    family: 'courierPrime, Courier, monospace',
   },
 ];
 
@@ -836,6 +983,7 @@ export function drawOverlay(
   if (pose) {
     g.translate(pose.dx * W, pose.dy * H);
     g.scale(pose.scale, pose.scale);
+    if (pose.spin) g.rotate((pose.spin * Math.PI) / 180);
   }
   g.globalAlpha = o.opacity ?? 1;
   g.textAlign = "center";
@@ -915,3 +1063,6 @@ export function drawOverlay(
   shown.forEach((l, i) => g.fillText(l, at(i), top + i * lh));
   g.restore();
 }
+
+// Kept here as well, because the panels have always reached for them through this module.
+export { KEY_EASES, keyEase };

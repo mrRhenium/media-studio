@@ -11,6 +11,8 @@ import {
   StopOutlined,
   VerticalAlignTopOutlined,
   ZoomInOutlined,
+  StepBackwardOutlined,
+  StepForwardOutlined,
   AlignLeftOutlined,
   AlignRightOutlined,
   AudioMutedOutlined,
@@ -98,6 +100,10 @@ import {
   DEFAULT_STICKER_SIZE,
   DEFAULT_STROKE_WIDTH,
   DEFAULT_TEXT_SIZE,
+  MAX_LAYER_SIZE,
+  MAX_TEXT_SIZE,
+  OFF_FRAME,
+  clampPlace,
   DEFAULT_DISSOLVE,
   DEFAULT_TRANSITION,
   DISSOLVE_EASES,
@@ -119,6 +125,23 @@ import {
   overlayAt,
   textLook,
 } from "@/lib/video/fx";
+import {
+  KEY_EPSILON,
+  SHAPE_PROPS,
+  clearKeyProp,
+  dropKeysAt,
+  easeOfKeysAt,
+  easeKeysAt,
+  keyAt,
+  keyNear,
+  keyProp,
+  keyTimes,
+  keyed,
+  nextKeyTime,
+  prevKeyTime,
+  putKey,
+  putKeys,
+} from "@/lib/video/keyframes";
 import type {
   AudioTrack,
   ChromaKey,
@@ -134,6 +157,8 @@ import type {
   Pip,
   VideoBackground,
   VideoRatio,
+  KeyProp,
+  KeyTracks,
 } from "@/types";
 
 const SPEED_CHIPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
@@ -1048,6 +1073,13 @@ export function OverlayPanel({
 }) {
   const isText = overlay.kind === "text";
   const [tab, setTab] = useState<TextTab>("look");
+  // The row of tabs slides, so the chosen one is brought into sight when it sits off the edge.
+  const tabBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabBar.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [tab]);
   const [draft, setDraft] = useState<Partial<Overlay>>({});
   const latest = useRef({ draft, onCommit });
   useEffect(() => {
@@ -1094,7 +1126,7 @@ export function OverlayPanel({
       <Slider
         className="player-slider !my-1.5"
         min={isText ? 0.03 : 0.06}
-        max={isText ? 0.2 : 0.5}
+        max={MAX_TEXT_SIZE}
         step={0.005}
         value={cur.size}
         tooltip={{ open: false }}
@@ -1153,12 +1185,18 @@ export function OverlayPanel({
             }}
             rows={1}
             maxLength={120}
-            autoFocus
+            // Left unfocused on purpose: opening the panel must not throw the phone's keyboard up over the
+            // picture and the tabs. The user taps the box when they want to type.
             placeholder="Type here"
             aria-label="Text"
             className="max-h-24 w-full resize-none rounded-lg border border-line bg-surface px-3 py-2 text-ui text-fg outline-none focus:border-brand focus:ring-2 focus:ring-brand/25"
           />
-          <div role="tablist" className="flex gap-1 rounded-xl bg-fg/5 p-1">
+          {/* Each tab is only as wide as its word, and the row slides: eight equal boxes crowded the long ones. */}
+          <div
+            ref={tabBar}
+            role="tablist"
+            className="-mx-0.5 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {TEXT_TABS.map((t) => (
               <button
                 key={t.id}
@@ -1166,14 +1204,13 @@ export function OverlayPanel({
                 role="tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`h-8 min-w-0 flex-1 cursor-pointer rounded-lg border-0 px-1 text-button-sm font-semibold ${
+                // Every tab keeps a border, see-through when it is not the chosen one, so picking one never
+                // shifts the row by a pixel.
+                className={`h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-xl border px-3.5 text-button-sm font-bold transition-colors ${
                   tab === t.id
-                    ? "bg-surface text-brand-text"
-                    : "bg-transparent text-muted"
+                    ? "border-brand/35 bg-brand/10 text-brand-text"
+                    : "border-transparent bg-transparent text-muted hover:bg-fg/5 hover:text-fg"
                 }`}
-                style={{
-                  boxShadow: tab === t.id ? "var(--shadow-card)" : "none",
-                }}
               >
                 {t.label}
               </button>
@@ -2285,9 +2322,7 @@ export function VoicePanel({
  * How far outside the picture a text or sticker may sit: half a frame each way. A slide-in has to start right
  * outside the edge, not on it, or the words are already half read before they move.
  */
-export const OFF_SCREEN = 0.5;
-const clampPlace = (v: number) =>
-  Math.min(1 + OFF_SCREEN, Math.max(-OFF_SCREEN, v));
+export const OFF_SCREEN = OFF_FRAME;
 
 /** A ready-made movement. `rest` is where the text should be at rest; the preset works out the other end. */
 interface MotionPreset {
@@ -2609,7 +2644,7 @@ export function MotionPanel({
   const target: OverlayEnd | undefined =
     at === "start" ? first : at === "end" ? last : keys[at];
   const [preset, setPreset] = useState<string | null>(null);
-  const range = sizeRange ?? (isText ? [0.03, 0.2] : [0.06, 0.5]);
+  const range = sizeRange ?? [isText ? 0.03 : 0.06, MAX_TEXT_SIZE];
   const pick = (p: MotionPreset) => {
     // The look it has when it is at rest: the last keyframe if it already moves, else its own values.
     const rest = { ...(last ?? first) };
@@ -2973,17 +3008,27 @@ export function PipPanel({
       onClose={onClose}
     >
       <Cards>
-        {line("Left–right", `${Math.round(cur.x * 100)}`, 0, 1, cur.x, (n) =>
-          set({ x: n }),
+        {line(
+          "Left–right",
+          `${Math.round(cur.x * 100)}`,
+          -OFF_FRAME,
+          1 + OFF_FRAME,
+          cur.x,
+          (n) => set({ x: n }),
         )}
-        {line("Up–down", `${Math.round(cur.y * 100)}`, 0, 1, cur.y, (n) =>
-          set({ y: n }),
+        {line(
+          "Up–down",
+          `${Math.round(cur.y * 100)}`,
+          -OFF_FRAME,
+          1 + OFF_FRAME,
+          cur.y,
+          (n) => set({ y: n }),
         )}
         {line(
           "Size",
           `${Math.round(cur.width * 100)}%`,
           0.1,
-          1,
+          MAX_LAYER_SIZE,
           cur.width,
           (n) => set({ width: n }),
         )}
@@ -3375,6 +3420,396 @@ export function RatioPanel({
           })}
         </div>
       </div>
+    </Panel>
+  );
+}
+
+/** A small diamond, the mark every cutting app uses for a keyframe. Filled when there is one. */
+function Diamond({
+  on,
+  dim,
+  danger,
+}: {
+  on: boolean;
+  dim?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={`block h-2.5 w-2.5 rotate-45 rounded-[1px] border ${
+        danger
+          ? "border-danger bg-danger"
+          : on
+            ? "border-brand bg-brand"
+            : dim
+              ? "border-fg/40 bg-transparent"
+              : "border-fg/60 bg-transparent"
+      }`}
+    />
+  );
+}
+
+/** Steps the playhead to the keyframe before or after it; greyed out when there is none that way. */
+function KeyStep({
+  to,
+  onSeek,
+  label,
+  children,
+}: {
+  to: number | null;
+  onSeek: (r: number) => void;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={to === null}
+      onClick={() => to !== null && onSeek(to)}
+      aria-label={label}
+      className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border border-line bg-soft text-tool-icon text-fg transition-colors hover:bg-fg/5 disabled:cursor-default disabled:opacity-35"
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Keyframes, layer by layer. Every slider here writes a keyframe at the playhead rather than changing the
+ * layer's own setting — that is what the other panels are for — so a property either holds still at its setting
+ * or is driven by the marks on its bar.
+ */
+export function KeyframePanel({
+  kf,
+  length,
+  time,
+  props,
+  base,
+  title = "Keyframes",
+  subtitle = "Set a value, move the playhead, set another",
+  onLive,
+  onCommit,
+  onSeek,
+  onClose,
+}: {
+  kf: KeyTracks | undefined;
+  /** How long the layer runs, in seconds. */
+  length: number;
+  /** Where the playhead is, in seconds from the start of the layer. */
+  time: number;
+  /** The properties this layer can have keyframes on. */
+  props: KeyProp[];
+  /** The layer's own settings, used wherever a property has no keyframes yet. */
+  base?: Partial<Record<KeyProp, number>>;
+  title?: string;
+  subtitle?: string;
+  onLive: (kf: KeyTracks | undefined) => void;
+  onCommit: (kf: KeyTracks | undefined, label: string) => void;
+  /** Moves the playhead to `r` seconds into the layer. */
+  onSeek: (r: number) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<KeyTracks | undefined>(kf);
+  // The panel owns the keyframes while it is open; the layer's own copy is caught up on every change.
+  const cur = draft;
+  const at = Math.min(Math.max(0, time), Math.max(0, length));
+  const here = keyNear(cur, at);
+  const marks = keyTimes(cur);
+  const valueOf = (p: KeyProp) =>
+    keyAt(cur, p, at, base?.[p] ?? keyProp(p).neutral);
+
+  const put = (next: KeyTracks | undefined, label: string, live = false) => {
+    setDraft(next);
+    onLive(next);
+    if (!live) onCommit(next, label);
+  };
+
+  const show = (p: KeyProp, v: number) => {
+    const info = keyProp(p);
+    if (info.percent) return `${Math.round(v * 100)}%`;
+    if (info.degrees) return `${Math.round(v)}°`;
+    if (info.colour) {
+      const n = Math.round(v * 100);
+      return n > 0 ? `+${n}` : `${n}`;
+    }
+    return v.toFixed(2);
+  };
+
+  /** The diamond in the header: sets a keyframe on every property at once, or takes this moment away. */
+  const toggleAll = () => {
+    if (here !== null) {
+      put(dropKeysAt(cur, here), "Removed a keyframe");
+      return;
+    }
+    const keyedNow = props.filter((p) => keyed(cur, p));
+    // The first tap sets only what places the picture; colour and loudness wait until their own row is tapped,
+    // so a layer does not quietly gather nine flat lists it never needed.
+    const shape = props.filter((p) => SHAPE_PROPS.includes(p));
+    const write =
+      keyedNow.length > 0 ? keyedNow : shape.length > 0 ? shape : props;
+    const values: Partial<Record<KeyProp, number>> = {};
+    for (const p of write) values[p] = valueOf(p);
+    put(putKeys(cur, at, values), "Added a keyframe");
+  };
+
+  const ease = easeOfKeysAt(cur, here ?? -1);
+
+  return (
+    <Panel
+      title={title}
+      icon={<Diamond on />}
+      subtitle={subtitle}
+      value={marks.length > 0 ? `${marks.length}` : undefined}
+      canReset={!!cur}
+      onReset={() => put(undefined, "Cleared the keyframes")}
+      onClose={onClose}
+    >
+      {/* Step between the marks, and put one here or take it away. */}
+      <div className="flex items-center gap-2">
+        <KeyStep
+          to={prevKeyTime(cur, at)}
+          onSeek={onSeek}
+          label="Previous keyframe"
+        >
+          <StepBackwardOutlined />
+        </KeyStep>
+        <button
+          type="button"
+          onClick={toggleAll}
+          aria-label={
+            here !== null ? "Remove this keyframe" : "Add a keyframe here"
+          }
+          className={`flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border text-button-sm font-bold transition-colors ${
+            here !== null
+              ? "border-danger/35 bg-danger/10 text-danger"
+              : "border-brand/35 bg-brand/10 text-brand-text"
+          }`}
+        >
+          <Diamond on={here === null} danger={here !== null} />
+          {here !== null ? "Remove keyframe" : "Add keyframe"}
+        </button>
+        <KeyStep
+          to={nextKeyTime(cur, at)}
+          onSeek={onSeek}
+          label="Next keyframe"
+        >
+          <StepForwardOutlined />
+        </KeyStep>
+      </div>
+
+      {/* The marks themselves, on a strip the length of the layer: tap one to jump to it. The marks are kept
+          clear of the two ends, so one at the very start or finish is still whole and still tappable. */}
+      <div className="relative h-9 rounded-xl border border-line bg-soft px-3.5">
+        <span className="pointer-events-none absolute inset-x-3.5 top-1/2 h-px -translate-y-1/2 rounded-full bg-fg/10" />
+        <span className="pointer-events-none absolute inset-x-3.5 inset-y-0">
+          <span
+            className="absolute top-1.5 h-6 w-0.5 -translate-x-1/2 rounded-full bg-brand"
+            style={{ left: `${(at / Math.max(0.01, length)) * 100}%` }}
+          />
+        </span>
+        <span className="absolute inset-x-3.5 inset-y-0 block">
+          {marks.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => onSeek(t)}
+              aria-label={`Keyframe at ${t.toFixed(1)} seconds`}
+              className="absolute top-1/2 grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent"
+              style={{ left: `${(t / Math.max(0.01, length)) * 100}%` }}
+            >
+              <Diamond on={Math.abs(t - at) < KEY_EPSILON} dim />
+            </button>
+          ))}
+        </span>
+        {marks.length === 0 && (
+          <span className="pointer-events-none absolute inset-0 grid place-items-center text-hint text-muted">
+            No keyframes yet
+          </span>
+        )}
+      </div>
+
+      <Cards>
+        {props.map((p) => {
+          const info = keyProp(p);
+          const v = valueOf(p);
+          const on = keyed(cur, p);
+          return (
+            <Row key={p} label={info.label} value={show(p, v)}>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    put(
+                      keyNear({ [p]: cur?.[p] }, at) !== null
+                        ? (clearKeyProp(cur, p) ?? undefined)
+                        : putKey(cur, p, at, v),
+                      on
+                        ? `Keyframed ${info.label.toLowerCase()}`
+                        : "Added a keyframe",
+                    )
+                  }
+                  aria-label={`Keyframe ${info.label.toLowerCase()} here`}
+                  className={`grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-colors ${
+                    on ? "bg-brand/15" : "bg-fg/5 hover:bg-fg/10"
+                  }`}
+                >
+                  <Diamond on={on} dim={!on} />
+                </button>
+                <Slider
+                  className="player-slider !my-1.5 min-w-0 flex-1"
+                  min={info.min}
+                  max={info.max}
+                  step={info.step}
+                  value={v}
+                  tooltip={{ open: false }}
+                  onChange={(nv: number) =>
+                    put(putKey(cur, p, at, nv), "", true)
+                  }
+                  onChangeComplete={(nv: number) =>
+                    put(
+                      putKey(cur, p, at, nv),
+                      `Keyframed ${info.label.toLowerCase()}`,
+                    )
+                  }
+                  aria-label={info.label}
+                />
+              </div>
+            </Row>
+          );
+        })}
+      </Cards>
+
+      {/* How the picture arrives at the keyframe under the playhead. */}
+      {here !== null && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-field-label font-medium text-muted">
+            How it arrives here
+          </span>
+          <div className="flex gap-1.5 overflow-x-auto">
+            {KEY_EASES.map((e) => (
+              <Choice
+                key={e.id}
+                on={ease === e.id}
+                onClick={() =>
+                  put(easeKeysAt(cur, here, e.id), `Curve: ${e.label}`)
+                }
+              >
+                {e.label}
+              </Choice>
+            ))}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Where a text or sticker sits on the picture, and how big and how see-through it is — the same panel a video
+ * or picture on top gets, by its numbers rather than by dragging it around the preview.
+ */
+export function PlacePanel({
+  overlay,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  overlay: Overlay;
+  onLive: (patch: Partial<Overlay>) => void;
+  onCommit: (patch: Partial<Overlay>) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<Partial<Overlay>>({});
+  const latest = useRef({ draft, onCommit });
+  useEffect(() => {
+    latest.current = { draft, onCommit };
+  });
+  // Closing the panel saves what was changed, as one undo step.
+  useEffect(
+    () => () => {
+      const { draft: d, onCommit: save } = latest.current;
+      if (Object.keys(d).length > 0) save(d);
+    },
+    [],
+  );
+  const set = (patch: Partial<Overlay>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    onLive(patch);
+  };
+  const cur = { ...overlay, ...draft };
+  const isText = overlay.kind === "text";
+  const [lo, hi] = [isText ? 0.03 : 0.06, MAX_TEXT_SIZE];
+  const home = {
+    x: 0.5,
+    y: 0.5,
+    size: isText ? DEFAULT_TEXT_SIZE : DEFAULT_STICKER_SIZE,
+    opacity: 1,
+  };
+  const line = (
+    label: string,
+    value: string,
+    min: number,
+    max: number,
+    v: number,
+    on: (n: number) => void,
+  ) => (
+    <Row label={label} value={value}>
+      <Slider
+        className="player-slider !my-1.5"
+        min={min}
+        max={max}
+        step={0.005}
+        value={v}
+        tooltip={{ open: false }}
+        onChange={on}
+        aria-label={label}
+      />
+    </Row>
+  );
+  return (
+    <Panel
+      title={isText ? "Place the text" : "Place the sticker"}
+      icon={<BlockOutlined />}
+      subtitle="Set where it sits, its size and how see-through it is"
+      canReset={
+        cur.x !== home.x ||
+        cur.y !== home.y ||
+        cur.size !== home.size ||
+        (cur.opacity ?? 1) !== 1
+      }
+      onReset={() => set(home)}
+      onClose={onClose}
+    >
+      <Cards>
+        {line(
+          "Left–right",
+          `${Math.round(cur.x * 100)}`,
+          -OFF_FRAME,
+          1 + OFF_FRAME,
+          cur.x,
+          (n) => set({ x: n }),
+        )}
+        {line(
+          "Up–down",
+          `${Math.round(cur.y * 100)}`,
+          -OFF_FRAME,
+          1 + OFF_FRAME,
+          cur.y,
+          (n) => set({ y: n }),
+        )}
+        {line("Size", `${Math.round(cur.size * 100)}%`, lo, hi, cur.size, (n) =>
+          set({ size: n }),
+        )}
+        {line(
+          "Opacity",
+          `${Math.round((cur.opacity ?? 1) * 100)}%`,
+          0.1,
+          1,
+          cur.opacity ?? 1,
+          (n) => set({ opacity: n }),
+        )}
+      </Cards>
     </Panel>
   );
 }
