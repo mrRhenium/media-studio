@@ -11,6 +11,7 @@ import {
   StopOutlined,
   VerticalAlignTopOutlined,
   ZoomInOutlined,
+  MinusOutlined,
   StepBackwardOutlined,
   StepForwardOutlined,
   AlignLeftOutlined,
@@ -322,27 +323,34 @@ function Row({
   label,
   value,
   disabled,
+  lead,
   children,
 }: {
   label: string;
   value: string;
   disabled?: boolean;
+  /** Something small before the label, such as the keyframe diamond. */
+  lead?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div
-      className="flex min-w-0 flex-col rounded-xl border border-line bg-surface px-3 pb-0.5 pt-2"
+      className="flex min-h-[4.25rem] min-w-0 flex-col justify-between rounded-xl border border-line bg-surface px-2 pb-3 pt-1.5"
       style={{ opacity: disabled ? 0.45 : 1 }}
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-card-meta font-medium text-muted">
-          {label}
+      {/* Pushed into the two top corners, out of the way of the track below. */}
+      <div className="flex items-center justify-between gap-2 leading-tight">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {lead}
+          <span className="truncate text-badge-sm font-medium text-muted">
+            {label}
+          </span>
         </span>
-        <span className="shrink-0 text-card-meta font-bold tabular-nums text-fg">
+        <span className="shrink-0 text-badge-sm font-bold tabular-nums text-fg">
           {value}
         </span>
       </div>
-      <div className="px-1">{children}</div>
+      <div className="px-0.5">{children}</div>
     </div>
   );
 }
@@ -352,6 +360,59 @@ function Cards({ children }: { children: ReactNode }) {
   return (
     <div className="grid grid-cols-2 gap-2.5 [&>*:last-child:nth-child(odd)]:col-span-2">
       {children}
+    </div>
+  );
+}
+
+/**
+ * A slider with a minus and a plus either side, each nudging it by one step of whatever the row shows. The
+ * sliders themselves are hard to land on an exact number with a thumb, and the buttons give that back.
+ */
+function Stepped({
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  children,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  /** One tap's worth: the amount that moves the number shown on the row by one. */
+  step: number;
+  onChange: (v: number) => void;
+  children: ReactNode;
+}) {
+  // Added up in whole steps and rounded, so a long press never drifts off the step by a fraction.
+  const go = (dir: 1 | -1) => {
+    const next = Math.min(max, Math.max(min, value + dir * step));
+    onChange(Number(next.toFixed(6)));
+  };
+  // Light and round, so the track keeps the weight of the row and the two buttons read as helpers beside it.
+  const tile =
+    "grid h-6.5 w-6.5 shrink-0 cursor-pointer place-items-center rounded-full border border-line bg-surface text-badge-sm text-muted transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand-text active:bg-brand/20 disabled:cursor-default disabled:border-line disabled:bg-transparent disabled:text-muted disabled:opacity-35";
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <button
+        type="button"
+        onClick={() => go(-1)}
+        disabled={value <= min + 1e-6}
+        aria-label="Less"
+        className={tile}
+      >
+        <MinusOutlined />
+      </button>
+      <div className="min-w-0 flex-1">{children}</div>
+      <button
+        type="button"
+        onClick={() => go(1)}
+        disabled={value >= max - 1e-6}
+        aria-label="More"
+        className={tile}
+      >
+        <PlusOutlined />
+      </button>
     </div>
   );
 }
@@ -434,17 +495,25 @@ export function SpeedPanel({
         ))}
       </div>
       <Scale lo="0.25×" hi="4×">
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={0}
           max={1}
-          step={0.005}
+          step={0.01}
           value={toPos(value)}
-          tooltip={{ open: false }}
           onChange={(p) => setValue(fromPos(p))}
-          onChangeComplete={(p) => set(fromPos(p))}
-          aria-label="Speed"
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={0}
+            max={1}
+            step={0.005}
+            value={toPos(value)}
+            tooltip={{ open: false }}
+            onChange={(p) => setValue(fromPos(p))}
+            onChangeComplete={(p) => set(fromPos(p))}
+            aria-label="Speed"
+          />
+        </Stepped>
       </Scale>
     </Panel>
   );
@@ -496,17 +565,25 @@ export function VolumePanel({
           </button>
         }
       >
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={0}
           max={MAX_VOLUME}
           step={0.01}
           value={value}
-          tooltip={{ open: false }}
           onChange={(v) => setValue(v)}
-          onChangeComplete={(v) => set(v)}
-          aria-label="Volume"
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={0}
+            max={MAX_VOLUME}
+            step={0.01}
+            value={value}
+            tooltip={{ open: false }}
+            onChange={(v) => setValue(v)}
+            onChangeComplete={(v) => set(v)}
+            aria-label="Volume"
+          />
+        </Stepped>
       </Scale>
     </Panel>
   );
@@ -560,17 +637,25 @@ export function DurationPanel({
         ))}
       </div>
       <Row label="Length" value={`${seconds.toFixed(1)}s`}>
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={MIN_PHOTO_SECONDS}
           max={MAX_PHOTO_SECONDS}
-          step={0.5}
+          step={0.1}
           value={seconds}
-          tooltip={{ open: false }}
           onChange={(v) => setSeconds(v)}
-          onChangeComplete={set}
-          aria-label="Photo length"
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={MIN_PHOTO_SECONDS}
+            max={MAX_PHOTO_SECONDS}
+            step={0.5}
+            value={seconds}
+            tooltip={{ open: false }}
+            onChange={(v) => setSeconds(v)}
+            onChangeComplete={set}
+            aria-label="Photo length"
+          />
+        </Stepped>
       </Row>
       {toMusic !== undefined && (
         <button
@@ -608,17 +693,19 @@ export function FadePanel({
     done: (n: number) => void,
   ) => (
     <Row label={label} value={text(v)}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={0}
-        max={max}
-        step={0.1}
-        value={v}
-        tooltip={{ open: false }}
-        onChange={set}
-        onChangeComplete={done}
-        aria-label={label}
-      />
+      <Stepped min={0} max={max} step={0.1} value={v} onChange={set}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={max}
+          step={0.1}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={set}
+          onChangeComplete={done}
+          aria-label={label}
+        />
+      </Stepped>
     </Row>
   );
   return (
@@ -723,21 +810,32 @@ export function FilterPanel({
         value={`${Math.round(strength * 100)}%`}
         disabled={id === "none"}
       >
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={0}
           max={1}
           step={0.01}
           value={strength}
-          disabled={id === "none"}
-          tooltip={{ open: false }}
           onChange={(v) => {
             setStrength(v);
             onLive(make(id, v));
           }}
-          onChangeComplete={(v) => onChange(make(id, v))}
-          aria-label="Filter strength"
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={0}
+            max={1}
+            step={0.01}
+            value={strength}
+            disabled={id === "none"}
+            tooltip={{ open: false }}
+            onChange={(v) => {
+              setStrength(v);
+              onLive(make(id, v));
+            }}
+            onChangeComplete={(v) => onChange(make(id, v))}
+            aria-label="Filter strength"
+          />
+        </Stepped>
       </Row>
     </Panel>
   );
@@ -756,21 +854,24 @@ function Bipolar({
   label: string;
 }) {
   return (
-    <div className="relative">
-      <span className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg/30" />
-      <Slider
-        className="player-slider !my-1.5"
-        min={-1}
-        max={1}
-        step={0.01}
-        value={value}
-        styles={{ track: { display: "none" } }}
-        tooltip={{ open: false }}
-        onChange={onChange}
-        onChangeComplete={onDone}
-        aria-label={label}
-      />
-    </div>
+    // The tick marking the middle belongs over the track alone, not over the row with its two buttons.
+    <Stepped min={-1} max={1} step={0.01} value={value} onChange={onChange}>
+      <div className="relative">
+        <span className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg/30" />
+        <Slider
+          className="player-slider !my-1.5"
+          min={-1}
+          max={1}
+          step={0.01}
+          value={value}
+          styles={{ track: { display: "none" } }}
+          tooltip={{ open: false }}
+          onChange={onChange}
+          onChangeComplete={onDone}
+          aria-label={label}
+        />
+      </div>
+    </Stepped>
   );
 }
 
@@ -901,18 +1002,26 @@ export function TransitionPanel({
         value={`${duration.toFixed(1)}s`}
         disabled={type === "none"}
       >
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={dissolve ? MIN_DISSOLVE : MIN_TRANSITION}
           max={dissolve ? MAX_DISSOLVE : MAX_TRANSITION}
           step={0.1}
           value={duration}
-          disabled={type === "none"}
-          tooltip={{ open: false }}
           onChange={(v) => setDuration(v)}
-          onChangeComplete={(v) => onChange(make(type, v, ease))}
-          aria-label={dissolve ? "Dissolve overlap" : "Transition length"}
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={dissolve ? MIN_DISSOLVE : MIN_TRANSITION}
+            max={dissolve ? MAX_DISSOLVE : MAX_TRANSITION}
+            step={0.1}
+            value={duration}
+            disabled={type === "none"}
+            tooltip={{ open: false }}
+            onChange={(v) => setDuration(v)}
+            onChangeComplete={(v) => onChange(make(type, v, ease))}
+            aria-label={dissolve ? "Dissolve overlap" : "Transition length"}
+          />
+        </Stepped>
       </Row>
       {dissolve && (
         <div className="grid grid-cols-4 gap-1.5">
@@ -1123,30 +1232,46 @@ export function OverlayPanel({
   };
   const sizeRow = (
     <Row label="Size" value={`${Math.round(cur.size * 100)}`}>
-      <Slider
-        className="player-slider !my-1.5"
+      <Stepped
         min={isText ? 0.03 : 0.06}
         max={MAX_TEXT_SIZE}
-        step={0.005}
+        step={0.01}
         value={cur.size}
-        tooltip={{ open: false }}
         onChange={(v) => set({ size: v })}
-        aria-label="Size"
-      />
+      >
+        <Slider
+          className="player-slider !my-1.5"
+          min={isText ? 0.03 : 0.06}
+          max={MAX_TEXT_SIZE}
+          step={0.005}
+          value={cur.size}
+          tooltip={{ open: false }}
+          onChange={(v) => set({ size: v })}
+          aria-label="Size"
+        />
+      </Stepped>
     </Row>
   );
   const opacityRow = (
     <Row label="Opacity" value={`${Math.round(look.opacity * 100)}%`}>
-      <Slider
-        className="player-slider !my-1.5"
+      <Stepped
         min={0.1}
         max={1}
         step={0.01}
         value={look.opacity}
-        tooltip={{ open: false }}
         onChange={(v) => set({ opacity: v >= 0.995 ? undefined : v })}
-        aria-label="Opacity"
-      />
+      >
+        <Slider
+          className="player-slider !my-1.5"
+          min={0.1}
+          max={1}
+          step={0.01}
+          value={look.opacity}
+          tooltip={{ open: false }}
+          onChange={(v) => set({ opacity: v >= 0.995 ? undefined : v })}
+          aria-label="Opacity"
+        />
+      </Stepped>
     </Row>
   );
   return (
@@ -1352,16 +1477,24 @@ export function OverlayPanel({
                       : `${Math.round(look.strokeWidth * 100)}`
                   }
                 >
-                  <Slider
-                    className="player-slider !my-1.5"
+                  <Stepped
                     min={0}
                     max={MAX_STROKE_WIDTH}
                     step={0.01}
                     value={look.strokeWidth}
-                    tooltip={{ open: false }}
                     onChange={(v) => set({ strokeWidth: v })}
-                    aria-label="Stroke width"
-                  />
+                  >
+                    <Slider
+                      className="player-slider !my-1.5"
+                      min={0}
+                      max={MAX_STROKE_WIDTH}
+                      step={0.01}
+                      value={look.strokeWidth}
+                      tooltip={{ open: false }}
+                      onChange={(v) => set({ strokeWidth: v })}
+                      aria-label="Stroke width"
+                    />
+                  </Stepped>
                 </Row>
               </>
             )}
@@ -1400,14 +1533,11 @@ export function OverlayPanel({
                         : "Off"
                     }
                   >
-                    <Slider
-                      className="player-slider !my-1.5"
+                    <Stepped
                       min={min}
                       max={max}
                       step={0.01}
-                      disabled={!cur.shadow}
                       value={cur.shadow?.[key] ?? 0}
-                      tooltip={{ open: false }}
                       onChange={(v) =>
                         set({
                           shadow: {
@@ -1416,8 +1546,26 @@ export function OverlayPanel({
                           },
                         })
                       }
-                      aria-label={`Shadow ${label.toLowerCase()}`}
-                    />
+                    >
+                      <Slider
+                        className="player-slider !my-1.5"
+                        min={min}
+                        max={max}
+                        step={0.01}
+                        disabled={!cur.shadow}
+                        value={cur.shadow?.[key] ?? 0}
+                        tooltip={{ open: false }}
+                        onChange={(v) =>
+                          set({
+                            shadow: {
+                              ...(cur.shadow ?? DEFAULT_SHADOW),
+                              [key]: v,
+                            },
+                          })
+                        }
+                        aria-label={`Shadow ${label.toLowerCase()}`}
+                      />
+                    </Stepped>
                   </Row>
                 ))}
                 <Row
@@ -1429,14 +1577,11 @@ export function OverlayPanel({
                       : "Off"
                   }
                 >
-                  <Slider
-                    className="player-slider !my-1.5"
+                  <Stepped
                     min={0.1}
                     max={1}
                     step={0.01}
-                    disabled={!cur.shadow}
                     value={cur.shadow?.opacity ?? 1}
-                    tooltip={{ open: false }}
                     onChange={(v) =>
                       set({
                         shadow: {
@@ -1445,8 +1590,26 @@ export function OverlayPanel({
                         },
                       })
                     }
-                    aria-label="Shadow strength"
-                  />
+                  >
+                    <Slider
+                      className="player-slider !my-1.5"
+                      min={0.1}
+                      max={1}
+                      step={0.01}
+                      disabled={!cur.shadow}
+                      value={cur.shadow?.opacity ?? 1}
+                      tooltip={{ open: false }}
+                      onChange={(v) =>
+                        set({
+                          shadow: {
+                            ...(cur.shadow ?? DEFAULT_SHADOW),
+                            opacity: v,
+                          },
+                        })
+                      }
+                      aria-label="Shadow strength"
+                    />
+                  </Stepped>
                 </Row>
               </>
             )}
@@ -1466,17 +1629,25 @@ export function OverlayPanel({
                   value={`${Math.round(look.boxOpacity * 100)}%`}
                   disabled={!cur.box}
                 >
-                  <Slider
-                    className="player-slider !my-1.5"
+                  <Stepped
                     min={0.1}
                     max={1}
                     step={0.01}
                     value={look.boxOpacity}
-                    disabled={!cur.box}
-                    tooltip={{ open: false }}
                     onChange={(v) => set({ boxOpacity: v })}
-                    aria-label="Box opacity"
-                  />
+                  >
+                    <Slider
+                      className="player-slider !my-1.5"
+                      min={0.1}
+                      max={1}
+                      step={0.01}
+                      value={look.boxOpacity}
+                      disabled={!cur.box}
+                      tooltip={{ open: false }}
+                      onChange={(v) => set({ boxOpacity: v })}
+                      aria-label="Box opacity"
+                    />
+                  </Stepped>
                 </Row>
               </>
             )}
@@ -1611,17 +1782,19 @@ export function TrackPanel({
     step: number,
   ) => (
     <Row label={label} value={value}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={0}
-        max={hi}
-        step={step}
-        value={v}
-        tooltip={{ open: false }}
-        onChange={set}
-        onChangeComplete={done}
-        aria-label={label}
-      />
+      <Stepped min={0} max={hi} step={step} value={v} onChange={set}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={hi}
+          step={step}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={set}
+          onChangeComplete={done}
+          aria-label={label}
+        />
+      </Stepped>
     </Row>
   );
   return (
@@ -2743,16 +2916,18 @@ export function MotionPanel({
     on: (n: number) => void,
   ) => (
     <Row label={label} value={value}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={min}
-        max={max}
-        step={0.005}
-        value={v}
-        tooltip={{ open: false }}
-        onChange={on}
-        aria-label={`Keyframe: ${label}`}
-      />
+      <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={min}
+          max={max}
+          step={0.005}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={on}
+          aria-label={`Keyframe: ${label}`}
+        />
+      </Stepped>
     </Row>
   );
   const tile = (
@@ -2972,16 +3147,18 @@ export function PipPanel({
     on: (n: number) => void,
   ) => (
     <Row label={label} value={value}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={min}
-        max={max}
-        step={0.005}
-        value={v}
-        tooltip={{ open: false }}
-        onChange={on}
-        aria-label={label}
-      />
+      <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={min}
+          max={max}
+          step={0.005}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={on}
+          aria-label={label}
+        />
+      </Stepped>
     </Row>
   );
   const image = pip.kind === "image";
@@ -3156,20 +3333,31 @@ export function BlendPanel({
         ))}
       </div>
       <Row label="Strength" value={`${Math.round(opacity * 100)}%`}>
-        <Slider
-          className="player-slider !my-1.5"
+        <Stepped
           min={0.1}
           max={1}
           step={0.01}
           value={opacity}
-          tooltip={{ open: false }}
           onChange={(n: number) => {
             setOpacity(n);
             onLive({ opacity: n });
           }}
-          onChangeComplete={(n: number) => onCommit({ opacity: n })}
-          aria-label="Strength"
-        />
+        >
+          <Slider
+            className="player-slider !my-1.5"
+            min={0.1}
+            max={1}
+            step={0.01}
+            value={opacity}
+            tooltip={{ open: false }}
+            onChange={(n: number) => {
+              setOpacity(n);
+              onLive({ opacity: n });
+            }}
+            onChangeComplete={(n: number) => onCommit({ opacity: n })}
+            aria-label="Strength"
+          />
+        </Stepped>
       </Row>
     </Panel>
   );
@@ -3200,18 +3388,20 @@ export function ChromaPanel({
     done: (n: number) => void,
   ) => (
     <Row label={label} value={`${Math.round(v * 100)}%`} disabled={!on}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={0}
-        max={1}
-        step={0.01}
-        value={v}
-        disabled={!on}
-        tooltip={{ open: false }}
-        onChange={set}
-        onChangeComplete={done}
-        aria-label={label}
-      />
+      <Stepped min={0} max={1} step={0.01} value={v} onChange={set}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={0}
+          max={1}
+          step={0.01}
+          value={v}
+          disabled={!on}
+          tooltip={{ open: false }}
+          onChange={set}
+          onChangeComplete={done}
+          aria-label={label}
+        />
+      </Stepped>
     </Row>
   );
   return (
@@ -3635,8 +3825,12 @@ export function KeyframePanel({
           const v = valueOf(p);
           const on = keyed(cur, p);
           return (
-            <Row key={p} label={info.label} value={show(p, v)}>
-              <div className="flex items-center gap-2">
+            <Row
+              key={p}
+              label={info.label}
+              value={show(p, v)}
+              // The diamond rides with the name, leaving the whole width below for the track.
+              lead={
                 <button
                   type="button"
                   onClick={() =>
@@ -3650,12 +3844,21 @@ export function KeyframePanel({
                     )
                   }
                   aria-label={`Keyframe ${info.label.toLowerCase()} here`}
-                  className={`grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-colors ${
-                    on ? "bg-brand/15" : "bg-fg/5 hover:bg-fg/10"
+                  className={`grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded-full border-0 transition-colors ${
+                    on ? "bg-brand/20" : "bg-fg/5 hover:bg-fg/10"
                   }`}
                 >
                   <Diamond on={on} dim={!on} />
                 </button>
+              }
+            >
+              <Stepped
+                min={info.min}
+                max={info.max}
+                step={info.step}
+                value={v}
+                onChange={(nv: number) => put(putKey(cur, p, at, nv), "", true)}
+              >
                 <Slider
                   className="player-slider !my-1.5 min-w-0 flex-1"
                   min={info.min}
@@ -3674,7 +3877,7 @@ export function KeyframePanel({
                   }
                   aria-label={info.label}
                 />
-              </div>
+              </Stepped>
             </Row>
           );
         })}
@@ -3755,16 +3958,18 @@ export function PlacePanel({
     on: (n: number) => void,
   ) => (
     <Row label={label} value={value}>
-      <Slider
-        className="player-slider !my-1.5"
-        min={min}
-        max={max}
-        step={0.005}
-        value={v}
-        tooltip={{ open: false }}
-        onChange={on}
-        aria-label={label}
-      />
+      <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={min}
+          max={max}
+          step={0.005}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={on}
+          aria-label={label}
+        />
+      </Stepped>
     </Row>
   );
   return (

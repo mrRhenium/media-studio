@@ -537,28 +537,29 @@ img {
   background: color-mix(in srgb, var(--fg) 14%, transparent) !important;
 }
 .player-slider .ant-slider-handle {
-  width: 16px !important;
-  height: 16px !important;
-  inset-block-start: -1px !important;
+  width: 12px !important;
+  height: 12px !important;
+  inset-block-start: 1px !important;
 }
+/* The invisible part that catches the finger stays big, so a smaller dot is no harder to grab. */
 .player-slider .ant-slider-handle::before {
-  inset-inline-start: 0 !important;
-  inset-block-start: 0 !important;
-  width: 16px !important;
-  height: 16px !important;
+  inset-inline-start: -8px !important;
+  inset-block-start: -8px !important;
+  width: 28px !important;
+  height: 28px !important;
 }
 .player-slider .ant-slider-handle::after {
   inset-inline-start: 0 !important;
   inset-block-start: 0 !important;
-  width: 16px !important;
-  height: 16px !important;
+  width: 12px !important;
+  height: 12px !important;
   background: #ffffff;
-  box-shadow: 0 0 0 2px var(--brand), 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: 0 0 0 2px var(--brand), 0 1px 3px rgba(0, 0, 0, 0.22) !important;
 }
 .player-slider:hover .ant-slider-handle::after,
 .player-slider .ant-slider-handle:active::after,
 .player-slider .ant-slider-handle:focus-visible::after {
-  box-shadow: 0 0 0 2px var(--brand), 0 0 0 6px color-mix(in srgb, var(--brand) 22%, transparent), 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: 0 0 0 2px var(--brand), 0 0 0 5px color-mix(in srgb, var(--brand) 22%, transparent), 0 2px 6px rgba(0, 0, 0, 0.22) !important;
 }
 
 /* Player popup: soft gradient card (brand tint at the top fading to the page color). */
