@@ -323,11 +323,65 @@ function Choice({
 }
 
 /** One slider in a small card: the name on the left, the value on the right, the slider under them. */
+/** The number a row shows, typed in directly. Shows the row's own words until it is tapped. */
+function ValueInput({
+  text,
+  edit,
+}: {
+  text: string;
+  edit: NonNullable<RowEdit>;
+}) {
+  const { value, min, max, scale = 1, decimals = 0, onChange } = edit;
+  const [typing, setTyping] = useState<string | null>(null);
+  const shown = (value * scale).toFixed(decimals);
+  const commit = (raw: string) => {
+    setTyping(null);
+    const n = Number.parseFloat(raw.replace(/[^0-9.+-]/g, ""));
+    if (!Number.isFinite(n)) return;
+    onChange(Math.min(max, Math.max(min, n / scale)));
+  };
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={typing ?? text}
+      onFocus={(e) => {
+        setTyping(shown);
+        e.currentTarget.select();
+      }}
+      onChange={(e) => setTyping(e.target.value)}
+      onBlur={(e) => commit(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") {
+          setTyping(null);
+          e.currentTarget.blur();
+        }
+      }}
+      aria-label={`${text} — type a value`}
+      className="w-12 shrink-0 rounded-md border border-transparent bg-transparent px-1 py-0 text-right text-badge-sm font-bold tabular-nums text-fg outline-none hover:border-line focus:border-brand focus:bg-surface"
+    />
+  );
+}
+
+/** What a row needs to let its number be typed in. `scale` is what the stored number is shown multiplied by. */
+type RowEdit =
+  | {
+      value: number;
+      min: number;
+      max: number;
+      scale?: number;
+      decimals?: number;
+      onChange: (v: number) => void;
+    }
+  | undefined;
+
 function Row({
   label,
   value,
   disabled,
   lead,
+  edit,
   children,
 }: {
   label: string;
@@ -335,6 +389,8 @@ function Row({
   disabled?: boolean;
   /** Something small before the label, such as the keyframe diamond. */
   lead?: ReactNode;
+  /** Given, the number on the right can be typed in instead of only dragged. */
+  edit?: RowEdit;
   children: ReactNode;
 }) {
   return (
@@ -350,9 +406,13 @@ function Row({
             {label}
           </span>
         </span>
-        <span className="shrink-0 text-badge-sm font-bold tabular-nums text-fg">
-          {value}
-        </span>
+        {edit ? (
+          <ValueInput text={value} edit={edit} />
+        ) : (
+          <span className="shrink-0 text-badge-sm font-bold tabular-nums text-fg">
+            {value}
+          </span>
+        )}
       </div>
       <div className="px-0.5">{children}</div>
     </div>
@@ -640,7 +700,18 @@ export function DurationPanel({
           </Choice>
         ))}
       </div>
-      <Row label="Length" value={`${seconds.toFixed(1)}s`}>
+      <Row
+        label="Length"
+        value={`${seconds.toFixed(1)}s`}
+        edit={{
+          value: seconds,
+          min: MIN_PHOTO_SECONDS,
+          max: MAX_PHOTO_SECONDS,
+          scale: 1,
+          decimals: 1,
+          onChange: (v) => setSeconds(v),
+        }}
+      >
         <Stepped
           min={MIN_PHOTO_SECONDS}
           max={MAX_PHOTO_SECONDS}
@@ -696,7 +767,18 @@ export function FadePanel({
     set: (n: number) => void,
     done: (n: number) => void,
   ) => (
-    <Row label={label} value={text(v)}>
+    <Row
+      label={label}
+      value={text(v)}
+      edit={{
+        value: v,
+        min: 0,
+        max: max,
+        scale: 1,
+        decimals: 0,
+        onChange: set,
+      }}
+    >
       <Stepped min={0} max={max} step={0.1} value={v} onChange={set}>
         <Slider
           className="player-slider !my-1.5"
@@ -813,6 +895,17 @@ export function FilterPanel({
         label="Strength"
         value={`${Math.round(strength * 100)}%`}
         disabled={id === "none"}
+        edit={{
+          value: strength,
+          min: 0,
+          max: 1,
+          scale: 100,
+          decimals: 0,
+          onChange: (v) => {
+            setStrength(v);
+            onLive(make(id, v));
+          },
+        }}
       >
         <Stepped
           min={0}
@@ -922,7 +1015,24 @@ export function AdjustPanel({
     >
       <Cards>
         {rows.map(([key, label]) => (
-          <Row key={key} label={label} value={signed(a[key])}>
+          <Row
+            key={key}
+            label={label}
+            value={signed(a[key])}
+            edit={{
+              value: a[key],
+              min: -1,
+              max: 1,
+              scale: 100,
+              decimals: 0,
+              onChange: (v) => {
+                const next = { ...a, [key]: v };
+                setA(next);
+                onLive(flat(next));
+                onChange(flat(next));
+              },
+            }}
+          >
             <Bipolar
               label={label}
               value={a[key]}
@@ -1005,6 +1115,14 @@ export function TransitionPanel({
         label={dissolve ? "Overlap" : "Length"}
         value={`${duration.toFixed(1)}s`}
         disabled={type === "none"}
+        edit={{
+          value: duration,
+          min: dissolve ? MIN_DISSOLVE : MIN_TRANSITION,
+          max: dissolve ? MAX_DISSOLVE : MAX_TRANSITION,
+          scale: 1,
+          decimals: 1,
+          onChange: (v) => setDuration(v),
+        }}
       >
         <Stepped
           min={dissolve ? MIN_DISSOLVE : MIN_TRANSITION}
@@ -1235,7 +1353,18 @@ export function OverlayPanel({
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   };
   const sizeRow = (
-    <Row label="Size" value={`${Math.round(cur.size * 100)}`}>
+    <Row
+      label="Size"
+      value={`${Math.round(cur.size * 100)}`}
+      edit={{
+        value: cur.size,
+        min: isText ? 0.03 : 0.06,
+        max: MAX_TEXT_SIZE,
+        scale: 100,
+        decimals: 0,
+        onChange: (v) => set({ size: v }),
+      }}
+    >
       <Stepped
         min={isText ? 0.03 : 0.06}
         max={MAX_TEXT_SIZE}
@@ -1257,7 +1386,18 @@ export function OverlayPanel({
     </Row>
   );
   const opacityRow = (
-    <Row label="Opacity" value={`${Math.round(look.opacity * 100)}%`}>
+    <Row
+      label="Opacity"
+      value={`${Math.round(look.opacity * 100)}%`}
+      edit={{
+        value: look.opacity,
+        min: 0.1,
+        max: 1,
+        scale: 100,
+        decimals: 0,
+        onChange: (v) => set({ opacity: v >= 0.995 ? undefined : v }),
+      }}
+    >
       <Stepped
         min={0.1}
         max={1}
@@ -1480,6 +1620,14 @@ export function OverlayPanel({
                       ? "Off"
                       : `${Math.round(look.strokeWidth * 100)}`
                   }
+                  edit={{
+                    value: look.strokeWidth,
+                    min: 0,
+                    max: MAX_STROKE_WIDTH,
+                    scale: 100,
+                    decimals: 0,
+                    onChange: (v) => set({ strokeWidth: v }),
+                  }}
                 >
                   <Stepped
                     min={0}
@@ -1536,6 +1684,20 @@ export function OverlayPanel({
                         ? `${Math.round((cur.shadow[key] ?? 0) * 100)}`
                         : "Off"
                     }
+                    edit={{
+                      value: cur.shadow?.[key] ?? 0,
+                      min: min,
+                      max: max,
+                      scale: 100,
+                      decimals: 0,
+                      onChange: (v) =>
+                        set({
+                          shadow: {
+                            ...(cur.shadow ?? DEFAULT_SHADOW),
+                            [key]: v,
+                          },
+                        }),
+                    }}
                   >
                     <Stepped
                       min={min}
@@ -1580,6 +1742,20 @@ export function OverlayPanel({
                       ? `${Math.round(cur.shadow.opacity * 100)}%`
                       : "Off"
                   }
+                  edit={{
+                    value: cur.shadow?.opacity ?? 1,
+                    min: 0.1,
+                    max: 1,
+                    scale: 100,
+                    decimals: 0,
+                    onChange: (v) =>
+                      set({
+                        shadow: {
+                          ...(cur.shadow ?? DEFAULT_SHADOW),
+                          opacity: v,
+                        },
+                      }),
+                  }}
                 >
                   <Stepped
                     min={0.1}
@@ -1632,6 +1808,14 @@ export function OverlayPanel({
                   label="Opacity"
                   value={`${Math.round(look.boxOpacity * 100)}%`}
                   disabled={!cur.box}
+                  edit={{
+                    value: look.boxOpacity,
+                    min: 0.1,
+                    max: 1,
+                    scale: 100,
+                    decimals: 0,
+                    onChange: (v) => set({ boxOpacity: v }),
+                  }}
                 >
                   <Stepped
                     min={0.1}
@@ -1785,7 +1969,11 @@ export function TrackPanel({
     done: (n: number) => void,
     step: number,
   ) => (
-    <Row label={label} value={value}>
+    <Row
+      label={label}
+      value={value}
+      edit={{ value: v, min: 0, max: hi, scale: 1, decimals: 0, onChange: set }}
+    >
       <Stepped min={0} max={hi} step={step} value={v} onChange={set}>
         <Slider
           className="player-slider !my-1.5"
@@ -2919,7 +3107,18 @@ export function MotionPanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <Row label={label} value={value}>
+    <Row
+      label={label}
+      value={value}
+      edit={{
+        value: v,
+        min: min,
+        max: max,
+        scale: 1,
+        decimals: 0,
+        onChange: on,
+      }}
+    >
       <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
         <Slider
           className="player-slider !my-1.5"
@@ -3150,7 +3349,18 @@ export function PipPanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <Row label={label} value={value}>
+    <Row
+      label={label}
+      value={value}
+      edit={{
+        value: v,
+        min: min,
+        max: max,
+        scale: 1,
+        decimals: 0,
+        onChange: on,
+      }}
+    >
       <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
         <Slider
           className="player-slider !my-1.5"
@@ -3336,7 +3546,21 @@ export function BlendPanel({
           </div>
         ))}
       </div>
-      <Row label="Strength" value={`${Math.round(opacity * 100)}%`}>
+      <Row
+        label="Strength"
+        value={`${Math.round(opacity * 100)}%`}
+        edit={{
+          value: opacity,
+          min: 0.1,
+          max: 1,
+          scale: 100,
+          decimals: 0,
+          onChange: (n: number) => {
+            setOpacity(n);
+            onLive({ opacity: n });
+          },
+        }}
+      >
         <Stepped
           min={0.1}
           max={1}
@@ -3391,7 +3615,19 @@ export function ChromaPanel({
     set: (n: number) => void,
     done: (n: number) => void,
   ) => (
-    <Row label={label} value={`${Math.round(v * 100)}%`} disabled={!on}>
+    <Row
+      label={label}
+      value={`${Math.round(v * 100)}%`}
+      disabled={!on}
+      edit={{
+        value: v,
+        min: 0,
+        max: 1,
+        scale: 100,
+        decimals: 0,
+        onChange: set,
+      }}
+    >
       <Stepped min={0} max={1} step={0.01} value={v} onChange={set}>
         <Slider
           className="player-slider !my-1.5"
@@ -3855,6 +4091,14 @@ export function KeyframePanel({
                   <Diamond on={on} dim={!on} />
                 </button>
               }
+              edit={{
+                value: v,
+                min: info.min,
+                max: info.max,
+                scale: 1,
+                decimals: 0,
+                onChange: (nv: number) => put(putKey(cur, p, at, nv), "", true),
+              }}
             >
               <Stepped
                 min={info.min}
@@ -3961,7 +4205,18 @@ export function PlacePanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <Row label={label} value={value}>
+    <Row
+      label={label}
+      value={value}
+      edit={{
+        value: v,
+        min: min,
+        max: max,
+        scale: 1,
+        decimals: 0,
+        onChange: on,
+      }}
+    >
       <Stepped min={min} max={max} step={0.01} value={v} onChange={on}>
         <Slider
           className="player-slider !my-1.5"
@@ -4081,7 +4336,18 @@ export function MaskPanel({
     v: number,
     on: (n: number) => void,
   ) => (
-    <Row label={label} value={value}>
+    <Row
+      label={label}
+      value={value}
+      edit={{
+        value: v,
+        min: min,
+        max: max,
+        scale: 1,
+        decimals: 0,
+        onChange: on,
+      }}
+    >
       <Stepped min={min} max={max} step={step} value={v} onChange={on}>
         <Slider
           className="player-slider !my-1.5"
