@@ -39,6 +39,7 @@ export default function VideoStage({
       >
         <div
           ref={box}
+          data-stage
           className="absolute left-1/2 top-1/2 overflow-hidden bg-black"
           style={{
             transform: "translate(-50%, -50%)",
@@ -52,6 +53,7 @@ export default function VideoStage({
   return (
     <div
       ref={box}
+      data-stage
       className={`relative mx-auto overflow-hidden rounded-xl bg-black ${className}`}
       // A size container: a turned clip sizes itself from the stage's width and height (see VideoPlayer).
       style={{

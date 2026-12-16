@@ -4,8 +4,10 @@ import {
   colourKeyed,
   keyAdjust,
   keyFx,
+  keyMask,
   keyVolume,
 } from "@/lib/video/keyframes";
+import { applyMask } from "@/lib/video/mask";
 import { canvasBlend } from "@/lib/video/blend";
 import { paintBackdrop } from "@/lib/video/backdrop";
 import { stackOf } from "@/lib/video/layers";
@@ -460,6 +462,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       /** The kept part of each read frame, when the video on top is cropped. */
       cut?: { x: number; y: number; w: number; h: number };
       scratch?: OffscreenCanvas;
+      /** A masked window is drawn here, and the shape is drawn on `maskPad` to rub the rest away. */
+      sheet?: OffscreenCanvas;
+      maskPad?: OffscreenCanvas;
     }
   >();
 
@@ -564,6 +569,9 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
       const fxParams = clipFx(clip);
       // A keyframed colour changes every frame, so the look is worked out again each time instead of once here.
       const liveColour = colourKeyed(clip.kf);
+      // A masked clip is drawn onto a sheet of its own first, so the mask rubs out the clip and not the bars.
+      let sheetFor: OffscreenCanvas | null = null;
+      let maskFor: OffscreenCanvas | null = null;
       let scratch: OffscreenCanvas | null = null;
       // Blurred bars: a small copy of the picture, blown up (smoothly) behind it and darkened.
       const BACK_W = 64;
@@ -663,29 +671,45 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
           g.fillRect(0, 0, width, height);
           g.restore();
         }
-        g.save();
-        g.globalAlpha = fx.alpha;
-        g.translate(
+        const mask = keyMask(clip.kf, r, clip.mask);
+        let tg = g;
+        if (mask) {
+          sheetFor ??= new OffscreenCanvas(width, height);
+          const lg = sheetFor.getContext("2d");
+          if (lg) {
+            lg.setTransform(1, 0, 0, 1, 0, 0);
+            lg.clearRect(0, 0, width, height);
+            tg = lg;
+          }
+        }
+        tg.save();
+        tg.globalAlpha = fx.alpha;
+        tg.translate(
           width / 2 + fx.dx * width,
           height / 2 + (fx.dy ?? 0) * height,
         );
-        g.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
-        g.rotate(((turn + (fx.spin ?? 0)) * Math.PI) / 180);
-        if (nowCss && nativeFilter) g.filter = nowCss;
+        tg.scale(fx.scale * (clip.flip ? -1 : 1), fx.scale);
+        tg.rotate(((turn + (fx.spin ?? 0)) * Math.PI) / 180);
+        if (nowCss && nativeFilter) tg.filter = nowCss;
         if (clip.crop?.round) {
           // Rounded crop: only the inside of the rounded box is drawn.
-          g.beginPath();
-          g.roundRect(
+          tg.beginPath();
+          tg.roundRect(
             -drawW / 2,
             -drawH / 2,
             drawW,
             drawH,
             cornerRadius(clip.crop.round, drawW, drawH),
           );
-          g.clip();
+          tg.clip();
         }
-        g.drawImage(picture, ...from, -drawW / 2, -drawH / 2, drawW, drawH);
-        g.restore();
+        tg.drawImage(picture, ...from, -drawW / 2, -drawH / 2, drawW, drawH);
+        tg.restore();
+        if (mask && sheetFor && tg !== g) {
+          maskFor ??= new OffscreenCanvas(width, height);
+          applyMask(tg, mask, width, height, maskFor);
+          g.drawImage(sheetFor, 0, 0);
+        }
       };
       return { clip, speed, length, sink, paint };
     };
@@ -835,6 +859,20 @@ export async function renderVideo(opts: VideoExportOptions): Promise<Blob> {
                 sg.putImageData(px, 0, 0);
               }
               src = reader.scratch;
+            }
+          }
+          // A masked window is drawn onto a sheet its own size, masked there, and that sheet is laid down.
+          const pipMask = keyMask(pip.kf, ts - pip.at, pip.mask);
+          if (pipMask) {
+            reader.sheet ??= new OffscreenCanvas(reader.w, reader.h);
+            reader.maskPad ??= new OffscreenCanvas(reader.w, reader.h);
+            const pg = reader.sheet.getContext("2d");
+            if (pg) {
+              pg.setTransform(1, 0, 0, 1, 0, 0);
+              pg.clearRect(0, 0, reader.w, reader.h);
+              pg.drawImage(src, 0, 0, reader.w, reader.h);
+              applyMask(pg, pipMask, reader.w, reader.h, reader.maskPad);
+              src = reader.sheet;
             }
           }
           // Its fade and its way in or out, the same as in the preview.

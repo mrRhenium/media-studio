@@ -45,6 +45,7 @@ import {
   SplitCellsOutlined,
   StepBackwardOutlined,
   FullscreenOutlined,
+  BorderOuterOutlined,
   FullscreenExitOutlined,
   StepForwardOutlined,
   SwapOutlined,
@@ -93,9 +94,12 @@ const CLIP_KEYS: KeyProp[] = [
 const CLIP_STILL_KEYS: KeyProp[] = CLIP_KEYS.filter((p) => p !== "volume");
 const PIP_VIDEO_KEYS: KeyProp[] = CLIP_KEYS;
 const PIP_IMAGE_KEYS: KeyProp[] = CLIP_STILL_KEYS;
+/** The mask's own rows only make sense once the layer has a mask, so they are added then. */
+const withMask = (keys: KeyProp[], masked: boolean) =>
+  masked ? [...keys, ...MASK_PROPS] : keys;
 const OVERLAY_KEYS: KeyProp[] = ["scale", "x", "y", "rotate", "opacity"];
 const TRACK_KEYS: KeyProp[] = ["volume"];
-import { hasKeys, keyTimes } from "@/lib/video/keyframes";
+import { MASK_PROPS, hasKeys, keyTimes } from "@/lib/video/keyframes";
 import { MAX_REVERSE_SECONDS } from "@/constants/limits";
 import { stackOf, zIndexes } from "@/lib/video/layers";
 import {
@@ -110,6 +114,7 @@ import {
   RampPanel,
   KeyframePanel,
   PlacePanel,
+  MaskPanel,
   SilencePanel,
   MotionPanel,
   PipPanel,
@@ -190,7 +195,7 @@ const COVER_W = 96;
 /** The breath between the cover and the first clip. */
 const COVER_GAP = 10;
 /** The most of the screen an open panel may take; below that it is only as tall as its own contents. */
-const PANEL_MAX_H = "30dvh";
+const PANEL_MAX_H = "40dvh";
 const RULER_H = 22;
 /** Height of one row of text and sticker bars under the clips. */
 const OVERLAY_ROW = 26;
@@ -1716,6 +1721,7 @@ export default function VideoWorkspace({
     | "pipmotion"
     | "keys"
     | "place"
+    | "mask"
     | "addaudio"
     | "voice"
     | "cover"
@@ -2180,6 +2186,15 @@ export default function VideoWorkspace({
       icon={<SwapOutlined />}
       onClick={() => selected && onReplace("clip", selected.id)}
       off={locked || !selected}
+    />
+  );
+  const toolMask = (
+    <Tool
+      label="Mask"
+      icon={<BorderOuterOutlined />}
+      onClick={() => showPanel("mask")}
+      off={locked || !selected}
+      active={!!selected?.mask}
     />
   );
   const toolKeys = (
@@ -3026,12 +3041,21 @@ export default function VideoWorkspace({
               kf={selectedPip.kf}
               length={pipLength(selectedPip)}
               time={headT - selectedPip.at}
-              props={
-                selectedPip.kind === "image" ? PIP_IMAGE_KEYS : PIP_VIDEO_KEYS
-              }
+              props={withMask(
+                selectedPip.kind === "image" ? PIP_IMAGE_KEYS : PIP_VIDEO_KEYS,
+                !!selectedPip.mask,
+              )}
               base={{
                 opacity: selectedPip.opacity,
                 volume: selectedPip.volume,
+                maskX: selectedPip.mask?.x ?? 0.5,
+                maskY: selectedPip.mask?.y ?? 0.5,
+                maskSize: Math.max(
+                  selectedPip.mask?.width ?? 0.6,
+                  selectedPip.mask?.height ?? 0.6,
+                ),
+                maskAngle: selectedPip.mask?.angle ?? 0,
+                maskFeather: selectedPip.mask?.feather ?? 0.02,
                 brightness: selectedPip.adjust?.brightness ?? 0,
                 contrast: selectedPip.adjust?.contrast ?? 0,
                 saturation: selectedPip.adjust?.saturation ?? 0,
@@ -3061,30 +3085,58 @@ export default function VideoWorkspace({
               onClose={() => setPanel(null)}
             />
           ) : openPanel === "place" && selectedOverlay ? (
-          <PlacePanel
-            key={`place-${selectedOverlay.id}`}
-            overlay={selectedOverlay}
-            onLive={(patch) =>
-              setLiveOverlay((cur) => ({
-                id: selectedOverlay.id,
-                patch: {
-                  ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
-                  ...patch,
-                },
-              }))
-            }
-            onCommit={(patch) =>
-              saveOverlay(
-                selectedOverlay.id,
-                patch,
-                selectedOverlay.kind === "text"
-                  ? "Placed a text"
-                  : "Placed a sticker",
-              )
-            }
-            onClose={() => setPanel(null)}
-          />
-        ) : openPanel === "keys" && selectedTrack ? (
+            <PlacePanel
+              key={`place-${selectedOverlay.id}`}
+              overlay={selectedOverlay}
+              onLive={(patch) =>
+                setLiveOverlay((cur) => ({
+                  id: selectedOverlay.id,
+                  patch: {
+                    ...(cur?.id === selectedOverlay.id ? cur.patch : {}),
+                    ...patch,
+                  },
+                }))
+              }
+              onCommit={(patch) =>
+                saveOverlay(
+                  selectedOverlay.id,
+                  patch,
+                  selectedOverlay.kind === "text"
+                    ? "Placed a text"
+                    : "Placed a sticker",
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "mask" && selectedPip ? (
+            <MaskPanel
+              key={`mask-${selectedPip.id}`}
+              mask={selectedPip.mask}
+              title={`Mask on “${selectedPip.name}”`}
+              onLive={(mask) => livePip({ mask })}
+              onCommit={(mask) =>
+                savePip(
+                  selectedPip.id,
+                  { mask },
+                  `Masked “${selectedPip.name}”`,
+                )
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "mask" && selected ? (
+            <MaskPanel
+              key={`mask-${selected.id}`}
+              mask={selected.mask}
+              title={`Mask on “${selected.name}”`}
+              onLive={(mask) =>
+                player.relook(lookOf({ ...selected, mask } as Clip))
+              }
+              onCommit={(mask) =>
+                onEdit(selected, { mask }, `Masked “${selected.name}”`)
+              }
+              onClose={() => setPanel(null)}
+            />
+          ) : openPanel === "keys" && selectedTrack ? (
             <KeyframePanel
               key={`kf-${selectedTrack.id}`}
               kf={selectedTrack.kf}
@@ -3108,9 +3160,20 @@ export default function VideoWorkspace({
               kf={selected.kf}
               length={selectedLay.len}
               time={headT - selectedLay.t0}
-              props={selected.still ? CLIP_STILL_KEYS : CLIP_KEYS}
+              props={withMask(
+                selected.still ? CLIP_STILL_KEYS : CLIP_KEYS,
+                !!selected.mask,
+              )}
               base={{
                 volume: selected.volume,
+                maskX: selected.mask?.x ?? 0.5,
+                maskY: selected.mask?.y ?? 0.5,
+                maskSize: Math.max(
+                  selected.mask?.width ?? 0.6,
+                  selected.mask?.height ?? 0.6,
+                ),
+                maskAngle: selected.mask?.angle ?? 0,
+                maskFeather: selected.mask?.feather ?? 0.02,
                 brightness: selected.adjust?.brightness ?? 0,
                 contrast: selected.adjust?.contrast ?? 0,
                 saturation: selected.adjust?.saturation ?? 0,
@@ -3568,6 +3631,13 @@ export default function VideoWorkspace({
                     off={locked}
                   />
                   <Tool
+                    label="Mask"
+                    icon={<BorderOuterOutlined />}
+                    onClick={() => showPanel("mask")}
+                    off={locked}
+                    active={!!selectedPip.mask}
+                  />
+                  <Tool
                     label="Keyframes"
                     icon={<KeyframeIcon />}
                     onClick={() => showPanel("keys")}
@@ -3867,6 +3937,7 @@ export default function VideoWorkspace({
                   {toolSplit}
                   {toolTrim}
                   {toolReplace}
+                  {toolMask}
                   {toolKeys}
                   {toolSpeed}
                   {toolVolume}

@@ -5,9 +5,12 @@ import {
   hasKeys,
   keyAdjust,
   keyFx,
+  keyMask,
   keyVolume,
   keyed,
+  maskKeyed,
 } from "@/lib/video/keyframes";
+import { maskCss } from "@/lib/video/mask";
 import { clipSpeed } from "@/lib/clip";
 import { pipFade, pipFileTime, pipLength, pipPose } from "@/lib/video/pip";
 import { backgroundCss } from "@/lib/video/backdrop";
@@ -19,6 +22,7 @@ import type {
   ClipCrop,
   ClipFilter,
   KeyTracks,
+  LayerMask,
   Pip,
   VideoBackground,
 } from "@/types";
@@ -35,6 +39,8 @@ export interface Look {
   aspect?: number;
   /** CSS filter text of the colour look. */
   filter?: string;
+  /** Only the part inside this shape is shown. */
+  mask?: LayerMask;
 }
 
 /** Waits for one event, or gives up after `ms`. Resolves to what happened. */
@@ -207,14 +213,21 @@ export class VideoPlayer {
       moved && box
         ? `translate(${pose.dx * box.clientWidth}px, ${pose.dy * box.clientHeight}px) scale(${pose.scale}) rotate(${spin}deg)`
         : "";
-    if (colourKeyed(pip.kf)) {
+    if (colourKeyed(pip.kf) || maskKeyed(pip.kf)) {
       const look = host.querySelector<HTMLElement>("[data-pip-look]");
-      if (look)
+      if (look && colourKeyed(pip.kf))
         look.style.filter =
           clipFilterCss({
             filter: pip.filter,
             adjust: keyAdjust(pip.kf, t - pip.at, pip.adjust),
           }) || "";
+      if (look && maskKeyed(pip.kf)) {
+        const w = Math.max(1, look.clientWidth);
+        const h = Math.max(1, look.clientHeight);
+        const url = maskCss(keyMask(pip.kf, t - pip.at, pip.mask), w, h) ?? "";
+        look.style.maskImage = url;
+        look.style.webkitMaskImage = url;
+      }
     }
   }
 
@@ -246,8 +259,16 @@ export class VideoPlayer {
 
   /* ------------------------------ screen ------------------------------ */
 
+  /** Holds the two video elements. A clip's mask goes here, so the bars behind them are left alone. */
+  private picFrame: HTMLDivElement | null = null;
+
   private ensure() {
     if (this.els.length) return;
+    this.picFrame = document.createElement("div");
+    Object.assign(this.picFrame.style, {
+      position: "absolute",
+      inset: "0",
+    });
     const w = window as unknown as {
       AudioContext?: AudioCtor;
       webkitAudioContext?: AudioCtor;
@@ -291,6 +312,26 @@ export class VideoPlayer {
    */
   private look(el: HTMLVideoElement, l?: Look, fx: EdgeFx = NO_FX) {
     const turn = l?.rotate ?? 0;
+    // The mask covers the whole picture, turned and cropped or not, so it is laid on the frame that holds the
+    // video elements rather than on one of them. Only the picture being shown sets it.
+    const holder = this.picFrame;
+    if (holder && el === this.els[this.cur]) {
+      const url = l?.mask
+        ? (maskCss(
+            l.mask,
+            Math.max(1, Math.round(holder.clientWidth || 640)),
+            Math.max(1, Math.round(holder.clientHeight || 360)),
+          ) ?? "")
+        : "";
+      Object.assign(holder.style, {
+        maskImage: url,
+        WebkitMaskImage: url,
+        maskSize: "100% 100%",
+        WebkitMaskSize: "100% 100%",
+        maskRepeat: "no-repeat",
+        WebkitMaskRepeat: "no-repeat",
+      });
+    }
     const sideways = turn === 90 || turn === 270;
     this.shown.set(el, { look: l, fx });
     const c = l?.crop;
@@ -345,17 +386,18 @@ export class VideoPlayer {
     const was = this.shown.get(el)?.look;
     const fx = keyFx(NO_FX, kf, r);
     el.style.opacity = String(fx.alpha);
-    const look =
-      was && colour && colourKeyed(kf)
-        ? {
-            ...was,
-            filter:
-              clipFilterCss({
-                filter: colour.filter,
-                adjust: keyAdjust(kf, r, colour.adjust),
-              }) || undefined,
-          }
-        : was;
+    let look = was;
+    if (was && colour && colourKeyed(kf))
+      look = {
+        ...look,
+        filter:
+          clipFilterCss({
+            filter: colour.filter,
+            adjust: keyAdjust(kf, r, colour.adjust),
+          }) || undefined,
+      };
+    if (was && maskKeyed(kf))
+      look = { ...look, mask: keyMask(kf, r, was.mask) };
     this.look(el, look, fx);
   }
 
@@ -497,6 +539,13 @@ export class VideoPlayer {
     // The blurred background goes first, so the pictures are drawn over it.
     if (this.backdrop && this.backdrop.parentElement !== top)
       top.insertBefore(this.backdrop, top.firstChild);
+    const holder = this.picFrame;
+    if (holder) {
+      if (holder.parentElement !== top) top.appendChild(holder);
+      for (const el of this.els)
+        if (el.parentElement !== holder) holder.appendChild(el);
+      return;
+    }
     for (const el of this.els)
       if (el.parentElement !== top) top.appendChild(el);
   }
@@ -815,17 +864,18 @@ export class VideoPlayer {
     el.style.opacity = String(fx.alpha);
     const was = this.shown.get(el)?.look;
     // A keyframed colour has to be worked out again for this very moment.
-    const look =
-      was && colourKeyed(item.kf)
-        ? {
-            ...was,
-            filter:
-              clipFilterCss({
-                filter: item.filterId,
-                adjust: keyAdjust(item.kf, r, item.adjust),
-              }) || undefined,
-          }
-        : was;
+    let look = was;
+    if (was && colourKeyed(item.kf))
+      look = {
+        ...look,
+        filter:
+          clipFilterCss({
+            filter: item.filterId,
+            adjust: keyAdjust(item.kf, r, item.adjust),
+          }) || undefined,
+      };
+    if (was && maskKeyed(item.kf))
+      look = { ...look, mask: keyMask(item.kf, r, item.mask) };
     this.look(el, look, fx);
   }
 

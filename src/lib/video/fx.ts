@@ -207,6 +207,7 @@ export const lookOf = (c: Clip) => ({
   crop: c.crop,
   aspect: c.width && c.height ? c.width / c.height : undefined,
   filter: clipFilterCss(c) || undefined,
+  mask: c.mask,
 });
 
 /* ------------------------------ transitions ------------------------------ */

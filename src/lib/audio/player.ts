@@ -4,7 +4,14 @@ import { clipFilterCss } from "@/lib/video/fx";
 import { clipGain } from "@/lib/clip";
 import { RUMBLE_HZ } from "@/lib/audio/filter";
 import { fadeCurve, overlapsOf } from "@/lib/audio/crossfade";
-import type { Clip, ClipAdjust, ClipCrop, ClipFilter, KeyTracks } from "@/types";
+import type {
+  Clip,
+  ClipAdjust,
+  ClipCrop,
+  ClipFilter,
+  KeyTracks,
+  LayerMask,
+} from "@/types";
 
 export interface PlayItem {
   key: string;
@@ -37,6 +44,8 @@ export interface PlayItem {
   /** Video only: the clip's colour settings, needed again when a keyframe changes them while it plays. */
   filterId?: ClipFilter;
   adjust?: ClipAdjust;
+  /** Video only: only the part inside this shape is shown. */
+  mask?: LayerMask;
 }
 
 /** What the player needs from a clip. */
@@ -60,6 +69,7 @@ export function clipToPlayItem(c: Clip, key = c.id): PlayItem {
     kf: c.kf,
     filterId: c.filter,
     adjust: c.adjust,
+    mask: c.mask,
   };
 }
 

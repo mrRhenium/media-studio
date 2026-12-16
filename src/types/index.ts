@@ -38,6 +38,8 @@ export interface Clip {
   adjust?: ClipAdjust;
   /** Video clips only: what happens at the cut from this clip into the next one. */
   transition?: ClipTransition;
+  /** Only the part inside this shape is kept (see src/lib/video/mask.ts). */
+  mask?: LayerMask;
   /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
   kf?: KeyTracks;
 }
@@ -127,6 +129,8 @@ export interface Pip {
   to?: PipEnd;
   /** Motion: extra keyframes between the start and `to`, each at a share (0 to 1) of its time. Needs `to`. */
   keys?: PipKey[];
+  /** Only the part inside this shape is kept (see src/lib/video/mask.ts). */
+  mask?: LayerMask;
   /** Keyframes: properties that change over time (see src/lib/video/keyframes.ts). */
   kf?: KeyTracks;
 }
@@ -286,6 +290,29 @@ export type KeyEase = "linear" | "in" | "out" | "smooth";
  * size, `x`/`y` a shift as a share of the picture's width and height, `rotate` an extra turn in degrees; the
  * rest stand on their own (see src/lib/video/keyframes.ts).
  */
+/** The shapes a mask can take. "linear" keeps one side of a line; "mirror" keeps a band between two. */
+export type MaskShape = "linear" | "mirror" | "circle" | "rect";
+
+/**
+ * A mask over a clip or a window: only the part inside the shape is kept (or outside it, inverted). Every
+ * measurement is a share of the layer's own box, so a mask follows the layer whatever size it is drawn at.
+ */
+export interface LayerMask {
+  shape: MaskShape;
+  /** Centre of the shape. */
+  x: number;
+  y: number;
+  /** Its size. For "mirror" only the height counts; for "linear" neither does. */
+  width: number;
+  height: number;
+  /** Turn, in degrees. */
+  angle: number;
+  /** How soft the edge is, as a share of the layer's smaller side (0 = a hard edge). */
+  feather: number;
+  /** Keep what is outside the shape instead of inside it. */
+  invert?: boolean;
+}
+
 export type KeyProp =
   | "scale"
   | "x"
@@ -295,7 +322,12 @@ export type KeyProp =
   | "volume"
   | "brightness"
   | "contrast"
-  | "saturation";
+  | "saturation"
+  | "maskX"
+  | "maskY"
+  | "maskSize"
+  | "maskAngle"
+  | "maskFeather";
 
 export interface Keyframe {
   /** Seconds from the start of the layer, so its movement follows it along the timeline. */

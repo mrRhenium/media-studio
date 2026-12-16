@@ -21,6 +21,7 @@ import {
   BgColorsOutlined,
   BlockOutlined,
   BorderOutlined,
+  BorderOuterOutlined,
   BoldOutlined,
   CameraOutlined,
   CustomerServiceOutlined,
@@ -126,6 +127,7 @@ import {
   overlayAt,
   textLook,
 } from "@/lib/video/fx";
+import { MASK_SHAPES, defaultMask } from "@/lib/video/mask";
 import {
   KEY_EPSILON,
   SHAPE_PROPS,
@@ -160,6 +162,8 @@ import type {
   VideoRatio,
   KeyProp,
   KeyTracks,
+  LayerMask,
+  MaskShape,
 } from "@/types";
 
 const SPEED_CHIPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
@@ -4015,6 +4019,174 @@ export function PlacePanel({
           (n) => set({ opacity: n }),
         )}
       </Cards>
+    </Panel>
+  );
+}
+
+/**
+ * A mask over a clip or a window: a shape, where it sits, how big, how turned and how soft its edge is.
+ * Inverting it keeps what is outside the shape instead.
+ */
+export function MaskPanel({
+  mask,
+  title,
+  onLive,
+  onCommit,
+  onClose,
+}: {
+  mask: LayerMask | undefined;
+  title: string;
+  onLive: (mask: LayerMask | undefined) => void;
+  onCommit: (mask: LayerMask | undefined) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<LayerMask | undefined>(mask);
+  const latest = useRef({ draft, onCommit });
+  useEffect(() => {
+    latest.current = { draft, onCommit };
+  });
+  // Closing the panel saves what was changed, as one undo step.
+  useEffect(
+    () => () => {
+      const { draft: d, onCommit: save } = latest.current;
+      save(d);
+    },
+    [],
+  );
+  const set = (patch: Partial<LayerMask>) => {
+    if (!draft) return;
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    onLive(next);
+  };
+  const pick = (shape: MaskShape | null) => {
+    const next = shape
+      ? { ...(draft ?? defaultMask(shape)), shape }
+      : undefined;
+    setDraft(next);
+    onLive(next);
+  };
+  const uses = draft
+    ? (MASK_SHAPES.find((s) => s.id === draft.shape)?.uses ?? {
+        width: true,
+        height: true,
+      })
+    : { width: false, height: false };
+  const line = (
+    label: string,
+    value: string,
+    min: number,
+    max: number,
+    step: number,
+    v: number,
+    on: (n: number) => void,
+  ) => (
+    <Row label={label} value={value}>
+      <Stepped min={min} max={max} step={step} value={v} onChange={on}>
+        <Slider
+          className="player-slider !my-1.5"
+          min={min}
+          max={max}
+          step={step}
+          value={v}
+          tooltip={{ open: false }}
+          onChange={on}
+          aria-label={label}
+        />
+      </Stepped>
+    </Row>
+  );
+  return (
+    <Panel
+      title={title}
+      icon={<BorderOuterOutlined />}
+      subtitle="Keep only the part inside a shape"
+      canReset={!!draft}
+      onReset={() => pick(null)}
+      onClose={onClose}
+    >
+      <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <Choice on={!draft} onClick={() => pick(null)}>
+          None
+        </Choice>
+        {MASK_SHAPES.map((s) => (
+          <Choice
+            key={s.id}
+            on={draft?.shape === s.id}
+            onClick={() => pick(s.id)}
+          >
+            {s.label}
+          </Choice>
+        ))}
+      </div>
+      {draft && (
+        <>
+          <Cards>
+            {line(
+              "Across",
+              `${Math.round(draft.x * 100)}`,
+              -0.5,
+              1.5,
+              0.005,
+              draft.x,
+              (n) => set({ x: n }),
+            )}
+            {line(
+              "Down",
+              `${Math.round(draft.y * 100)}`,
+              -0.5,
+              1.5,
+              0.005,
+              draft.y,
+              (n) => set({ y: n }),
+            )}
+            {line(
+              "Turn",
+              `${Math.round(draft.angle)}°`,
+              -180,
+              180,
+              1,
+              draft.angle,
+              (n) => set({ angle: n }),
+            )}
+            {uses.width &&
+              line(
+                "Width",
+                `${Math.round(draft.width * 100)}%`,
+                0.02,
+                2,
+                0.01,
+                draft.width,
+                (n) => set({ width: n }),
+              )}
+            {uses.height &&
+              line(
+                draft.shape === "mirror" ? "Band" : "Height",
+                `${Math.round(draft.height * 100)}%`,
+                0.02,
+                2,
+                0.01,
+                draft.height,
+                (n) => set({ height: n }),
+              )}
+            {line(
+              "Soft edge",
+              `${Math.round(draft.feather * 100)}%`,
+              0,
+              0.4,
+              0.005,
+              draft.feather,
+              (n) => set({ feather: n }),
+            )}
+          </Cards>
+          <Choice
+            on={!!draft.invert}
+            onClick={() => set({ invert: draft.invert ? undefined : true })}
+          >
+            Keep the outside instead
+          </Choice>
+        </>
+      )}
     </Panel>
   );
 }

@@ -4,12 +4,15 @@ import { Spin } from "antd";
 import { useCallback, useEffect, useRef } from "react";
 import { applyChromaKey, clampPlace, clipFilterCss } from "@/lib/video/fx";
 import { roundedCorners } from "@/lib/video/crop";
+import { maskStyle } from "@/lib/video/mask";
 import { pipShape } from "@/lib/video/pip";
 import type { VideoPlayer } from "@/lib/video/player";
 import type { Pip } from "@/types";
 
 /** Longest side of the picture the green screen is worked on (smaller is faster, and plenty for a small window). */
 const KEY_SIZE = 480;
+/** The mask shape is drawn at this width and stretched to the window, so its turn is a real one. */
+const MASK_UNITS = 1000;
 
 /**
  * The videos on top of the main one. It is laid over the stage in a box with the same shape as the finished
@@ -391,6 +394,8 @@ function PipWindow({
           style={{
             borderRadius: roundedCorners(p.crop?.round, shape),
             filter: clipFilterCss(p) || undefined,
+            // The mask is measured against the window's own box, in its own shape.
+            ...maskStyle(p.mask, MASK_UNITS, Math.round(MASK_UNITS / shape)),
           }}
         >
           <div

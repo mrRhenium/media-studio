@@ -2,6 +2,7 @@ import { keyEase } from "@/lib/video/ease";
 import type { EdgeFx } from "@/lib/video/fx";
 import type {
   ClipAdjust,
+  LayerMask,
   KeyEase,
   KeyProp,
   KeyTracks,
@@ -43,6 +44,8 @@ export interface KeyPropInfo {
   sound?: boolean;
   /** One of the colour settings, which are read from `adjust` when there is no list. */
   colour?: boolean;
+  /** One of the mask settings; only offered while the layer has a mask. */
+  mask?: boolean;
 }
 
 export const KEY_PROPS: KeyPropInfo[] = [
@@ -55,6 +58,11 @@ export const KEY_PROPS: KeyPropInfo[] = [
   { id: "brightness", label: "Brightness", min: -1, max: 1, step: 0.01, neutral: 0, colour: true },
   { id: "contrast", label: "Contrast", min: -1, max: 1, step: 0.01, neutral: 0, colour: true },
   { id: "saturation", label: "Colour", min: -1, max: 1, step: 0.01, neutral: 0, colour: true },
+  { id: "maskX", label: "Mask across", min: -0.5, max: 1.5, step: 0.005, neutral: 0.5, mask: true },
+  { id: "maskY", label: "Mask down", min: -0.5, max: 1.5, step: 0.005, neutral: 0.5, mask: true },
+  { id: "maskSize", label: "Mask size", min: 0.02, max: 2, step: 0.01, neutral: 0.6, percent: true, mask: true },
+  { id: "maskAngle", label: "Mask turn", min: -180, max: 180, step: 1, neutral: 0, degrees: true, mask: true },
+  { id: "maskFeather", label: "Mask edge", min: 0, max: 0.4, step: 0.005, neutral: 0.02, percent: true, mask: true },
 ];
 
 export const keyProp = (id: KeyProp): KeyPropInfo =>
@@ -63,6 +71,13 @@ export const keyProp = (id: KeyProp): KeyPropInfo =>
 /** The properties that place and shape the picture (everything but sound and colour). */
 export const SHAPE_PROPS: KeyProp[] = ["scale", "x", "y", "rotate", "opacity"];
 export const COLOUR_PROPS: KeyProp[] = ["brightness", "contrast", "saturation"];
+export const MASK_PROPS: KeyProp[] = [
+  "maskX",
+  "maskY",
+  "maskSize",
+  "maskAngle",
+  "maskFeather",
+];
 
 const sorted = (list: Keyframe[]) => [...list].sort((a, b) => a.at - b.at);
 
@@ -326,3 +341,32 @@ export const keyVolume = (
   r: number,
   base: number,
 ) => keyAt(kf, "volume", r, base);
+
+/** True when any part of the mask is driven by keyframes, so it has to be worked out every frame. */
+export const maskKeyed = (kf: KeyTracks | undefined): boolean =>
+  MASK_PROPS.some((p) => keyed(kf, p));
+
+/**
+ * The mask of a layer `r` seconds in. Returns the layer's own mask untouched when none of it is keyframed, so
+ * the usual path keeps the object it already had (and the preview does not rebuild the shape every frame).
+ */
+export function keyMask(
+  kf: KeyTracks | undefined,
+  r: number,
+  base: LayerMask | undefined,
+): LayerMask | undefined {
+  if (!base || !maskKeyed(kf)) return base;
+  // Size is one number for both sides, so a mask keeps its shape as it grows; the two keep their ratio.
+  const grow = keyAt(kf, "maskSize", r, Math.max(base.width, base.height));
+  const was = Math.max(0.0001, Math.max(base.width, base.height));
+  const k = grow / was;
+  return {
+    ...base,
+    x: keyAt(kf, "maskX", r, base.x),
+    y: keyAt(kf, "maskY", r, base.y),
+    width: base.width * k,
+    height: base.height * k,
+    angle: keyAt(kf, "maskAngle", r, base.angle),
+    feather: Math.max(0, keyAt(kf, "maskFeather", r, base.feather)),
+  };
+}
