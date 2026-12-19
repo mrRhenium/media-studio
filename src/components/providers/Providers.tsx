@@ -91,7 +91,7 @@ export default function Providers({
       document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
       document
         .querySelector('meta[name="theme-color"]')
-        ?.setAttribute("content", next === "dark" ? "#0c0b16" : "#f5f4fb");
+        ?.setAttribute("content", next === "dark" ? "#0c0b16" : "#f7f7f9");
       return next;
     });
   }, []);

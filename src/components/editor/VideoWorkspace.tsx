@@ -2411,7 +2411,7 @@ export default function VideoWorkspace({
       {/* `isolate`: the windows, texts and stickers are stacked by z-index inside the picture only. */}
       <div
         ref={stageBox}
-        className="relative isolate min-h-[120px] flex-1 bg-stage-full"
+        className="relative isolate min-h-[120px] flex-1 overflow-hidden rounded-2xl bg-canvas"
       >
         <VideoStage player={player} aspect={aspect} fill />
         {/* Tapping the picture plays or pauses. It lies under the windows, text and stickers, so those can be grabbed. */}

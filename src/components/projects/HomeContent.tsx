@@ -2,9 +2,11 @@
 
 import {
   CheckCircleFilled,
+  CustomerServiceFilled,
   FilterOutlined,
   PlusOutlined,
   SearchOutlined,
+  VideoCameraFilled,
 } from "@ant-design/icons";
 import { Alert, App, Badge, Button, Input } from "antd";
 import { useRouter } from "next/navigation";
@@ -100,29 +102,48 @@ export default function HomeContent() {
         }}
       >
         <h1 className="m-0 text-hero max-[381px]:text-hero-sm font-bold leading-tight tracking-tight text-fg sm:text-display-xl">
-          {VIDEO_ENABLED ? "Cut & merge" : "Cut &"}{" "}
+          Create.{" "}
           <span
             className="bg-clip-text text-transparent"
             style={{ backgroundImage: "var(--brand-grad-text)" }}
           >
-            {/* Video is only mentioned once the Video editor is switched on. */}
-            {VIDEO_ENABLED ? "audio and video" : "merge audio"}
-          </span>
+            Edit.
+          </span>{" "}
+          Inspire.
         </h1>
         <p className="mx-auto mb-0 mt-2 max-w-sm text-subtitle max-[381px]:text-small leading-snug text-muted">
           {VIDEO_ENABLED
-            ? "Trim songs and video clips, add music, text and pictures, and save it all as one file."
-            : "Trim songs, voice notes and ringtones, put them in order and save them as one file."}
+            ? "Turn your ideas into finished audio and video, right on your phone."
+            : "Turn your songs, voice notes and ringtones into one finished track."}
         </p>
 
-        <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 text-left text-compact max-[381px]:gap-x-2 max-[381px]:text-caption max-[340px]:text-tiny text-fg">
+        {/* The two ways in, straight to the kind of project rather than through a question. */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <KindTile
+            label="Audio"
+            hint="Edit Audio"
+            icon={<CustomerServiceFilled />}
+            disabled={broken || creating}
+            onClick={() => void newProject("audio")}
+          />
+          {VIDEO_ENABLED && (
+            <KindTile
+              label="Video"
+              hint="Edit Video"
+              icon={<VideoCameraFilled />}
+              disabled={broken || creating}
+              onClick={() => void newProject("video")}
+            />
+          )}
+        </div>
+
+        <ul className="m-0 mt-3.5 flex list-none flex-wrap justify-center gap-x-3 gap-y-1.5 p-0 text-caption text-muted">
           {[
             "Free, no sign-up",
             "Works offline",
-            VIDEO_ENABLED ? "MP3, WAV and MP4" : "MP3 and WAV",
             "Stays on your phone",
           ].map((t) => (
-            <li key={t} className="flex items-center gap-2">
+            <li key={t} className="flex items-center gap-1.5">
               <CheckCircleFilled style={{ color: "var(--brand)" }} />
               {t}
             </li>
@@ -241,5 +262,41 @@ export default function HomeContent() {
 
       <StorageNote refreshKey={0} />
     </div>
+  );
+}
+
+/** One of the two ways into a new project, straight to the kind it makes. */
+function KindTile({
+  label,
+  hint,
+  icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-line bg-brand-wash-soft p-3 text-left transition-colors hover:border-brand/40 hover:bg-brand-wash disabled:cursor-wait disabled:opacity-60"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/15 text-tile-icon text-brand-text">
+        {icon}
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate text-card-title font-bold text-fg">
+          {label}
+        </span>
+        <span className="block truncate text-card-meta-sm text-muted">
+          {hint}
+        </span>
+      </span>
+    </button>
   );
 }

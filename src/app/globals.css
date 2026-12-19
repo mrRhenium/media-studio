@@ -8,7 +8,12 @@
  * Keep it on ONE line in the form `--brand: #rrggbb;` because src/lib/brand.ts reads it from this file.
  */
 :root {
-  --brand: #ee6a1f;
+  --brand: #f36b21;
+  --brand-pressed: #c94f12; /* the brand colour while a button is held down */
+  --brand-wash: #fff0e7; /* a brand-tinted fill behind a chosen tool or tile */
+  --brand-wash-soft: #fff5ef; /* the faintest brand tint, for a whole band or row */
+  --success: #16a36a; /* a finished export, a saved project */
+  --canvas: #11101c; /* the dark stage the picture is cut on, whatever the rest of the app wears */
   --brand-contrast: #ffffff; /* text and icons that sit on the brand color */
   --info: #3b82f6; /* the blue dot on a note that only explains something */
   --info: #3b82f6; /* the blue dot on a note that only explains something */
@@ -20,7 +25,7 @@
   --kind-video: #7c5cff; /* project type on a project card: video (violet, so the two never look alike) */
   --thumb-badge: rgb(0 0 0 / 0.62); /* the length shown on a project's picture */
   --thumb-badge-fg: #ffffff;
-  --stage-full: #000000; /* behind the picture, so filling the screen leaves black round it */
+  --stage-full: var(--canvas); /* behind the picture, so filling the screen leaves the dark canvas round it */
   --stage-button: rgb(0 0 0 / 0.45); /* a button laid over the picture (fill the screen) */
   --stage-button-fg: #ffffff;
   --key-mark: rgb(0 0 0 / 0.45); /* a keyframe diamond on a layer's bar, over its pictures */
@@ -35,8 +40,8 @@
    * rounded-lg = 0.75x, rounded-xl = 1x, rounded-2xl = 1.25x, rounded-3xl = 1.5x, bottom sheets = 1.75x.
    * Keep it on ONE line in the form `--radius: Npx;` because src/lib/brand.ts reads it for Ant Design.
    */
-  --radius: 6px;
-  --radius-sheet: calc(var(--radius) * 1.75);
+  --radius: 14px;
+  --radius-sheet: calc(var(--radius) * 1.6);
 }
 
 /*
@@ -58,27 +63,27 @@
  */
 :root {
   /* 1. Scale */
-  --fs-micro: calc(10.8px * var(--fs-scale, 1));
-  --fs-tiny: calc(11.4px * var(--fs-scale, 1));
-  --fs-caption: calc(12.6px * var(--fs-scale, 1));
-  --fs-small: calc(12.6px * var(--fs-scale, 1));
-  --fs-compact: calc(13.8px * var(--fs-scale, 1));
-  --fs-body: calc(14.4px * var(--fs-scale, 1));
-  --fs-subtitle: calc(14.4px * var(--fs-scale, 1));
-  --fs-title: calc(15.6px * var(--fs-scale, 1));
-  --fs-heading: calc(16.8px * var(--fs-scale, 1));
+  --fs-micro: calc(11px * var(--fs-scale, 1));
+  --fs-tiny: calc(12px * var(--fs-scale, 1));
+  --fs-caption: calc(12px * var(--fs-scale, 1));
+  --fs-small: calc(13px * var(--fs-scale, 1));
+  --fs-compact: calc(13px * var(--fs-scale, 1));
+  --fs-body: calc(14px * var(--fs-scale, 1));
+  --fs-subtitle: calc(15px * var(--fs-scale, 1));
+  --fs-title: calc(15px * var(--fs-scale, 1));
+  --fs-heading: calc(16px * var(--fs-scale, 1));
   --fs-heading-lg: calc(18px * var(--fs-scale, 1));
-  --fs-headline: calc(19.2px * var(--fs-scale, 1));
-  --fs-headline-lg: calc(20.4px * var(--fs-scale, 1));
-  --fs-metric: calc(21.6px * var(--fs-scale, 1));
+  --fs-headline: calc(20px * var(--fs-scale, 1));
+  --fs-headline-lg: calc(20px * var(--fs-scale, 1));
+  --fs-metric: calc(22px * var(--fs-scale, 1));
   --fs-display-xs: calc(24px * var(--fs-scale, 1));
   --fs-display-sm: calc(24px * var(--fs-scale, 1));
-  --fs-display-md: calc(28.8px * var(--fs-scale, 1));
-  --fs-display-lg: calc(33.6px * var(--fs-scale, 1));
-  --fs-display-xl: calc(33.6px * var(--fs-scale, 1));
+  --fs-display-md: calc(28px * var(--fs-scale, 1));
+  --fs-display-lg: calc(32px * var(--fs-scale, 1));
+  --fs-display-xl: calc(34px * var(--fs-scale, 1));
   --fs-display-2xl: 3rem; /* the big emoji on the offline page */
   --fs-hero: calc(24px * var(--fs-scale, 1)); /* home page title; --fs-hero-sm is the same title on very narrow phones */
-  --fs-hero-sm: calc(21.6px * var(--fs-scale, 1));
+  --fs-hero-sm: calc(22px * var(--fs-scale, 1));
 
   /* 2. Roles: titles */
   --fs-page-title: var(--fs-heading); /* big title at the top of a page (More) */
@@ -92,7 +97,7 @@
   --fs-player-title: var(--fs-headline); /* project name in the player */
 
   /* Roles: sections and cards */
-  --fs-section-title: var(--fs-body); /* bold heading of a block inside a sheet or list row title (Audio Waveform) */
+  --fs-section-title: var(--fs-heading); /* bold heading of a block inside a sheet or list row title (Audio Waveform) */
   --fs-section-title-sm: var(--fs-compact);
   --fs-section-title-lg: var(--fs-subtitle);
   --fs-card-title: var(--fs-subtitle); /* name on a clip card, a list row or an option card */
@@ -126,7 +131,7 @@
 
   /* Roles: navigation and buttons */
   --fs-nav-label: var(--fs-small);
-  --fs-button: var(--fs-body); /* every normal button */
+  --fs-button: var(--fs-subtitle); /* every normal button */
   --fs-button-lg: var(--fs-subtitle); /* sheet footer and other big buttons */
   --fs-button-sm: var(--fs-compact);
   --fs-button-xs: var(--fs-small);
@@ -160,6 +165,7 @@
   --bg: #0c0b16;
   --fg: #ffffff;
   --muted: rgba(255, 255, 255, 0.6);
+  --faint: rgba(255, 255, 255, 0.42);
   --line: rgba(255, 255, 255, 0.1);
   --soft: rgba(255, 255, 255, 0.05);
   --surface: rgba(255, 255, 255, 0.07); /* cards that sit on the page (settings list) */
@@ -179,14 +185,15 @@
   --brand-grad-text: linear-gradient(90deg, var(--brand-dark), var(--brand));
   --kind-audio-text: var(--brand-dark);
   --kind-video-text: color-mix(in srgb, var(--kind-video) 82%, black);
-  --bg: #f5f4fb;
-  --fg: #16142a;
-  --muted: rgba(22, 20, 42, 0.62);
-  --line: rgba(22, 20, 42, 0.1);
-  --soft: rgba(22, 20, 42, 0.04);
+  --bg: #f7f7f9;
+  --fg: #191827;
+  --muted: #777783;
+  --faint: #a0a0aa; /* the quietest text there is: hints, placeholders */
+  --line: #e7e7ec;
+  --soft: #f4f4f6;
   --surface: #ffffff;
   --nav-bg: #ffffff;
-  --nav-gray: #64748b;
+  --nav-gray: #777783;
   --shadow-card: 0 1px 3px rgba(22, 20, 42, 0.08), 0 4px 14px rgba(22, 20, 42, 0.04);
   --header-bg: rgba(245, 244, 251, 0.85);
   --glow-1: color-mix(in srgb, var(--brand) 13%, transparent);
@@ -322,6 +329,12 @@
   --color-brand-light: var(--brand-light);
   --color-brand-dark: var(--brand-dark);
   --color-brand-contrast: var(--brand-contrast);
+  --color-brand-pressed: var(--brand-pressed);
+  --color-brand-wash: var(--brand-wash);
+  --color-brand-wash-soft: var(--brand-wash-soft);
+  --color-success: var(--success);
+  --color-canvas: var(--canvas);
+  --color-faint: var(--faint);
   --color-info: var(--info);
   --color-info: var(--info);
   --color-danger: var(--danger);
@@ -414,11 +427,11 @@ img {
   max-width: 100%;
 }
 
-/* App name font, Righteous (loaded in layout.tsx). It has one weight only. */
+/* App name font, Sora (loaded in layout.tsx), in its two heavier weights. */
 .font-brand {
   font-family: var(--font-brand), var(--font-inter), "Inter", sans-serif;
-  font-weight: 400;
-  letter-spacing: 0.01em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 /* Pop-up menus (the ⋮ menus): tighter corners, and a thin line between the options. */

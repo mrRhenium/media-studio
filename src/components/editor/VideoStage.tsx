@@ -33,7 +33,7 @@ export default function VideoStage({
     // text, stickers and the finished file use), so clips that don't match it get bars inside it.
     return (
       <div
-        className={`relative h-full w-full overflow-hidden rounded-xl bg-soft ${className}`}
+        className={`relative h-full w-full overflow-hidden rounded-2xl bg-canvas ${className}`}
         style={{ containerType: "size" }}
         aria-label="Video preview"
       >
@@ -54,7 +54,7 @@ export default function VideoStage({
     <div
       ref={box}
       data-stage
-      className={`relative mx-auto overflow-hidden rounded-xl bg-black ${className}`}
+      className={`relative mx-auto overflow-hidden rounded-2xl bg-canvas ${className}`}
       // A size container: a turned clip sizes itself from the stage's width and height (see VideoPlayer).
       style={{
         containerType: "size",

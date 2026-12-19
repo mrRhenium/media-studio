@@ -2154,7 +2154,7 @@ export default function EditorClient({
               // A small picture of the editor itself — a stage with a timeline under it — so it is plain at a
               // glance what this screen is for, before a single clip has been added.
               <span className="block w-full max-w-[18rem]">
-                <span className="relative block aspect-video w-full overflow-hidden rounded-xl bg-sample-stage">
+                <span className="relative block aspect-video w-full overflow-hidden rounded-2xl bg-canvas">
                   <span className="absolute inset-0 grid place-items-center">
                     <span className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-light text-display-xs text-brand-contrast">
                       <VideoCameraOutlined />

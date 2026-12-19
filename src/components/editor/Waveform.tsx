@@ -113,7 +113,7 @@ export default function Waveform({
     const dim = read("--wave-dim", "currentColor");
     const second = read("--brand-alt", "currentColor");
     const onBrand = read("--brand-contrast", "#ffffff");
-    const brand = read("--brand", "#ee6a1f");
+    const brand = read("--brand", "#f36b21");
     const halo = read("--surface", "#ffffff");
     const line = read("--fg", "#16142a");
 

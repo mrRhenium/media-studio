@@ -6,7 +6,7 @@ import path from "node:path";
  * value (it works out hover and pressed shades from it), so this reads that same line on the server
  * instead of keeping a second copy. Server code only.
  */
-const FALLBACK = "#ee6a1f"; // used only if globals.css can't be read or has no `--brand: #rrggbb;` line
+const FALLBACK = "#f36b21"; // used only if globals.css can't be read or has no `--brand: #rrggbb;` line
 
 let cached: string | null = null;
 

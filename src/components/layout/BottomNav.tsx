@@ -92,7 +92,7 @@ export default function BottomNav() {
           }}
         />
 
-        <div className="flex justify-center">
+        <div className="flex flex-col items-center justify-center gap-0.5">
           <button
             type="button"
             onClick={() =>
@@ -100,7 +100,7 @@ export default function BottomNav() {
             }
             disabled={creating}
             aria-label="New project"
-            className="-mt-9 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-display-xs leading-2xl text-brand-contrast active:scale-95"
+            className="-mt-10 grid h-14 w-14 cursor-pointer place-items-center rounded-full border-4 text-display-xs leading-2xl text-brand-contrast active:scale-95"
             style={{
               borderColor: "var(--nav-bg)",
               background: "var(--brand-grad)",
@@ -111,6 +111,9 @@ export default function BottomNav() {
           >
             {creating ? <LoadingOutlined /> : <PlusOutlined />}
           </button>
+          <span className="text-nav-label font-medium leading-xs text-nav-gray">
+            Create
+          </span>
         </div>
 
         <NavTab
@@ -155,8 +158,8 @@ function NavTab({
       aria-current={current ? "page" : undefined}
       // The `!` matters: antd's global link color would otherwise win over these classes.
       // Same gray for every tab; the current one is marked by its filled icon and bold label.
-      className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-nav-label leading-xs no-underline !text-nav-gray ${
-        current ? "font-bold" : "font-medium"
+      className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-nav-label leading-xs no-underline ${
+        current ? "font-bold !text-brand-text" : "font-medium !text-nav-gray"
       }`}
     >
       <span className="text-metric leading-none">

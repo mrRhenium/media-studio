@@ -23,10 +23,20 @@ const inter = localFont({
   display: "swap",
 });
 
-// The app name's own font, Righteous (a small file, loaded right away so the name never jumps).
+// The app name's own font, Sora (a small file, loaded right away so the name never jumps).
 const brandFont = localFont({
-  src: "../fonts/righteous-latin-400-normal.woff2",
-  weight: "400",
+  src: [
+    {
+      path: "../fonts/sora-latin-600-normal.woff2",
+      weight: "600",
+      style: "normal",
+    },
+    {
+      path: "../fonts/sora-latin-700-normal.woff2",
+      weight: "700",
+      style: "normal",
+    },
+  ],
   variable: "--font-brand",
   display: "swap",
 });
@@ -361,7 +371,7 @@ export async function generateViewport(): Promise<Viewport> {
     width: "device-width",
     initialScale: 1,
     viewportFit: "cover",
-    themeColor: light ? "#f5f4fb" : "#0c0b16",
+    themeColor: light ? "#f7f7f9" : "#0c0b16",
   };
 }
 
