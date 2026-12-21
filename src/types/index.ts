@@ -402,8 +402,8 @@ export type TextFontId =
 
 /**
  * What fills the bars around a picture that does not fill the shape: missing is black, `"blur"` is a blurred copy
- * of the picture, `"#rrggbb"` is a plain colour, and `"blend:<id>"` is one of the ready-made colour blends
- * (see src/lib/video/backdrop.ts).
+ * of the picture, `"#rrggbb"` is a plain colour, `"blend:<id>"` is one of the ready-made colour templates, and
+ * `"grad:<linear|radial>:<angle>:<c1>,<c2>[,<c3>]"` is a template the user built (see src/lib/video/backdrop.ts).
  */
 export type VideoBackground = "blur" | string;
 

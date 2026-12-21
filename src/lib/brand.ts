@@ -34,26 +34,34 @@ export function getBrandColor(): string {
   return color;
 }
 
-/** The corner size (`--radius: Npx;` in globals.css), as a number for Ant Design. Server code only. */
-const RADIUS_FALLBACK = 8;
-let cachedRadius: number | null = null;
+/** Reads a `--name: Npx;` corner token from globals.css as a number for Ant Design. Server code only. */
+const radiusCache = new Map<string, number>();
 
-export function getRadius(): number {
-  if (cachedRadius !== null) return cachedRadius;
-  let radius = RADIUS_FALLBACK;
+function readRadiusToken(name: string, fallback: number): number {
+  const cached = radiusCache.get(name);
+  if (cached !== undefined) return cached;
+  let radius = fallback;
   try {
     const css = readFileSync(
       path.join(process.cwd(), "src/app/globals.css"),
       "utf8",
     );
-    const found = css.match(/--radius:\s*(\d+(?:\.\d+)?)px\s*;/);
+    const found = css.match(
+      new RegExp(`--${name}:\\s*(\\d+(?:\\.\\d+)?)px\\s*;`),
+    );
     if (found) radius = Number(found[1]);
   } catch {
     /* use the fallback */
   }
-  if (process.env.NODE_ENV === "production") cachedRadius = radius;
+  if (process.env.NODE_ENV === "production") radiusCache.set(name, radius);
   return radius;
 }
+
+/** The corner size (`--radius: Npx;` in globals.css), as a number for Ant Design. Server code only. */
+export const getRadius = (): number => readRadiusToken("radius", 8);
+
+/** The tighter corner (`--radius-compact: Npx;`) that popups, bottom sheets and timeline tiles keep. Server code only. */
+export const getCompactRadius = (): number => readRadiusToken("radius-compact", 6);
 
 /**
  * Font sizes Ant Design needs as plain numbers, read from the TYPOGRAPHY block in globals.css (`--fs-*`) so its own

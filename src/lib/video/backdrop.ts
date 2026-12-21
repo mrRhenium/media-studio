@@ -2,9 +2,25 @@ import type { VideoBackground } from "@/types";
 
 /*
  * What fills the bars around a picture that does not fill the shape of the video: black (the default), a blurred
- * copy of the picture, a plain colour, or one of the ready-made colour blends. The preview and the export both
- * paint it with the code here, so they match.
+ * copy of the picture, a plain colour, a ready-made colour template, or a template the user built. The preview
+ * (CSS) and the export (canvas) both paint it from the same description here, with the canvas maths written to
+ * land exactly where CSS puts the colours, so the two match.
+ *
+ * How it is written in the project:
+ *   "#rrggbb"                             a plain colour
+ *   "blend:<id>"                          one of the ready-made templates below
+ *   "grad:<linear|radial>:<angle>:<c1>,<c2>[,<c3>]"   a template the user built — complete in itself, so it
+ *                                         exports the same on any device without a saved list to look it up in
  */
+
+/** A colour template: two or three colours, along a line at an angle or outwards from the middle. */
+export interface GradientSpec {
+  kind: "linear" | "radial";
+  /** CSS angle in degrees (0 = towards the top, 90 = towards the right). Unused for radial. */
+  angle: number;
+  /** Two or three colours, evenly spread. */
+  stops: string[];
+}
 
 /** Plain colours to choose from. */
 export const BACKGROUND_COLORS: Array<{ id: string; label: string }> = [
@@ -18,82 +34,163 @@ export const BACKGROUND_COLORS: Array<{ id: string; label: string }> = [
   { id: "#e8c37a", label: "Sand" },
 ];
 
-/** Ready-made colour blends: two colours down a slope, as a share of the picture (0,0 is the top left). */
-export const BACKGROUND_BLENDS: Array<{
+/**
+ * Ready-made colour templates. The first eight keep the ids projects already use ("blend:sunset" …), so nothing
+ * saved before changes name.
+ */
+export const BACKGROUND_TEMPLATES: Array<{
   id: string;
   label: string;
-  from: string;
-  to: string;
-  /** Where the blend runs, as shares of the width and height. */
-  line: [number, number, number, number];
+  spec: GradientSpec;
 }> = [
   {
     id: "sunset",
     label: "Sunset",
-    from: "#ff7a45",
-    to: "#c41d7f",
-    line: [0, 0, 0, 1],
+    spec: { kind: "linear", angle: 180, stops: ["#ff7a45", "#c41d7f"] },
   },
   {
     id: "ocean",
     label: "Ocean",
-    from: "#1f6fb2",
-    to: "#0b2a4a",
-    line: [0, 0, 0, 1],
+    spec: { kind: "linear", angle: 180, stops: ["#1f6fb2", "#0b2a4a"] },
   },
   {
     id: "mint",
     label: "Mint",
-    from: "#9be8c9",
-    to: "#2f8f6b",
-    line: [0, 0, 1, 1],
+    spec: { kind: "linear", angle: 135, stops: ["#9be8c9", "#2f8f6b"] },
   },
   {
     id: "berry",
     label: "Berry",
-    from: "#7b2ff7",
-    to: "#f107a3",
-    line: [0, 0, 1, 1],
+    spec: { kind: "linear", angle: 135, stops: ["#7b2ff7", "#f107a3"] },
   },
   {
     id: "dusk",
     label: "Dusk",
-    from: "#2b2b57",
-    to: "#0d0d1a",
-    line: [0, 0, 0, 1],
+    spec: { kind: "linear", angle: 180, stops: ["#2b2b57", "#0d0d1a"] },
   },
   {
     id: "peach",
     label: "Peach",
-    from: "#ffd3a5",
-    to: "#fd6585",
-    line: [1, 0, 0, 1],
+    spec: { kind: "linear", angle: 225, stops: ["#ffd3a5", "#fd6585"] },
   },
   {
     id: "slate",
     label: "Slate",
-    from: "#8e9eab",
-    to: "#2c3e50",
-    line: [0, 0, 0, 1],
+    spec: { kind: "linear", angle: 180, stops: ["#8e9eab", "#2c3e50"] },
   },
   {
     id: "gold",
     label: "Gold",
-    from: "#f7971e",
-    to: "#8e5a00",
-    line: [0, 0, 1, 1],
+    spec: { kind: "linear", angle: 135, stops: ["#f7971e", "#8e5a00"] },
+  },
+  {
+    id: "aurora",
+    label: "Aurora",
+    spec: {
+      kind: "linear",
+      angle: 160,
+      stops: ["#00c9a7", "#845ec2", "#2c1a4d"],
+    },
+  },
+  {
+    id: "flamingo",
+    label: "Flamingo",
+    spec: {
+      kind: "linear",
+      angle: 135,
+      stops: ["#ffafbd", "#ff6f91", "#c34a7a"],
+    },
+  },
+  {
+    id: "lagoon",
+    label: "Lagoon",
+    spec: {
+      kind: "linear",
+      angle: 180,
+      stops: ["#a8edea", "#38a3a5", "#22577a"],
+    },
+  },
+  {
+    id: "citrus",
+    label: "Citrus",
+    spec: {
+      kind: "linear",
+      angle: 120,
+      stops: ["#fdfc47", "#f9a826", "#f3722c"],
+    },
+  },
+  {
+    id: "lavender",
+    label: "Lavender",
+    spec: { kind: "linear", angle: 180, stops: ["#e0c3fc", "#8ec5fc"] },
+  },
+  {
+    id: "glow",
+    label: "Glow",
+    spec: {
+      kind: "radial",
+      angle: 0,
+      stops: ["#ffb26b", "#ff5e62", "#3a0f2e"],
+    },
+  },
+  {
+    id: "spotlight",
+    label: "Spotlight",
+    spec: { kind: "radial", angle: 0, stops: ["#4a4a5e", "#121218"] },
+  },
+  {
+    id: "neon",
+    label: "Neon",
+    spec: {
+      kind: "radial",
+      angle: 0,
+      stops: ["#00f5d4", "#7b2ff7", "#0b0b1f"],
+    },
   },
 ];
 
-/** How a blend is written down in the project. */
+/** @deprecated kept for callers written before templates had a spec; same list. */
+export const BACKGROUND_BLENDS = BACKGROUND_TEMPLATES;
+
+/** How a ready-made template is written down in the project. */
 export const blendId = (id: string) => `blend:${id}`;
 
-/** The blend a background names, or nothing when it names something else. */
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** How a built template is written down: complete in itself, so it needs no saved list to be read back. */
+export function customId(spec: GradientSpec): string {
+  const angle = Math.round(((spec.angle % 360) + 360) % 360);
+  return `grad:${spec.kind}:${angle}:${spec.stops.join(",")}`;
+}
+
+/** A built template read back, or null when the text isn't one (or is damaged). */
+export function customOf(
+  background: VideoBackground | undefined,
+): GradientSpec | null {
+  if (typeof background !== "string" || !background.startsWith("grad:"))
+    return null;
+  const [, kind, angle, list] = background.split(":");
+  const stops = (list ?? "").split(",");
+  if (kind !== "linear" && kind !== "radial") return null;
+  if (stops.length < 2 || stops.length > 3 || !stops.every((s) => HEX.test(s)))
+    return null;
+  const a = Number(angle);
+  return { kind, angle: Number.isFinite(a) ? a : 180, stops };
+}
+
+/** The ready-made template a background names, or nothing when it names something else. */
 export function blendOf(background: VideoBackground | undefined) {
   if (typeof background !== "string" || !background.startsWith("blend:"))
     return null;
   const id = background.slice(6);
-  return BACKGROUND_BLENDS.find((b) => b.id === id) ?? null;
+  return BACKGROUND_TEMPLATES.find((b) => b.id === id) ?? null;
+}
+
+/** Any colour template a background describes — ready-made or built — as one shape to paint. */
+export function gradientOf(
+  background: VideoBackground | undefined,
+): GradientSpec | null {
+  return blendOf(background)?.spec ?? customOf(background);
 }
 
 /** True when the background is a plain colour. */
@@ -102,8 +199,16 @@ export const colorOf = (background: VideoBackground | undefined) =>
     ? background
     : null;
 
+/** A template as a CSS value. Radial templates spread to the farthest corner, the same as the canvas does. */
+export function gradientCss(spec: GradientSpec): string {
+  const stops = spec.stops.join(", ");
+  return spec.kind === "radial"
+    ? `radial-gradient(circle farthest-corner at 50% 50%, ${stops})`
+    : `linear-gradient(${Math.round(spec.angle)}deg, ${stops})`;
+}
+
 /**
- * Paints the bars on a canvas, for a plain colour or a blend. Black and the blurred copy are not painted here:
+ * Paints the bars on a canvas, for a plain colour or a template. Black and the blurred copy are not painted here:
  * black is the canvas's own fill and the blurred copy is made from the picture itself.
  */
 export function paintBackdrop(
@@ -118,29 +223,40 @@ export function paintBackdrop(
     g.fillRect(0, 0, width, height);
     return true;
   }
-  const blend = blendOf(background);
-  if (!blend) return false;
-  const [x0, y0, x1, y1] = blend.line;
-  const grad = g.createLinearGradient(
-    x0 * width,
-    y0 * height,
-    x1 * width,
-    y1 * height,
+  const spec = gradientOf(background);
+  if (!spec) return false;
+  const cx = width / 2;
+  const cy = height / 2;
+  let grad: CanvasGradient;
+  if (spec.kind === "radial") {
+    // CSS "circle farthest-corner": the outer colour lands exactly on the corners.
+    grad = g.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(cx, cy));
+  } else {
+    // The CSS gradient line: through the middle at the given angle, just long enough that its ends meet the
+    // corners — so the first and last colours sit exactly where the browser puts them in the preview.
+    const rad = (spec.angle * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = -Math.cos(rad);
+    const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
+    grad = g.createLinearGradient(
+      cx - dx * half,
+      cy - dy * half,
+      cx + dx * half,
+      cy + dy * half,
+    );
+  }
+  spec.stops.forEach((c, i) =>
+    grad.addColorStop(i / (spec.stops.length - 1), c),
   );
-  grad.addColorStop(0, blend.from);
-  grad.addColorStop(1, blend.to);
   g.fillStyle = grad;
   g.fillRect(0, 0, width, height);
   return true;
 }
 
-/** The same thing as a CSS value, for the little pictures on the buttons. */
+/** The same thing as a CSS value, for the preview and the little pictures on the buttons. */
 export function backgroundCss(background: VideoBackground | undefined) {
   const color = colorOf(background);
   if (color) return color;
-  const blend = blendOf(background);
-  if (!blend) return "#000000";
-  const [x0, y0, x1, y1] = blend.line;
-  const deg = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI + 90;
-  return `linear-gradient(${Math.round(deg)}deg, ${blend.from}, ${blend.to})`;
+  const spec = gradientOf(background);
+  return spec ? gradientCss(spec) : "#000000";
 }

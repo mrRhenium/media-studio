@@ -19,6 +19,8 @@ import {
   AudioMutedOutlined,
   AudioOutlined,
   BgColorsOutlined,
+  CheckOutlined,
+  CloseOutlined,
   BlockOutlined,
   BorderOutlined,
   BorderOuterOutlined,
@@ -61,7 +63,7 @@ import {
   counterLabel,
   counterSeconds,
 } from "@/lib/video/counter";
-import { Input, Slider } from "antd";
+import { Button, Input, Slider } from "antd";
 import { useBlobUrl } from "@/hooks/useBlobUrl";
 import {
   IMAGE_ACCEPT_ATTR,
@@ -92,11 +94,20 @@ import {
 } from "@/lib/video/silence";
 import { MAX_SPEED, MIN_SPEED, clipLength, clipSpeed } from "@/lib/clip";
 import {
-  BACKGROUND_BLENDS,
   BACKGROUND_COLORS,
-  backgroundCss,
+  BACKGROUND_TEMPLATES,
   blendId,
+  customId,
+  customOf,
+  gradientCss,
+  gradientOf,
+  type GradientSpec,
 } from "@/lib/video/backdrop";
+import {
+  removeCustomBackground,
+  saveCustomBackground,
+  useCustomBackgrounds,
+} from "@/lib/video/custom-backgrounds";
 import {
   ANIMS,
   DEFAULT_STICKER_SIZE,
@@ -3783,74 +3794,392 @@ export function RatioPanel({
         })}
       </div>
       {/* What fills the bars when a clip does not match the shape. */}
-      <div className="mt-2 border-t border-line pt-2.5">
-        <div className="mb-1.5 text-overline font-semibold uppercase tracking-wider text-muted">
-          Background
-        </div>
-        <div
-          role="radiogroup"
-          aria-label="Background behind the picture"
-          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {[
-            { id: undefined, label: "Black", css: "#000000" },
-            { id: "blur", label: "Blurred", css: "blur" },
-            ...BACKGROUND_BLENDS.map((b) => ({
-              id: blendId(b.id),
-              label: b.label,
-              css: backgroundCss(blendId(b.id)),
-            })),
-            ...BACKGROUND_COLORS.map((c) => ({
-              id: c.id,
-              label: c.label,
-              css: c.id,
-            })),
-          ].map((o) => {
-            const on = (background ?? undefined) === o.id;
-            return (
-              <button
-                key={o.label}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                aria-label={o.label}
-                onClick={() => onBackground(o.id, o.label)}
-                className="flex w-14 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
-              >
-                {/* A tiny tall picture: the clip in the middle, with the chosen filling above and below. */}
-                <span
-                  className={`relative grid h-10 w-14 place-items-center overflow-hidden rounded-lg border ${
-                    on ? "border-brand ring-1 ring-brand" : "border-line"
-                  }`}
-                  style={
-                    o.css === "blur"
-                      ? undefined
-                      : { background: o.css as string }
-                  }
-                >
-                  {o.css === "blur" && (
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 opacity-80 blur-[2px]"
-                      style={{
-                        background:
-                          "linear-gradient(var(--brand-light), var(--brand-dark))",
-                      }}
-                    />
-                  )}
-                  <span className="relative h-3 w-full bg-crop-frame" />
-                </span>
-                <span
-                  className={`max-w-full truncate text-hint ${on ? "font-semibold text-brand-text" : "text-muted"}`}
-                >
-                  {o.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <BackgroundPicker background={background} onBackground={onBackground} />
     </Panel>
+  );
+}
+
+/** One tile of the template gallery: the colours shown like a picture, its name under it. */
+function TemplateTile({
+  css,
+  label,
+  on,
+  onClick,
+  onRemove,
+}: {
+  css: string;
+  label: string;
+  on: boolean;
+  onClick: () => void;
+  /** Built templates can be taken off the list again. */
+  onRemove?: () => void;
+}) {
+  return (
+    <div className="relative flex min-w-0 flex-col items-center gap-1">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={on}
+        aria-label={label}
+        onClick={onClick}
+        className={`relative aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-lg border-2 p-0 ${
+          on ? "border-brand" : "border-transparent"
+        }`}
+        style={{ background: css }}
+      >
+        {on && (
+          <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full border-2 border-brand-contrast bg-brand text-badge-sm text-brand-contrast">
+            <CheckOutlined />
+          </span>
+        )}
+      </button>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Delete ${label}`}
+          className="absolute left-1 top-1 grid h-5 w-5 cursor-pointer place-items-center rounded-full border-0 bg-black/55 text-badge-sm text-white"
+        >
+          <CloseOutlined />
+        </button>
+      )}
+      <span
+        className={`max-w-full truncate text-hint ${on ? "font-semibold text-brand-text" : "text-muted"}`}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/** One colour of a template being built: a swatch that opens the phone's own colour picker. */
+function ColorStop({
+  value,
+  label,
+  onChange,
+  onRemove,
+}: {
+  value: string;
+  label: string;
+  onChange: (hex: string) => void;
+  onRemove?: () => void;
+}) {
+  return (
+    <div className="relative flex min-w-0 flex-1 flex-col items-center gap-1">
+      <label
+        className="relative block h-11 w-full cursor-pointer overflow-hidden rounded-lg border border-line"
+        style={{ background: value }}
+      >
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={label}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </label>
+      <span className="text-badge-sm font-semibold uppercase tabular-nums text-muted">
+        {value}
+      </span>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${label}`}
+          className="absolute -right-1 -top-1 grid h-5 w-5 cursor-pointer place-items-center rounded-full border-0 bg-fg text-badge-sm text-surface"
+        >
+          <CloseOutlined />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const ANGLE_PRESETS = [0, 45, 90, 135, 180, 225, 270, 315];
+
+/**
+ * What fills the bars around a picture that doesn't fill the shape: black, a blurred copy, a plain colour, one
+ * of the ready-made colour templates (shown like pictures), or a template the user builds here and keeps.
+ */
+function BackgroundPicker({
+  background,
+  onBackground,
+}: {
+  background?: VideoBackground;
+  onBackground: (
+    background: VideoBackground | undefined,
+    label: string,
+  ) => void;
+}) {
+  const saved = useCustomBackgrounds();
+  const [building, setBuilding] = useState(false);
+  const [draft, setDraft] = useState<GradientSpec>({
+    kind: "linear",
+    angle: 135,
+    stops: ["#ff7a45", "#7b2ff7"],
+  });
+  const startBuilding = () => {
+    // A template already in use is the natural starting point for a new one.
+    const from = gradientOf(background);
+    if (from) setDraft({ ...from, stops: [...from.stops] });
+    setBuilding(true);
+  };
+  const setStop = (i: number, hex: string) =>
+    setDraft((d) => ({
+      ...d,
+      stops: d.stops.map((c, j) => (j === i ? hex : c)),
+    }));
+  const use = () => {
+    const id = customId(draft);
+    saveCustomBackground(id);
+    onBackground(id, "Custom colour template");
+    setBuilding(false);
+  };
+
+  return (
+    <div className="mt-2 border-t border-line pt-2.5">
+      <div className="mb-1.5 text-overline font-semibold uppercase tracking-wider text-muted">
+        Background
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Background behind the picture"
+        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {[
+          { id: undefined, label: "Black", css: "#000000" },
+          { id: "blur", label: "Blurred", css: "blur" },
+          ...BACKGROUND_COLORS.map((c) => ({
+            id: c.id,
+            label: c.label,
+            css: c.id,
+          })),
+        ].map((o) => {
+          const on = (background ?? undefined) === o.id;
+          return (
+            <button
+              key={o.label}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={o.label}
+              onClick={() => onBackground(o.id, o.label)}
+              className="flex w-12 shrink-0 cursor-pointer flex-col items-center gap-1 border-0 bg-transparent p-0"
+            >
+              <span
+                className={`relative grid h-9 w-12 place-items-center overflow-hidden rounded-lg border ${
+                  on ? "border-brand ring-1 ring-brand" : "border-line"
+                }`}
+                style={o.css === "blur" ? undefined : { background: o.css }}
+              >
+                {o.css === "blur" && (
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 opacity-80 blur-[2px]"
+                    style={{
+                      background:
+                        "linear-gradient(var(--brand-light), var(--brand-dark))",
+                    }}
+                  />
+                )}
+              </span>
+              <span
+                className={`max-w-full truncate text-hint ${on ? "font-semibold text-brand-text" : "text-muted"}`}
+              >
+                {o.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mb-1.5 mt-3 text-overline font-semibold uppercase tracking-wider text-muted">
+        Colour templates
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="Colour templates"
+        className="grid grid-cols-4 gap-2"
+      >
+        {BACKGROUND_TEMPLATES.map((t) => (
+          <TemplateTile
+            key={t.id}
+            css={gradientCss(t.spec)}
+            label={t.label}
+            on={background === blendId(t.id)}
+            onClick={() => onBackground(blendId(t.id), t.label)}
+          />
+        ))}
+      </div>
+
+      <div className="mb-1.5 mt-3 text-overline font-semibold uppercase tracking-wider text-muted">
+        My templates
+      </div>
+      <div
+        role="radiogroup"
+        aria-label="My colour templates"
+        className="grid grid-cols-4 gap-2"
+      >
+        <div className="flex min-w-0 flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={startBuilding}
+            aria-label="Create a colour template"
+            className={`grid aspect-[3/4] w-full cursor-pointer place-items-center rounded-lg border-2 border-dashed text-heading transition-colors ${
+              building
+                ? "border-brand bg-brand-wash text-brand-text"
+                : "border-line bg-soft text-muted hover:border-brand/40 hover:text-brand-text"
+            }`}
+          >
+            <PlusOutlined />
+          </button>
+          <span className="text-hint text-muted">Create</span>
+        </div>
+        {saved.map((id, i) => {
+          const spec = customOf(id);
+          if (!spec) return null;
+          return (
+            <TemplateTile
+              key={id}
+              css={gradientCss(spec)}
+              label={`Custom ${saved.length - i}`}
+              on={background === id}
+              onClick={() => onBackground(id, "Custom colour template")}
+              onRemove={() => removeCustomBackground(id)}
+            />
+          );
+        })}
+      </div>
+
+      {building && (
+        <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-line bg-soft p-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-card-title font-bold">New template</span>
+            <button
+              type="button"
+              onClick={() => setBuilding(false)}
+              aria-label="Close the template builder"
+              className="grid h-7 w-7 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted hover:bg-fg/5"
+            >
+              <CloseOutlined />
+            </button>
+          </div>
+          {/* What the bars will look like: the template, with a stand-in for the picture in the middle. */}
+          <div
+            className="relative grid h-24 place-items-center overflow-hidden rounded-lg border border-line"
+            style={{ background: gradientCss(draft) }}
+          >
+            <span className="h-10 w-full bg-crop-frame/90" />
+          </div>
+          <div className="flex gap-1.5">
+            <Choice
+              on={draft.kind === "linear"}
+              onClick={() => setDraft((d) => ({ ...d, kind: "linear" }))}
+            >
+              Linear
+            </Choice>
+            <Choice
+              on={draft.kind === "radial"}
+              onClick={() => setDraft((d) => ({ ...d, kind: "radial" }))}
+            >
+              Radial
+            </Choice>
+          </div>
+          <div className="flex items-start gap-2">
+            {draft.stops.map((c, i) => (
+              <ColorStop
+                key={i}
+                value={c}
+                label={`Colour ${i + 1}`}
+                onChange={(hex) => setStop(i, hex)}
+                onRemove={
+                  draft.stops.length > 2
+                    ? () =>
+                        setDraft((d) => ({
+                          ...d,
+                          stops: d.stops.filter((_, j) => j !== i),
+                        }))
+                    : undefined
+                }
+              />
+            ))}
+            {draft.stops.length < 3 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft((d) => ({ ...d, stops: [...d.stops, "#ffffff"] }))
+                }
+                aria-label="Add a third colour"
+                className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-lg border border-dashed border-line bg-surface text-muted hover:border-brand/40 hover:text-brand-text"
+              >
+                <PlusOutlined />
+              </button>
+            )}
+          </div>
+          {draft.kind === "linear" && (
+            <>
+              <Row
+                label="Direction"
+                value={`${Math.round(draft.angle)}°`}
+                edit={{
+                  value: draft.angle,
+                  min: 0,
+                  max: 360,
+                  onChange: (v) => setDraft((d) => ({ ...d, angle: v })),
+                }}
+              >
+                <Stepped
+                  min={0}
+                  max={360}
+                  step={1}
+                  value={draft.angle}
+                  onChange={(v) => setDraft((d) => ({ ...d, angle: v }))}
+                >
+                  <Slider
+                    className="player-slider !my-1.5"
+                    min={0}
+                    max={360}
+                    step={1}
+                    value={draft.angle}
+                    tooltip={{ open: false }}
+                    onChange={(v: number) =>
+                      setDraft((d) => ({ ...d, angle: v }))
+                    }
+                    aria-label="Direction"
+                  />
+                </Stepped>
+              </Row>
+              <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {ANGLE_PRESETS.map((a) => (
+                  <Choice
+                    key={a}
+                    on={Math.round(draft.angle) === a}
+                    onClick={() => setDraft((d) => ({ ...d, angle: a }))}
+                    label={`${a} degrees`}
+                  >
+                    <span
+                      className="inline-block"
+                      style={{ transform: `rotate(${a}deg)` }}
+                      aria-hidden
+                    >
+                      ↑
+                    </span>
+                  </Choice>
+                ))}
+              </div>
+            </>
+          )}
+          <Button
+            type="primary"
+            icon={<CheckOutlined />}
+            onClick={use}
+            className="!h-11 !rounded-xl !font-semibold"
+          >
+            Use this template
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

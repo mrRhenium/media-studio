@@ -465,6 +465,11 @@ img {
   width: 100%;
 }
 
+/* Buttons inside popups keep the tighter corners the popups were designed with (round icon buttons stay round). */
+.ant-modal .ant-btn:not(.ant-btn-circle) { border-radius: var(--radius-compact); }
+.ant-modal .ant-btn.ant-btn-lg:not(.ant-btn-circle) { border-radius: calc(var(--radius-compact) + 2px); }
+.ant-modal .ant-btn.ant-btn-sm:not(.ant-btn-circle) { border-radius: calc(var(--radius-compact) - 2px); }
+
 /* Equalizer bars in the player popup. Still when paused, moving while playing. */
 .eq {
   display: flex;

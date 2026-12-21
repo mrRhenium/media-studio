@@ -12,6 +12,13 @@ export interface Limits {
 export const PHONE_LIMITS: Limits = { clipMinutes: 10, totalMinutes: 30 };
 export const LARGE_LIMITS: Limits = { clipMinutes: 20, totalMinutes: 60 };
 
+/**
+ * Video editor. A video is kept as its own file and read a frame at a time — never decoded whole the way an
+ * audio clip is — and the finished file is written to disk as it is made, so the audio limits above (which
+ * are about decoded sound filling memory) don't apply. The same on every device.
+ */
+export const VIDEO_LIMITS: Limits = { clipMinutes: 30, totalMinutes: 60 };
+
 /** WAV is about 10 MB per minute, so it has a shorter cap than MP3. */
 export const WAV_TOTAL_MINUTES = 15;
 

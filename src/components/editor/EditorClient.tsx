@@ -98,7 +98,7 @@ import {
 import { deleteProject } from "@/lib/storage/projects";
 import { requestPersistence } from "@/lib/storage/space";
 import { takeSharedFiles } from "@/lib/shared-files";
-import { currentLimits } from "@/lib/utils/device";
+import { currentLimits, currentVideoLimits } from "@/lib/utils/device";
 import { canShareFile, downloadBlob, shareFile } from "@/lib/utils/download";
 import { formatTime, safeFileName, uid } from "@/lib/utils/format";
 import type { AudioTrack, Clip, Overlay, Pip, Project, ProjectKind, VideoBackground, VideoRatio } from "@/types";
@@ -642,7 +642,7 @@ export default function EditorClient({
       );
     }
     const res = await vid.importVideoFile(made, projectId, {
-      limits: currentLimits(),
+      limits: currentVideoLimits(),
       currentTotalSeconds: 0,
     });
     return {
@@ -688,7 +688,7 @@ export default function EditorClient({
               ? photo
                 ? await addPhoto(files[i], current.id)
                 : await video.importVideoFile(files[i], current.id, {
-                    limits: currentLimits(),
+                    limits: currentVideoLimits(),
                     currentTotalSeconds: total,
                   })
               : await importFile(files[i], current.id, {
@@ -1056,7 +1056,7 @@ export default function EditorClient({
           `"${file.name}" isn't a video or a picture. Pick an MP4, MOV, WebM, PNG or JPG file.`,
         );
       const res = await video.importVideoFile(file, current.id, {
-        limits: currentLimits(),
+        limits: currentVideoLimits(),
         currentTotalSeconds: 0,
       });
       const c = res.clip;
@@ -1131,7 +1131,7 @@ export default function EditorClient({
         const res = photo
           ? await addPhoto(file, current.id)
           : await video.importVideoFile(file, current.id, {
-              limits: currentLimits(),
+              limits: currentVideoLimits(),
               currentTotalSeconds: 0,
             });
         const fresh = res.clip;
@@ -1195,7 +1195,7 @@ export default function EditorClient({
         return;
       }
       const res = await video.importVideoFile(file, current.id, {
-        limits: currentLimits(),
+        limits: currentVideoLimits(),
         currentTotalSeconds: 0,
       });
       const c = res.clip;
@@ -1471,7 +1471,7 @@ export default function EditorClient({
       title,
       async (gen, vid, projectId) => {
         const res = await vid.importVideoFile(await make(gen), projectId, {
-          limits: currentLimits(),
+          limits: currentVideoLimits(),
           currentTotalSeconds: 0,
         });
         return (p) => place(p, res.clip);

@@ -64,6 +64,7 @@ export default function Providers({
   initialTheme,
   brand,
   radius,
+  compactRadius,
   fonts,
   initialFontSize,
   initialFontFamily,
@@ -74,6 +75,8 @@ export default function Providers({
   brand: string;
   /** The corner size, read from globals.css on the server. */
   radius: number;
+  /** The tighter corner popups keep (`--radius-compact`), read from globals.css on the server. */
+  compactRadius: number;
   /** Ant Design font sizes, read from the --fs-* typography tokens in globals.css on the server. */
   fonts: { ui: number; button: number; buttonLg: number };
   initialFontSize: FontSizeId;
@@ -163,6 +166,11 @@ export default function Providers({
                 contentFontSizeLG: Math.round(fonts.buttonLg * scale),
               },
               Input: { controlHeightLG: 40 },
+              // Popups keep the tighter corners they were designed with (Ant Design's own steps for that base).
+              Modal: {
+                borderRadiusLG: compactRadius + 2,
+                borderRadiusSM: compactRadius - 2,
+              },
             },
           }}
         >
