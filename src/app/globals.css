@@ -41,7 +41,10 @@
    * Keep it on ONE line in the form `--radius: Npx;` because src/lib/brand.ts reads it for Ant Design.
    */
   --radius: 14px;
-  --radius-sheet: calc(var(--radius) * 1.6);
+  /* The tighter corner the timeline and the bottom sheets were designed with, kept when the rest of the app
+     went rounder: clip, overlay, subtitle and cover tiles, trim handles, and every bottom drawer. */
+  --radius-compact: 6px;
+  --radius-sheet: calc(var(--radius-compact) * 1.75);
 }
 
 /*
@@ -325,6 +328,7 @@
   --radius-xl: var(--radius);
   --radius-2xl: calc(var(--radius) * 1.25);
   --radius-3xl: calc(var(--radius) * 1.5);
+  --radius-track: calc(var(--radius-compact) * 0.75); /* tiles on the timeline: clips, overlays, subtitles, the cover */
   --color-brand: var(--brand);
   --color-brand-light: var(--brand-light);
   --color-brand-dark: var(--brand-dark);

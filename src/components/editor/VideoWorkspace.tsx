@@ -2639,7 +2639,7 @@ export default function VideoWorkspace({
                     setPanel({ kind: "cover", owner: null });
                   }}
                   aria-label={cover ? "Edit the cover" : "Add a cover"}
-                  className="group relative block h-full w-full cursor-pointer overflow-hidden rounded-lg border border-line bg-soft p-0 shadow-sm disabled:cursor-default"
+                  className="group relative block h-full w-full cursor-pointer overflow-hidden rounded-track border border-line bg-soft p-0 shadow-sm disabled:cursor-default"
                 >
                   {coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- a stored picture shown from a blob link
@@ -2744,7 +2744,7 @@ export default function VideoWorkspace({
                     }}
                   >
                     <div
-                      className="absolute top-0 overflow-hidden rounded-lg bg-soft"
+                      className="absolute top-0 overflow-hidden rounded-track bg-soft"
                       style={{
                         left,
                         width: visW,
@@ -2828,8 +2828,8 @@ export default function VideoWorkspace({
                               left: side === "left" ? left : left + visW - 18,
                               borderRadius:
                                 side === "left"
-                                  ? "var(--radius) 0 0 var(--radius)"
-                                  : "0 var(--radius) var(--radius) 0",
+                                  ? "var(--radius-compact) 0 0 var(--radius-compact)"
+                                  : "0 var(--radius-compact) var(--radius-compact) 0",
                             }}
                             role="slider"
                             aria-label={
@@ -4168,7 +4168,7 @@ function AudioBar({
         e.stopPropagation();
         onTap();
       }}
-      className="absolute flex items-center overflow-hidden rounded-lg px-2 text-hint font-semibold"
+      className="absolute flex items-center overflow-hidden rounded-track px-2 text-hint font-semibold"
       style={{
         left,
         width,
@@ -4305,7 +4305,7 @@ function OverlayBar({
         e.stopPropagation();
         onTap();
       }}
-      className="absolute flex items-center overflow-hidden rounded-lg px-2 text-hint font-semibold"
+      className="absolute flex items-center overflow-hidden rounded-track px-2 text-hint font-semibold"
       style={{
         left,
         width,
